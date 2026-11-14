@@ -1,0 +1,62 @@
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { encodeCwd, isIgnoredRel, isInside, matchesProjectDirName, resolveInside, toProjectRel } from './paths'
+
+const root = path.resolve('proj-root')
+
+describe('resolveInside', () => {
+  it('프로젝트 안쪽 상대 경로는 절대 경로로 변환', () => {
+    expect(resolveInside(root, 'src/a.ts')).toBe(path.join(root, 'src', 'a.ts'))
+  })
+  it('.. 로 밖으로 나가면 거부', () => {
+    expect(() => resolveInside(root, '../x')).toThrow()
+    expect(() => resolveInside(root, 'a/../../x')).toThrow()
+  })
+  it('절대 경로와 NUL 문자는 거부', () => {
+    expect(() => resolveInside(root, path.resolve('other'))).toThrow()
+    expect(() => resolveInside(root, 'a\0b')).toThrow()
+  })
+  it('이름이 ..로 시작하는 정상 파일은 허용', () => {
+    expect(resolveInside(root, '..foo')).toBe(path.join(root, '..foo'))
+  })
+})
+
+describe('isInside / toProjectRel', () => {
+  it('루트 자신은 안쪽, 형제 폴더는 바깥', () => {
+    expect(isInside(root, root)).toBe(true)
+    expect(isInside(root, root + '-other')).toBe(false)
+  })
+  it('도구가 준 절대/상대 경로를 상대 경로로 정규화', () => {
+    expect(toProjectRel(root, path.join(root, 'src', 'a.ts'))).toBe('src/a.ts')
+    expect(toProjectRel(root, 'src/a.ts')).toBe('src/a.ts')
+  })
+  it('프로젝트 밖이나 루트 자신은 undefined', () => {
+    expect(toProjectRel(root, path.resolve('elsewhere', 'a.ts'))).toBeUndefined()
+    expect(toProjectRel(root, root)).toBeUndefined()
+  })
+})
+
+describe('encodeCwd / matchesProjectDirName', () => {
+  it('영숫자 외 문자를 -로 바꾼다', () => {
+    expect(encodeCwd('C:\\Files\\my proj')).toBe('C--Files-my-proj')
+    expect(encodeCwd('/Users/me/proj')).toBe('-Users-me-proj')
+  })
+  it('짧은 경로는 정확히 일치해야 함', () => {
+    expect(matchesProjectDirName('-Users-me-proj', '/Users/me/proj')).toBe(true)
+    expect(matchesProjectDirName('-Users-me-proj2', '/Users/me/proj')).toBe(false)
+  })
+  it('200자 초과는 앞 200자 일치로 판정', () => {
+    const cwd = '/' + 'a'.repeat(250)
+    const prefix = encodeCwd(cwd).slice(0, 200)
+    expect(matchesProjectDirName(prefix + '-abc123', cwd)).toBe(true)
+    expect(matchesProjectDirName('x' + prefix.slice(1) + '-abc123', cwd)).toBe(false)
+  })
+})
+
+describe('isIgnoredRel', () => {
+  it('node_modules, .git 등 하위는 제외', () => {
+    expect(isIgnoredRel('node_modules/x/y.js')).toBe(true)
+    expect(isIgnoredRel('a/.git/config')).toBe(true)
+    expect(isIgnoredRel('src/a.ts')).toBe(false)
+  })
+})

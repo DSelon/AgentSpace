@@ -1,0 +1,225 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { API_METHODS, EVENT_CHANNEL, type InvokeApi, type PushEvent, type Snapshot } from '../shared/types'
+import { AccountService } from './accountService'
+import { AgentManager } from './agentManager'
+import { FileService } from './fileService'
+import { Store } from './store'
+
+const here = import.meta.dirname
+let win: BrowserWindow | undefined
+
+const store = new Store(path.join(app.getPath('userData'), 'agentspace.json'))
+const accounts = new AccountService(store, path.join(app.getPath('userData'), 'accounts'))
+
+function push(e: PushEvent): void {
+  if (win && !win.isDestroyed()) win.webContents.send(EVENT_CHANNEL, e)
+}
+
+function requireProject(): string {
+  const p = store.data.currentProject
+  if (!p) throw new Error('프로젝트를 먼저 선택하세요.')
+  return p
+}
+
+function buildSnapshot(): Snapshot {
+  const project = store.data.currentProject
+  return {
+    settings: store.data.settings,
+    accounts: store.data.accounts,
+    activeAccountId: store.data.activeAccountId,
+    projects: store.data.projects,
+    currentProject: project,
+    agents: project ? agents.metas(project) : [],
+    logs: project ? (store.data.logs[project] ?? []) : [],
+    marks: project ? files.marks(project) : {}
+  }
+}
+
+// 상태 변경 알림은 짧은 시간 안의 중복을 모아 한 번만 보낸다.
+let snapshotTimer: NodeJS.Timeout | undefined
+function pushSnapshot(): void {
+  if (snapshotTimer) return
+  snapshotTimer = setTimeout(() => {
+    snapshotTimer = undefined
+    push({ type: 'snapshot', snapshot: buildSnapshot() })
+  }, 80)
+}
+
+const files: FileService = new FileService(store, {
+  onSnapshotChange: pushSnapshot,
+  onFilesChange: () => push({ type: 'files' }),
+  runningAgentNames: (project) => agents.runningNames(project)
+})
+const agents: AgentManager = new AgentManager(store, accounts, files, { snapshot: pushSnapshot, push })
+
+async function activateProject(project: string | undefined): Promise<void> {
+  store.data.currentProject = project
+  store.save()
+  files.stopWatch()
+  if (project) await files.startWatch(project)
+  pushSnapshot()
+  push({ type: 'files' })
+}
+
+const impl: InvokeApi = {
+  async getState() {
+    return buildSnapshot()
+  },
+
+  async addProject() {
+    const options = { properties: ['openDirectory' as const], title: '프로젝트 폴더 선택' }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    const chosen = result.filePaths[0]
+    if (result.canceled || !chosen) return
+    if (!store.data.projects.includes(chosen)) store.data.projects.push(chosen)
+    await activateProject(chosen)
+  },
+
+  async selectProject(project) {
+    if (!store.data.projects.includes(project)) throw new Error('등록되지 않은 프로젝트입니다.')
+    if (!fs.existsSync(project)) throw new Error('폴더를 찾을 수 없습니다.')
+    await activateProject(project)
+  },
+
+  async removeProject(project) {
+    const list = store.data.projects
+    const i = list.indexOf(project)
+    if (i < 0) return
+    for (const a of store.agentsOf(project)) agents.stop(a.id)
+    list.splice(i, 1)
+    if (store.data.currentProject === project) await activateProject(list[0])
+    else pushSnapshot()
+    store.save()
+  },
+
+  async setSettings(patch) {
+    store.data.settings = { ...store.data.settings, ...patch }
+    store.save()
+    pushSnapshot()
+  },
+
+  async addAccount(name) {
+    accounts.add(name)
+    pushSnapshot()
+  },
+
+  async loginAccount(id) {
+    return accounts.login(id, pushSnapshot)
+  },
+
+  async refreshAccount(id) {
+    await accounts.refreshStatus(id)
+    pushSnapshot()
+  },
+
+  async switchAccount(id) {
+    const from = accounts.active()
+    const to = accounts.get(id)
+    accounts.setActive(id)
+    if (from && to && from.id !== to.id) {
+      // 수동 전환도 로그를 남긴다(주체는 사용자). 로그는 프로젝트별이므로 현재 프로젝트에 기록.
+      const project = store.data.currentProject
+      if (project) store.addLog(project, { kind: 'account_switch', text: `계정 전환: ${from.name} → ${to.name}`, agentName: '사용자' })
+    }
+    pushSnapshot()
+  },
+
+  async removeAccount(id) {
+    accounts.remove(id)
+    pushSnapshot()
+  },
+
+  async createAgent(name) {
+    return agents.create(requireProject(), name)
+  },
+
+  async renameAgent(id, name) {
+    agents.rename(id, name)
+  },
+
+  async deleteAgent(id) {
+    agents.delete(id)
+  },
+
+  async sendMessage(id, text) {
+    agents.send(id, text)
+  },
+
+  async stopAgent(id) {
+    agents.stop(id)
+  },
+
+  async agentItems(id) {
+    return agents.items(id)
+  },
+
+  async fileTree() {
+    const project = store.data.currentProject
+    return project ? files.tree(project) : []
+  },
+
+  async readFile(rel) {
+    return files.read(requireProject(), rel)
+  },
+
+  async writeFile(rel, content) {
+    await files.write(requireProject(), rel, content)
+  }
+}
+
+for (const method of API_METHODS) {
+  ipcMain.handle(method, (_event, ...args: unknown[]) => (impl[method] as unknown as (...a: unknown[]) => unknown)(...args))
+}
+
+function preloadPath(): string {
+  // package.json이 "type": "module"이면 electron-vite가 .mjs로, 아니면 .js로 내보낸다.
+  const base = path.join(here, '../preload')
+  return fs.existsSync(path.join(base, 'index.mjs')) ? path.join(base, 'index.mjs') : path.join(base, 'index.js')
+}
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 960,
+    minHeight: 600,
+    title: 'AgentSpace',
+    webPreferences: {
+      preload: preloadPath(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      // ESM(.mjs) preload는 sandbox 렌더러에서 로드되지 않아 끈다. contextIsolation은 유지한다.
+      sandbox: false
+    }
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url !== win?.webContents.getURL()) e.preventDefault()
+  })
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (devUrl) void win.loadURL(devUrl)
+  else void win.loadFile(path.join(here, '../renderer/index.html'))
+}
+
+void app.whenReady().then(async () => {
+  createWindow()
+  agents.sweepResets() // 앱이 꺼져 있는 동안 지난 한도 초기화를 즉시 기록
+  const current = store.data.currentProject
+  if (current && fs.existsSync(current)) await files.startWatch(current)
+  for (const a of store.data.accounts) void accounts.refreshStatus(a.id).then(pushSnapshot)
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('before-quit', () => {
+  agents.shutdown()
+  files.stopWatch()
+  store.flush()
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

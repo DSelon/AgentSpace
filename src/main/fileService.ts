@@ -1,0 +1,272 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { attributeActor } from '../core/actor'
+import { extractToolFilePath } from '../core/fileTools'
+import { isIgnoredRel, isInside, resolveInside, toProjectRel } from '../core/paths'
+import type { ActivityKind, FileMark, FileNode, FileReadResult } from '../shared/types'
+import type { Store } from './store'
+
+const MAX_READ_BYTES = 2 * 1024 * 1024
+const MAX_TREE_ENTRIES = 5000
+const SUPPRESS_MS = 2000
+const DEBOUNCE_MS = 300
+
+const LOG_TEXT: Record<'file_created' | 'file_modified' | 'file_removed', string> = {
+  file_created: '파일 생성',
+  file_modified: '파일 수정',
+  file_removed: '파일 제거'
+}
+
+interface PendingWrite {
+  project: string
+  rel: string
+  existed: boolean
+  agentId: string
+  agentName: string
+}
+
+export interface FileServiceHooks {
+  /** 상태(활동 로그, 파일 표시)가 바뀌었음 */
+  onSnapshotChange(): void
+  /** 디렉토리 구조가 바뀌었을 수 있음 */
+  onFilesChange(): void
+  /** 해당 프로젝트에서 실행 중인 에이전트 이름들(감시기 변경의 주체 추정용) */
+  runningAgentNames(project: string): string[]
+}
+
+/** 파일 트리/읽기/쓰기, 변경 감시, 에이전트 도구 호출 기반의 작업 중·수정 이력 추적 */
+export class FileService {
+  private watcher: fs.FSWatcher | undefined
+  private watchedRoot: string | undefined
+  private known = new Set<string>()
+  private suppressUntil = new Map<string, number>()
+  private debounce = new Map<string, NodeJS.Timeout>()
+  private pending = new Map<string, PendingWrite>()
+
+  constructor(
+    private store: Store,
+    private hooks: FileServiceHooks
+  ) {}
+
+  // ---------- 트리/읽기/쓰기 ----------
+
+  async tree(project: string): Promise<FileNode[]> {
+    const budget = { left: MAX_TREE_ENTRIES }
+    return this.walk(project, '', budget)
+  }
+
+  private async walk(root: string, relDir: string, budget: { left: number }): Promise<FileNode[]> {
+    let entries: fs.Dirent[]
+    try {
+      entries = await fs.promises.readdir(path.join(root, relDir), { withFileTypes: true })
+    } catch {
+      return []
+    }
+    entries.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
+    const nodes: FileNode[] = []
+    for (const entry of entries) {
+      if (budget.left <= 0) break
+      const rel = relDir ? `${relDir}/${entry.name}` : entry.name
+      if (isIgnoredRel(rel)) continue
+      if (!entry.isDirectory() && !entry.isFile()) continue
+      budget.left--
+      if (entry.isDirectory()) {
+        nodes.push({ name: entry.name, rel, isDir: true, children: await this.walk(root, rel, budget) })
+      } else {
+        nodes.push({ name: entry.name, rel, isDir: false })
+      }
+    }
+    return nodes
+  }
+
+  /** 심볼릭 링크 등으로 프로젝트 밖을 가리키지 않는지: 존재하는 가장 가까운 상위 경로의 실제 경로로 검사 */
+  private async assertRealInside(root: string, abs: string): Promise<void> {
+    const realRoot = await fs.promises.realpath(root)
+    let probe = abs
+    for (;;) {
+      try {
+        const real = await fs.promises.realpath(probe)
+        if (!isInside(realRoot, real)) throw new Error('프로젝트 폴더 밖의 경로는 사용할 수 없습니다.')
+        return
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+        const parent = path.dirname(probe)
+        if (parent === probe) throw e
+        probe = parent
+      }
+    }
+  }
+
+  async read(project: string, rel: string): Promise<FileReadResult> {
+    try {
+      const abs = resolveInside(project, rel)
+      await this.assertRealInside(project, abs)
+      const stat = await fs.promises.stat(abs)
+      if (!stat.isFile()) return { ok: false, reason: 'error', message: '파일이 아닙니다.' }
+      if (stat.size > MAX_READ_BYTES) {
+        return { ok: false, reason: 'too_large', message: `파일이 너무 큽니다(${Math.ceil(stat.size / 1024)}KB, 최대 ${MAX_READ_BYTES / 1024}KB).` }
+      }
+      const buf = await fs.promises.readFile(abs)
+      if (buf.subarray(0, 8000).includes(0)) return { ok: false, reason: 'binary', message: '바이너리 파일은 열 수 없습니다.' }
+      return { ok: true, content: buf.toString('utf-8') }
+    } catch (e) {
+      return { ok: false, reason: 'error', message: (e as Error).message }
+    }
+  }
+
+  /** 앱 편집기에서 저장. 활동 로그에는 에이전트 대신 '사용자'로 기록한다. */
+  async write(project: string, rel: string, content: string): Promise<void> {
+    const abs = resolveInside(project, rel)
+    await this.assertRealInside(project, abs)
+    const existed = fs.existsSync(abs)
+    this.suppress(rel)
+    await fs.promises.mkdir(path.dirname(abs), { recursive: true })
+    await fs.promises.writeFile(abs, content, 'utf-8')
+    this.suppress(rel)
+    this.recordChange(project, rel, existed ? 'file_modified' : 'file_created', '사용자')
+    this.hooks.onFilesChange()
+  }
+
+  // ---------- 표시용 마크 ----------
+
+  /** 파일별 표시 정보: 작업 중인 에이전트(진행 중인 도구 호출 기준)와 마지막 수정자/시각 */
+  marks(project: string): Record<string, FileMark> {
+    const result: Record<string, FileMark> = {}
+    for (const [rel, m] of Object.entries(this.store.data.marks[project] ?? {})) {
+      result[rel] = { workers: [], lastBy: m.lastBy, lastAt: m.lastAt }
+    }
+    for (const p of this.pending.values()) {
+      if (p.project !== project) continue
+      const mark = (result[p.rel] ??= { workers: [] })
+      if (!mark.workers.includes(p.agentName)) mark.workers.push(p.agentName)
+    }
+    return result
+  }
+
+  // ---------- 에이전트 도구 호출 연동 ----------
+
+  onToolStart(project: string, agent: { id: string; name: string }, toolName: string, toolInput: unknown, toolUseId: string): void {
+    const raw = extractToolFilePath(toolName, toolInput)
+    if (raw === undefined) return
+    const rel = toProjectRel(project, raw)
+    if (rel === undefined) return
+    this.pending.set(toolUseId, {
+      project,
+      rel,
+      existed: fs.existsSync(path.resolve(project, raw)),
+      agentId: agent.id,
+      agentName: agent.name
+    })
+    this.suppress(rel)
+    this.hooks.onSnapshotChange()
+  }
+
+  onToolEnd(toolUseId: string, ok: boolean): void {
+    const p = this.pending.get(toolUseId)
+    if (!p) return
+    this.pending.delete(toolUseId)
+    this.suppress(p.rel)
+    if (ok) this.recordChange(p.project, p.rel, p.existed ? 'file_modified' : 'file_created', p.agentName)
+    else this.hooks.onSnapshotChange()
+    if (ok) this.hooks.onFilesChange()
+  }
+
+  /** 에이전트 실행이 끝났을 때 남은 '작업 중' 표시 정리 */
+  clearAgent(agentId: string): void {
+    let changed = false
+    for (const [id, p] of this.pending) {
+      if (p.agentId === agentId) {
+        this.pending.delete(id)
+        changed = true
+      }
+    }
+    if (changed) this.hooks.onSnapshotChange()
+  }
+
+  private recordChange(project: string, rel: string, kind: ActivityKind, actor: string): void {
+    if (kind === 'file_created' && this.watchedRoot === project) this.known.add(rel)
+    if (kind === 'file_removed') {
+      delete this.store.data.marks[project]?.[rel]
+    } else {
+      ;(this.store.data.marks[project] ??= {})[rel] = { lastBy: actor, lastAt: Date.now() }
+    }
+    const label = LOG_TEXT[kind as keyof typeof LOG_TEXT]
+    this.store.addLog(project, { kind, text: `${label}: ${rel}`, agentName: actor })
+    this.hooks.onSnapshotChange()
+  }
+
+  // ---------- 변경 감시(생성/수정/제거) ----------
+
+  private suppress(rel: string): void {
+    this.suppressUntil.set(rel, Date.now() + SUPPRESS_MS)
+  }
+
+  stopWatch(): void {
+    this.watcher?.close()
+    this.watcher = undefined
+    this.watchedRoot = undefined
+    this.known.clear()
+    for (const t of this.debounce.values()) clearTimeout(t)
+    this.debounce.clear()
+  }
+
+  async startWatch(project: string): Promise<void> {
+    if (this.watchedRoot === project) return
+    this.stopWatch()
+    this.watchedRoot = project
+    const known = new Set<string>()
+    const collect = (nodes: FileNode[]): void => {
+      for (const n of nodes) {
+        if (n.isDir) collect(n.children ?? [])
+        else known.add(n.rel)
+      }
+    }
+    collect(await this.tree(project))
+    if (this.watchedRoot !== project) return // 스캔 중 프로젝트가 바뀜
+    this.known = known
+    try {
+      this.watcher = fs.watch(project, { recursive: true }, (_event, filename) => {
+        if (!filename) return
+        const rel = String(filename).split(path.sep).join('/')
+        if (isIgnoredRel(rel)) return
+        clearTimeout(this.debounce.get(rel))
+        this.debounce.set(
+          rel,
+          setTimeout(() => {
+            this.debounce.delete(rel)
+            void this.evaluate(project, rel)
+          }, DEBOUNCE_MS)
+        )
+      })
+      this.watcher.on('error', () => this.stopWatch())
+    } catch {
+      this.watcher = undefined // 감시를 지원하지 않으면 도구 호출 기반 기록만 동작
+    }
+  }
+
+  private async evaluate(project: string, rel: string): Promise<void> {
+    if (this.watchedRoot !== project) return
+    let stat: fs.Stats | undefined
+    try {
+      stat = await fs.promises.stat(path.join(project, rel))
+    } catch {
+      stat = undefined
+    }
+    const suppressed = (this.suppressUntil.get(rel) ?? 0) > Date.now()
+    const actor = (): string => attributeActor(this.hooks.runningAgentNames(project))
+
+    if (stat?.isFile()) {
+      const isNew = !this.known.has(rel)
+      this.known.add(rel)
+      if (suppressed) return
+      this.recordChange(project, rel, isNew ? 'file_created' : 'file_modified', actor())
+      this.hooks.onFilesChange()
+    } else if (!stat) {
+      const removed = [...this.known].filter((k) => k === rel || k.startsWith(rel + '/'))
+      for (const k of removed) this.known.delete(k)
+      if (suppressed) return
+      for (const k of removed) this.recordChange(project, k, 'file_removed', actor())
+      if (removed.length > 0) this.hooks.onFilesChange()
+    }
+  }
+}

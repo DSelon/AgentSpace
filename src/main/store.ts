@@ -1,0 +1,106 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { DEFAULT_SETTINGS, type Account, type ActivityEntry, type AgentStatus, type ChatItem, type Settings } from '../shared/types'
+
+export interface AgentRecord {
+  id: string
+  name: string
+  sessionId?: string
+  /** 이 에이전트가 마지막으로 실행에 쓴 계정(transcript 복사 원본 판단용) */
+  lastAccountId?: string
+  items: ChatItem[]
+}
+
+export interface MarkRecord {
+  lastBy: string
+  lastAt: number
+}
+
+interface PersistedState {
+  settings: Settings
+  accounts: Account[]
+  activeAccountId?: string
+  projects: string[]
+  currentProject?: string
+  agents: Record<string, AgentRecord[]>
+  logs: Record<string, ActivityEntry[]>
+  marks: Record<string, Record<string, MarkRecord>>
+}
+
+const MAX_LOGS = 500
+const MAX_ITEMS = 1000
+
+/** 앱 데이터(userData)의 JSON 파일 하나로 상태를 저장한다. 프로젝트 폴더에는 아무것도 쓰지 않는다. */
+export class Store {
+  data: PersistedState
+  /** 실행 중에만 의미 있는 에이전트 상태(저장하지 않음) */
+  runtime = new Map<string, { status: AgentStatus; waitUntil?: number }>()
+  private timer: NodeJS.Timeout | undefined
+
+  constructor(private file: string) {
+    this.data = this.load()
+  }
+
+  private load(): PersistedState {
+    const empty: PersistedState = { settings: { ...DEFAULT_SETTINGS }, accounts: [], projects: [], agents: {}, logs: {}, marks: {} }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.file, 'utf-8')) as Partial<PersistedState>
+      return {
+        ...empty,
+        ...parsed,
+        settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
+        accounts: parsed.accounts ?? []
+      }
+    } catch {
+      return empty
+    }
+  }
+
+  /** 짧은 간격의 연속 변경을 모아 한 번에 저장(임시 파일 후 교체) */
+  save(): void {
+    if (this.timer) return
+    this.timer = setTimeout(() => {
+      this.timer = undefined
+      this.flush()
+    }, 300)
+  }
+
+  flush(): void {
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true })
+      const tmp = this.file + '.tmp'
+      fs.writeFileSync(tmp, JSON.stringify(this.data), 'utf-8')
+      fs.renameSync(tmp, this.file)
+    } catch (e) {
+      console.error('상태 저장 실패', e)
+    }
+  }
+
+  agentsOf(project: string): AgentRecord[] {
+    return (this.data.agents[project] ??= [])
+  }
+
+  findAgent(agentId: string): { project: string; agent: AgentRecord } | undefined {
+    for (const [project, list] of Object.entries(this.data.agents)) {
+      const agent = list.find((a) => a.id === agentId)
+      if (agent) return { project, agent }
+    }
+    return undefined
+  }
+
+  addItem(agent: AgentRecord, kind: ChatItem['kind'], text: string, tool?: string): ChatItem {
+    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool }
+    agent.items.push(item)
+    if (agent.items.length > MAX_ITEMS) agent.items.splice(0, agent.items.length - MAX_ITEMS)
+    this.save()
+    return item
+  }
+
+  addLog(project: string, entry: Omit<ActivityEntry, 'id' | 'ts'>): void {
+    const list = (this.data.logs[project] ??= [])
+    list.push({ id: randomUUID(), ts: Date.now(), ...entry })
+    if (list.length > MAX_LOGS) list.splice(0, list.length - MAX_LOGS)
+    this.save()
+  }
+}

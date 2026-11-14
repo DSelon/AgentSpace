@@ -1,0 +1,45 @@
+import path from 'node:path'
+
+/** root 안쪽(root 자신 포함)의 경로인지 */
+export function isInside(root: string, target: string): boolean {
+  const rel = path.relative(path.resolve(root), path.resolve(target))
+  if (rel === '') return true
+  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)
+}
+
+/** 렌더러가 보낸 상대 경로를 프로젝트 안쪽 절대 경로로 변환. 밖으로 나가면 예외. */
+export function resolveInside(root: string, rel: string): string {
+  if (rel.includes('\0')) throw new Error('잘못된 경로입니다.')
+  if (path.isAbsolute(rel)) throw new Error('프로젝트 폴더 밖의 경로는 사용할 수 없습니다.')
+  const abs = path.resolve(root, rel)
+  if (!isInside(root, abs)) throw new Error('프로젝트 폴더 밖의 경로는 사용할 수 없습니다.')
+  return abs
+}
+
+/** 에이전트 도구가 준 경로(절대/상대)를 프로젝트 상대 경로('/' 구분)로. 프로젝트 밖이거나 루트 자신이면 undefined. */
+export function toProjectRel(root: string, p: string): string | undefined {
+  const abs = path.resolve(root, p)
+  if (!isInside(root, abs)) return undefined
+  const rel = path.relative(path.resolve(root), abs)
+  if (rel === '') return undefined
+  return rel.split(path.sep).join('/')
+}
+
+/** Claude Code가 transcript 폴더 이름을 만드는 규칙: 영숫자가 아닌 모든 문자를 '-'로 */
+export function encodeCwd(cwd: string): string {
+  return cwd.replace(/[^a-zA-Z0-9]/g, '-')
+}
+
+/** 200자를 넘으면 Claude Code가 이름을 잘라 해시를 붙이므로, 앞 200자 일치로 후보를 찾는다 */
+export function matchesProjectDirName(dirName: string, cwd: string): boolean {
+  const encoded = encodeCwd(cwd)
+  if (encoded.length <= 200) return dirName === encoded
+  return dirName.startsWith(encoded.slice(0, 200))
+}
+
+const IGNORED_DIRS = new Set(['node_modules', '.git', 'out', 'dist', '.next', '.cache'])
+
+/** 파일 트리/감시에서 제외할 경로인지(상대 경로, '/' 구분) */
+export function isIgnoredRel(rel: string): boolean {
+  return rel.split('/').some((seg) => IGNORED_DIRS.has(seg))
+}
