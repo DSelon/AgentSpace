@@ -1,16 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { FileMark, FileNode } from '../../shared/types'
-import { formatWhen } from '../format'
+import { formatAgo, formatWhen } from '../format'
+import { Icon } from './Icons'
 
 interface Props {
   marks: Record<string, FileMark>
   version: number
+  now: number
   activeRel: string | undefined
   hasProject: boolean
   onOpen(rel: string): void
 }
 
-export function FileTree({ marks, version, activeRel, hasProject, onOpen }: Props) {
+export function FileTree({ marks, version, now, activeRel, hasProject, onOpen }: Props) {
   const [tree, setTree] = useState<FileNode[]>([])
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
@@ -32,13 +34,18 @@ export function FileTree({ marks, version, activeRel, hasProject, onOpen }: Prop
 
   const renderNodes = (nodes: FileNode[], depth: number): ReactNode =>
     nodes.map((n) => {
+      const indent = { paddingLeft: 4 + depth * 12 }
       if (n.isDir) {
         const open = expanded.has(n.rel)
         return (
           <div key={n.rel}>
-            <div className="tree-row dir" style={{ paddingLeft: 6 + depth * 14 }} onClick={() => toggle(n.rel)}>
+            <div className="tree-row dir" style={indent} onClick={() => toggle(n.rel)}>
               <span className="tree-left" />
-              <span className="tree-name">{open ? '▾' : '▸'} {n.name}</span>
+              <span className="tree-name">
+                <span className={open ? 'caret open' : 'caret'}><Icon name="chevron" size={11} /></span>
+                <Icon name="folder" size={13} />
+                <span className="name-text">{n.name}</span>
+              </span>
               <span className="tree-right" />
             </div>
             {open && renderNodes(n.children ?? [], depth + 1)}
@@ -46,12 +53,25 @@ export function FileTree({ marks, version, activeRel, hasProject, onOpen }: Prop
         )
       }
       const mark = marks[n.rel]
+      const workers = mark?.workers.join(', ') ?? ''
+      const hasLast = mark?.lastBy !== undefined && mark.lastAt !== undefined
       return (
-        <div key={n.rel} className={n.rel === activeRel ? 'tree-row active' : 'tree-row'} style={{ paddingLeft: 6 + depth * 14 }} onClick={() => onOpen(n.rel)}>
-          <span className="tree-left" title="작업 중인 에이전트">{mark?.workers.join(', ')}</span>
-          <span className="tree-name">{n.name}</span>
-          <span className="tree-right" title="마지막 수정">
-            {mark?.lastBy !== undefined && mark.lastAt !== undefined ? `${mark.lastBy} · ${formatWhen(mark.lastAt)}` : ''}
+        <div key={n.rel} className={n.rel === activeRel ? 'tree-row active' : 'tree-row'} style={indent} onClick={() => onOpen(n.rel)} title={n.rel}>
+          <span className="tree-left" title={workers ? `작업 중인 에이전트: ${workers}` : undefined}>
+            {workers && <span className="worker-dot" />}
+            <span className="ellipsis">{workers}</span>
+          </span>
+          <span className="tree-name">
+            <Icon name="file" size={13} />
+            <span className="name-text">{n.name}</span>
+          </span>
+          <span className="tree-right" title={hasLast ? `${mark.lastBy}가 ${formatWhen(mark.lastAt!)}에 수정` : undefined}>
+            {hasLast && (
+              <>
+                <span className="ellipsis">{mark.lastBy}</span>
+                <span className="ago">{formatAgo(mark.lastAt!, now)}</span>
+              </>
+            )}
           </span>
         </div>
       )
@@ -63,7 +83,7 @@ export function FileTree({ marks, version, activeRel, hasProject, onOpen }: Prop
       <div className="tree-legend">
         <span>작업 중</span>
         <span>파일</span>
-        <span>마지막 수정</span>
+        <span className="end">수정</span>
       </div>
       <div className="tree">
         {renderNodes(tree, 0)}

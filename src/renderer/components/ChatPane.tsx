@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AgentMeta, ChatItem } from '../../shared/types'
 import { formatWhen, STATUS_LABEL } from '../format'
+import { Icon } from './Icons'
 
 export function ChatPane({ agent }: { agent: AgentMeta }) {
   const api = window.api
@@ -86,7 +87,7 @@ export function ChatPane({ agent }: { agent: AgentMeta }) {
             }
           }}
         />
-        <button disabled={busy || !text.trim()} onClick={send}>전송</button>
+        <button className="primary" disabled={busy || !text.trim()} onClick={send}><Icon name="send" />전송</button>
       </div>
     </div>
   )

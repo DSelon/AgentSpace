@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Snapshot } from '../../shared/types'
 import { formatTime, STATUS_LABEL } from '../format'
+import { Icon } from './Icons'
 
 interface Props {
   snap: Snapshot
@@ -34,7 +35,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
   return (
     <aside className="left">
       <section className="agents">
-        <h3>에이전트</h3>
+        <h3>에이전트 <span className="count">{snap.agents.length}</span></h3>
         <div className="row">
           <input
             value={newName}
@@ -43,11 +44,12 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
             onChange={(e) => setNewName(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && create()}
           />
-          <button disabled={!hasProject} onClick={create}>생성</button>
+          <button className="primary" disabled={!hasProject} onClick={create}><Icon name="plus" />생성</button>
         </div>
         <ul className="agent-list">
           {snap.agents.map((a) => (
             <li key={a.id} className={a.id === selectedId ? 'agent selected' : 'agent'} onClick={() => onSelect(a.id)}>
+              <span className="agent-avatar"><Icon name="bot" size={16} /></span>
               {editingId === a.id ? (
                 <input
                   autoFocus
@@ -67,31 +69,32 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
               )}
               <span className={`status ${a.status}`}>{STATUS_LABEL[a.status]}</span>
               <button
-                className="small"
+                className="icon-btn ghost"
                 title="에이전트 삭제"
                 onClick={(e) => {
                   e.stopPropagation()
                   if (confirm(`'${a.name}' 에이전트를 삭제할까요? 대화 기록이 사라집니다.`)) run(api.deleteAgent(a.id))
                 }}
               >
-                ✕
+                <Icon name="trash" size={13} />
               </button>
             </li>
           ))}
-          {hasProject && snap.agents.length === 0 && <li className="muted">에이전트가 없습니다.</li>}
+          {hasProject && snap.agents.length === 0 && <li className="muted empty-li">에이전트가 없습니다.<br />위에서 새로 만드세요.</li>}
+          {!hasProject && <li className="muted empty-li">프로젝트를 먼저 추가하세요.</li>}
         </ul>
       </section>
       <section className="log">
         <h3>활동 로그</h3>
         <ul className="log-list">
           {[...snap.logs].reverse().map((l) => (
-            <li key={l.id}>
+            <li key={l.id} title={`${formatTime(l.ts)} ${l.text} - ${l.agentName}`}>
               <span className="log-time">{formatTime(l.ts)}</span>
               <span className="log-text">{l.text}</span>
               <span className="log-agent">{l.agentName}</span>
             </li>
           ))}
-          {snap.logs.length === 0 && <li className="muted">기록이 없습니다.</li>}
+          {snap.logs.length === 0 && <li className="muted empty-li">기록이 없습니다.</li>}
         </ul>
       </section>
     </aside>

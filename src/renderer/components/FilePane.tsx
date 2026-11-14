@@ -56,7 +56,7 @@ export function FilePane({ rel, version, onDirtyChange }: Props) {
       <div className="file-head">
         <strong>{rel}</strong>
         {dirty && <span className="muted">수정됨</span>}
-        <button disabled={!dirty || saving} onClick={save}>저장 (Ctrl+S)</button>
+        <button className="primary" disabled={!dirty || saving} onClick={save}>저장 (Ctrl+S)</button>
         <button disabled={!dirty} onClick={() => setText(original)}>되돌리기</button>
       </div>
       <textarea

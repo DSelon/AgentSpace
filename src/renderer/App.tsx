@@ -4,6 +4,7 @@ import { AccountDialog, SettingsDialog } from './components/Dialogs'
 import { ChatPane } from './components/ChatPane'
 import { FilePane } from './components/FilePane'
 import { FileTree } from './components/FileTree'
+import { Icon } from './components/Icons'
 import { LeftPanel } from './components/LeftPanel'
 import { TopBar } from './components/TopBar'
 
@@ -55,9 +56,11 @@ export default function App() {
         <LeftPanel snap={snap} selectedId={agentId} onSelect={(id) => { if (!confirmLeave()) return; setAgentId(id); setTab('chat') }} />
         <main className="center">
           <div className="tabs">
-            <button className={tab === 'chat' ? 'tab active' : 'tab'} onClick={() => confirmLeave() && setTab('chat')}>에이전트 대화</button>
+            <button className={tab === 'chat' ? 'tab active' : 'tab'} onClick={() => confirmLeave() && setTab('chat')}>
+              <Icon name="chat" />에이전트 대화
+            </button>
             <button className={tab === 'file' ? 'tab active' : 'tab'} onClick={() => setTab('file')}>
-              파일{openFile ? ` · ${openFile}` : ''}
+              <Icon name="file" />파일{openFile ? ` · ${openFile}` : ''}
             </button>
           </div>
           <div className="pane">
@@ -74,6 +77,7 @@ export default function App() {
           key={project ?? 'none'}
           marks={snap.marks}
           version={filesVersion}
+          now={now}
           activeRel={openFile}
           hasProject={!!project}
           onOpen={(rel) => { if (rel !== openFile && !confirmLeave()) return; setOpenFile(rel); setTab('file') }}

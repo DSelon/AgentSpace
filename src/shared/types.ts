@@ -1,7 +1,5 @@
 // main / preload / renderer가 함께 쓰는 타입. 런타임 코드는 두지 않는다(상수 제외).
 
-export type PermissionModeSetting = 'acceptEdits' | 'plan'
-
 export interface Settings {
   /** 한도 도달 시 등록 순서대로 다른 계정으로 자동 전환 */
   autoSwitch: boolean
@@ -9,15 +7,12 @@ export interface Settings {
   autoResume: boolean
   /** 계정 전환/자동 재개 때 에이전트에 보내는 메시지 */
   resumeMessage: string
-  /** 에이전트 권한 모드 */
-  permissionMode: PermissionModeSetting
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   autoSwitch: true,
   autoResume: true,
-  resumeMessage: '사용량 한도 때문에 작업이 중단되었습니다. 이어서 계속 진행해 주세요.',
-  permissionMode: 'acceptEdits'
+  resumeMessage: '사용량 한도 때문에 작업이 중단되었습니다. 이어서 계속 진행해 주세요.'
 }
 
 /** Agent SDK의 rate_limit_event에서 얻은 마지막 사용량 정보. 단위는 정규화된 값. */

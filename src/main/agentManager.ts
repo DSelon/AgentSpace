@@ -209,7 +209,7 @@ export class AgentManager {
       env: this.accounts.envFor(account),
       resume: agent.sessionId,
       includePartialMessages: true,
-      permissionMode: this.store.data.settings.permissionMode,
+      permissionMode: 'acceptEdits', // 설정 UI 없이 고정(파일 편집 자동 승인)
       allowedTools: ['Read', 'Glob', 'Grep'],
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       abortController: abort,

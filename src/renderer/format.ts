@@ -14,6 +14,16 @@ export function formatWhen(ts: number): string {
   return new Date().toDateString() === d.toDateString() ? hm : `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${hm}`
 }
 
+/** 파일 디렉토리용 짧은 상대 시간(방금, 5분, 3시간, 2일). 전체 시각은 tooltip에서 보여준다. */
+export function formatAgo(ts: number, now: number): string {
+  const min = Math.floor((now - ts) / 60_000)
+  if (min < 1) return '방금'
+  if (min < 60) return `${min}분`
+  const hour = Math.floor(min / 60)
+  if (hour < 24) return `${hour}시간`
+  return `${Math.floor(hour / 24)}일`
+}
+
 export const STATUS_LABEL: Record<AgentStatus, string> = {
   idle: '대기',
   running: '작업 중',
