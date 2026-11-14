@@ -3,7 +3,7 @@ import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { releaseDue } from '../core/resets'
-import { limitedUntilFor, toUsageInfo, type RawRateLimit } from '../core/limits'
+import { applyRateLimit, limitedUntilFor, type RawRateLimit } from '../core/limits'
 import type { Account } from '../shared/types'
 import type { Store } from './store'
 
@@ -107,11 +107,11 @@ export class AccountService {
         { env: this.envFor(account), shell: useShell, windowsHide: true, timeout: 20000 },
         (error, stdout) => {
           let loggedIn = false
-          let email: string | undefined
+          let email = account.email // JSON을 못 읽은 경우(CLI 일시 오류 등) 기존 이메일 유지
           try {
             const json = JSON.parse(String(stdout)) as { authMethod?: string; email?: string }
             loggedIn = json.authMethod !== undefined && json.authMethod !== 'none'
-            email = typeof json.email === 'string' ? json.email : undefined
+            email = loggedIn && typeof json.email === 'string' ? json.email : undefined
           } catch {
             loggedIn = !error // JSON을 못 읽으면 종료 코드(0=로그인)로 판단
           }
@@ -137,7 +137,9 @@ export class AccountService {
   updateUsage(id: string, raw: RawRateLimit, now: number): void {
     const account = this.get(id)
     if (!account) return
-    account.usage = toUsageInfo(raw, now)
+    const next = applyRateLimit(account.usage, raw, now)
+    if (next === account.usage) return
+    account.usage = next
     this.store.save()
   }
 

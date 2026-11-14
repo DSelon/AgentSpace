@@ -15,15 +15,22 @@ export const DEFAULT_SETTINGS: Settings = {
   resumeMessage: '사용량 한도 때문에 작업이 중단되었습니다. 이어서 계속 진행해 주세요.'
 }
 
-/** Agent SDK의 rate_limit_event에서 얻은 마지막 사용량 정보. 단위는 정규화된 값. */
-export interface UsageInfo {
+/** 표시하는 사용량 구간: 5시간 세션, 주간 */
+export type UsageWindowKey = 'five_hour' | 'seven_day'
+
+/** Agent SDK의 rate_limit_event에서 얻은 한 구간의 마지막 사용량 정보. 단위는 정규화된 값. */
+export interface UsageWindow {
   status: 'allowed' | 'allowed_warning' | 'rejected'
   /** 초기화 시각(ms epoch) */
   resetsAt?: number
   /** 사용률(%, 0~100). 이벤트에 있을 때만 존재 */
   utilizationPercent?: number
+  /** 마지막으로 이벤트를 받은 시각 */
   updatedAt: number
 }
+
+/** 구간별 마지막 사용량. 이벤트가 오지 않은 구간은 없다. */
+export type UsageInfo = Partial<Record<UsageWindowKey, UsageWindow>>
 
 export interface Account {
   id: string

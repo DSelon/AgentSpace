@@ -1,4 +1,4 @@
-import type { UsageInfo } from '../shared/types'
+import type { UsageInfo, UsageWindow, UsageWindowKey } from '../shared/types'
 
 /** 한도 도달인데 초기화 시각을 모를 때 다시 시도하기까지의 기본 대기(ms) */
 export const FALLBACK_WAIT_MS = 30 * 60 * 1000
@@ -21,15 +21,40 @@ export interface RawRateLimit {
   status: 'allowed' | 'allowed_warning' | 'rejected'
   resetsAt?: number
   utilization?: number
+  /** 'five_hour' | 'seven_day' | 'seven_day_opus' | 'overage' 등 */
+  rateLimitType?: string
 }
 
-export function toUsageInfo(raw: RawRateLimit, now: number): UsageInfo {
+export function toUsageWindow(raw: RawRateLimit, now: number): UsageWindow {
   return {
     status: raw.status,
     resetsAt: raw.resetsAt === undefined ? undefined : normalizeResetsAtMs(raw.resetsAt),
     utilizationPercent: raw.utilization === undefined ? undefined : normalizeUtilizationPercent(raw.utilization),
     updatedAt: now
   }
+}
+
+/** 표시 대상 구간(5시간/주간)이면 그 키, 아니면 undefined(한도 판단에는 계속 쓰지만 표시/저장하지 않는다). */
+export function usageWindowKey(rateLimitType: string | undefined): UsageWindowKey | undefined {
+  return rateLimitType === 'five_hour' || rateLimitType === 'seven_day' ? rateLimitType : undefined
+}
+
+/** 구간별로 마지막 값만 갱신한 새 UsageInfo. 표시 대상이 아닌 타입이면 그대로 돌려준다. */
+export function applyRateLimit(prev: UsageInfo | undefined, raw: RawRateLimit, now: number): UsageInfo | undefined {
+  const key = usageWindowKey(raw.rateLimitType)
+  if (!key) return prev
+  return { ...prev, [key]: toUsageWindow(raw, now) }
+}
+
+/** 저장 파일의 usage를 읽는다. 구간 구분이 없던 이전 형식(최상위에 status/updatedAt)은 어느 구간인지 알 수 없어 버린다. */
+export function migrateUsage(raw: unknown): UsageInfo | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const out: UsageInfo = {}
+  for (const key of ['five_hour', 'seven_day'] as const) {
+    const w = (raw as Record<string, unknown>)[key]
+    if (typeof w === 'object' && w !== null && typeof (w as UsageWindow).updatedAt === 'number') out[key] = w as UsageWindow
+  }
+  return Object.keys(out).length > 0 ? out : undefined
 }
 
 export function isLimited(account: { limitedUntil?: number }, now: number): boolean {

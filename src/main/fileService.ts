@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { attributeActor } from '../core/actor'
-import { extractToolFilePath } from '../core/fileTools'
+import { extractToolTarget } from '../core/fileTools'
 import { isIgnoredRel, isInside, resolveInside, toProjectRel } from '../core/paths'
 import type { ActivityKind, FileMark, FileNode, FileReadResult } from '../shared/types'
 import type { Store } from './store'
@@ -17,9 +17,10 @@ const LOG_TEXT: Record<'file_created' | 'file_modified' | 'file_removed', string
   file_removed: '파일 제거'
 }
 
-interface PendingWrite {
+interface PendingTool {
   project: string
   rel: string
+  access: 'read' | 'write'
   existed: boolean
   agentId: string
   agentName: string
@@ -41,7 +42,7 @@ export class FileService {
   private known = new Set<string>()
   private suppressUntil = new Map<string, number>()
   private debounce = new Map<string, NodeJS.Timeout>()
-  private pending = new Map<string, PendingWrite>()
+  private pending = new Map<string, PendingTool>()
 
   constructor(
     private store: Store,
@@ -146,18 +147,21 @@ export class FileService {
   // ---------- 에이전트 도구 호출 연동 ----------
 
   onToolStart(project: string, agent: { id: string; name: string }, toolName: string, toolInput: unknown, toolUseId: string): void {
-    const raw = extractToolFilePath(toolName, toolInput)
-    if (raw === undefined) return
-    const rel = toProjectRel(project, raw)
+    const target = extractToolTarget(toolName, toolInput)
+    if (!target) return
+    const rel = toProjectRel(project, target.path)
     if (rel === undefined) return
+    const abs = path.resolve(project, target.path)
+    if (target.mustBeFile && !fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) return
     this.pending.set(toolUseId, {
       project,
       rel,
-      existed: fs.existsSync(path.resolve(project, raw)),
+      access: target.access,
+      existed: fs.existsSync(abs),
       agentId: agent.id,
       agentName: agent.name
     })
-    this.suppress(rel)
+    if (target.access === 'write') this.suppress(rel)
     this.hooks.onSnapshotChange()
   }
 
@@ -165,6 +169,11 @@ export class FileService {
     const p = this.pending.get(toolUseId)
     if (!p) return
     this.pending.delete(toolUseId)
+    if (p.access === 'read') {
+      // 읽기는 파일을 바꾸지 않으므로 표시만 해제하고 이력/로그는 남기지 않는다.
+      this.hooks.onSnapshotChange()
+      return
+    }
     this.suppress(p.rel)
     if (ok) this.recordChange(p.project, p.rel, p.existed ? 'file_modified' : 'file_created', p.agentName)
     else this.hooks.onSnapshotChange()

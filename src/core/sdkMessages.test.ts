@@ -48,6 +48,11 @@ describe('normalizeSdkMessage', () => {
     ).toEqual([{ kind: 'rateLimit', info: { status: 'rejected', resetsAt: 123, utilization: 0.9 } }])
     expect(normalizeSdkMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'weird' } })).toEqual([])
   })
+  it('rate_limit_event의 rateLimitType 보존', () => {
+    expect(normalizeSdkMessage({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', utilization: 12 } })).toEqual([
+      { kind: 'rateLimit', info: { status: 'allowed', utilization: 12, rateLimitType: 'seven_day' } }
+    ])
+  })
   it('result: 성공/오류 구분', () => {
     expect(normalizeSdkMessage({ type: 'result', subtype: 'success', is_error: false, result: '끝', session_id: 's' })).toEqual([
       { kind: 'result', ok: true, text: '끝', sessionId: 's' }

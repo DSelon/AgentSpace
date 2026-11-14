@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { migrateUsage } from '../core/limits'
 import { DEFAULT_SETTINGS, type Account, type ActivityEntry, type AgentStatus, type ChatItem, type Settings } from '../shared/types'
 
 export interface AgentRecord {
@@ -50,7 +51,7 @@ export class Store {
         ...empty,
         ...parsed,
         settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
-        accounts: parsed.accounts ?? []
+        accounts: (parsed.accounts ?? []).map((a) => ({ ...a, usage: migrateUsage(a.usage) }))
       }
     } catch {
       return empty

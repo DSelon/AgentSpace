@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { Settings, Snapshot } from '../../shared/types'
+import { accountLabel } from '../format'
 import { Icon } from './Icons'
 
 function Modal({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
@@ -60,13 +61,13 @@ export function AccountDialog({ snap, onClose }: { snap: Snapshot; onClose(): vo
         {snap.accounts.map((a, i) => (
           <li key={a.id}>
             <span className="account-order">{i + 1}</span>
-            <span className="account-name">
-              {a.name}
-              {a.id === snap.activeAccountId && <em> (사용 중)</em>}
-              <small className="muted">{a.loggedIn ? `로그인됨${a.email ? ` · ${a.email}` : ''}` : '로그인 필요'}</small>
+            <span className="account-name" title={accountLabel(a)}>
+              <span className="ellipsis">{accountLabel(a)}</span>
+              {a.id === snap.activeAccountId && <em>사용 중</em>}
+              {!a.loggedIn && <small className="warn">로그인 필요</small>}
             </span>
             <button onClick={() => void api.loginAccount(a.id).then((err) => setNotice(err ?? '로그인 창을 확인하세요. 완료되면 상태가 갱신됩니다.'))}>로그인</button>
-            <button onClick={() => run(api.refreshAccount(a.id))}>상태 새로고침</button>
+            <button className="icon-btn" title="상태 새로고침" aria-label="상태 새로고침" onClick={() => run(api.refreshAccount(a.id))}><Icon name="refresh" /></button>
             <button disabled={a.id === snap.activeAccountId} onClick={() => run(api.switchAccount(a.id))}>전환</button>
             <button
               className="danger"

@@ -1,4 +1,4 @@
-import type { Account, AgentStatus } from '../shared/types'
+import type { Account, AgentStatus, UsageWindow } from '../shared/types'
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 
@@ -32,13 +32,33 @@ export const STATUS_LABEL: Record<AgentStatus, string> = {
   error: '오류'
 }
 
-/** 상단 바 사용량 표시. 퍼센트를 모르면 도달/초기화 시각만 보여준다. */
-export function usageText(account: Account, now: number): string {
-  const limited = account.limitedUntil !== undefined && account.limitedUntil > now
-  const percent = account.usage?.utilizationPercent
-  const parts: string[] = []
-  if (percent !== undefined) parts.push(`${Math.round(percent)}%`)
-  if (limited) parts.push(`한도 도달 · 초기화 ${formatWhen(account.limitedUntil!)}`)
-  else if (account.usage?.resetsAt !== undefined && account.usage.resetsAt > now) parts.push(`초기화 ${formatWhen(account.usage.resetsAt)}`)
-  return parts.length > 0 ? parts.join(' · ') : '사용량 정보 없음'
+/** 계정의 표시 이름: 이메일, 못 얻었으면 계정 이름 */
+export function accountLabel(account: Account): string {
+  return account.email ?? account.name
+}
+
+export interface UsageView {
+  /** '42%' 또는 '--' */
+  percent: string
+  /** 0~100, 값이 없으면 undefined */
+  value?: number
+  /** 초기화 시각('HH:MM', 오늘이 아니면 날짜 포함) 또는 '--' */
+  reset: string
+  /** 마지막 갱신 시각 설명(tooltip용) */
+  updated: string
+}
+
+/**
+ * 한 구간의 표시값. 값이 없으면 '--'. 초기화 시각이 이미 지났으면 그 사이 값이 바뀌었을 수 있어 사용률은 '--'로 둔다.
+ */
+export function usageView(w: UsageWindow | undefined, now: number): UsageView {
+  if (!w) return { percent: '--', reset: '--', updated: '아직 받은 정보 없음' }
+  const stale = w.resetsAt !== undefined && w.resetsAt <= now
+  const value = !stale && w.utilizationPercent !== undefined ? Math.round(w.utilizationPercent) : undefined
+  return {
+    percent: value === undefined ? '--' : `${value}%`,
+    value,
+    reset: w.resetsAt === undefined ? '--' : formatWhen(w.resetsAt),
+    updated: `갱신 ${formatWhen(w.updatedAt)}`
+  }
 }

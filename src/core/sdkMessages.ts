@@ -80,7 +80,8 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
           info: {
             status: info.status as RawRateLimit['status'],
             resetsAt: typeof info.resetsAt === 'number' ? info.resetsAt : undefined,
-            utilization: typeof info.utilization === 'number' ? info.utilization : undefined
+            utilization: typeof info.utilization === 'number' ? info.utilization : undefined,
+            rateLimitType: typeof info.rateLimitType === 'string' ? info.rateLimitType : undefined
           }
         })
       }

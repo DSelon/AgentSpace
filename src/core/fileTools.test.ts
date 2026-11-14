@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { attributeActor } from './actor'
-import { extractToolFilePath, isFileWriteTool } from './fileTools'
+import { extractToolFilePath, extractToolTarget, isFileWriteTool } from './fileTools'
 
 describe('fileTools', () => {
   it('쓰기 도구만 인식', () => {
@@ -14,6 +14,23 @@ describe('fileTools', () => {
     expect(extractToolFilePath('Write', {})).toBeUndefined()
     expect(extractToolFilePath('Write', null)).toBeUndefined()
     expect(extractToolFilePath('Bash', { command: 'rm x' })).toBeUndefined()
+  })
+})
+
+describe('extractToolTarget', () => {
+  it('쓰기 도구는 write', () => {
+    expect(extractToolTarget('Write', { file_path: 'a.ts' })).toEqual({ path: 'a.ts', access: 'write', mustBeFile: false })
+  })
+  it('Read는 file_path, Grep/Glob는 path(파일일 때만 표시하도록 mustBeFile)', () => {
+    expect(extractToolTarget('Read', { file_path: 'a.ts' })).toEqual({ path: 'a.ts', access: 'read', mustBeFile: false })
+    expect(extractToolTarget('Grep', { pattern: 'x', path: 'src/a.ts' })).toEqual({ path: 'src/a.ts', access: 'read', mustBeFile: true })
+    expect(extractToolTarget('Glob', { pattern: '*.ts', path: 'src' })).toEqual({ path: 'src', access: 'read', mustBeFile: true })
+  })
+  it('경로가 없거나 다른 도구면 undefined', () => {
+    expect(extractToolTarget('Grep', { pattern: 'x' })).toBeUndefined()
+    expect(extractToolTarget('Read', null)).toBeUndefined()
+    expect(extractToolTarget('Bash', { command: 'cat a' })).toBeUndefined()
+    expect(extractToolTarget('toString', { path: 'a' })).toBeUndefined()
   })
 })
 
