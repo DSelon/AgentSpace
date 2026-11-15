@@ -167,6 +167,8 @@ export interface FileMark {
   workers: string[]
   lastBy?: string
   lastAt?: number
+  /** 마지막으로 이 파일을 작업한 에이전트(진행 중 작업자가 없을 때만 채워짐) */
+  last?: { agentName: string; at: number }
 }
 
 export interface Snapshot {

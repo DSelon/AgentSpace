@@ -59,7 +59,7 @@ describe('Read가 파일 디렉토리 작업 중 열에 표시된다', () => {
     await readImmediately('HANDOFF.md')
     await vi.advanceTimersByTimeAsync(5000)
     expect(shownWorkers('HANDOFF.md')).toEqual([['에이전트 1']])
-    expect(received.at(-1)!['HANDOFF.md']).toBeUndefined() // 일정 시간 뒤에는 해제
+    expect(received.at(-1)!['HANDOFF.md'].workers).toEqual([]) // 일정 시간 뒤에는 해제(마지막 작업자만 남음)
   })
 
   it('PreToolUse 입력의 effort.level을 에이전트 effort로 알린다(서브에이전트 호출은 제외)', async () => {

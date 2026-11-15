@@ -36,9 +36,9 @@ describe('FileService 도구 호출 추적', () => {
     service.onToolEnd('t1', true)
     expect(service.marks(project)['a.txt'].workers).toEqual(['A'])
     vi.advanceTimersByTime(2000)
-    expect(service.marks(project)['a.txt']).toBeUndefined()
+    expect(service.marks(project)['a.txt'].workers).toEqual([])
     expect(store.addLog).not.toHaveBeenCalled()
-    expect(store.data.marks[project]).toBeUndefined()
+    expect(store.data.marks[project]['a.txt']).toEqual({ lastWork: { agentName: 'A', at: expect.any(Number) } })
     expect(onFilesChange).not.toHaveBeenCalled()
   })
 
@@ -46,7 +46,7 @@ describe('FileService 도구 호출 추적', () => {
     service.onToolStart(project, A, 'Read', { file_path: 'a.txt' }, 't1')
     service.onToolEnd('t1', false)
     vi.advanceTimersByTime(2000)
-    expect(service.marks(project)['a.txt']).toBeUndefined()
+    expect(service.marks(project)['a.txt'].workers).toEqual([])
   })
 
   it('Grep/Glob은 path가 파일일 때만 표시한다', () => {
@@ -89,6 +89,28 @@ describe('FileService 도구 호출 추적', () => {
     expect(mark.workers).toEqual([])
     expect(mark.lastBy).toBe('A')
     expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ kind: 'file_created', agentName: 'A' }))
+  })
+
+  it('마지막 작업자는 읽기 후에도 남고, 진행 중 작업자가 있으면 last는 채우지 않는다', () => {
+    service.onToolStart(project, A, 'Read', { file_path: 'a.txt' }, 't1')
+    service.onToolEnd('t1', true)
+    vi.advanceTimersByTime(2000)
+    let mark = service.marks(project)['a.txt']
+    expect(mark.workers).toEqual([])
+    expect(mark.last).toEqual({ agentName: 'A', at: expect.any(Number) })
+    service.onToolStart(project, B, 'Read', { file_path: 'a.txt' }, 't2')
+    mark = service.marks(project)['a.txt']
+    expect(mark.workers).toEqual(['B'])
+    expect(mark.last).toBeUndefined()
+  })
+
+  it('쓰기 기록은 마지막 작업자를 지우지 않는다', () => {
+    service.onToolStart(project, A, 'Write', { file_path: 'new.txt' }, 't1')
+    service.onToolEnd('t1', true)
+    vi.advanceTimersByTime(2000)
+    const mark = service.marks(project)['new.txt']
+    expect(mark.lastBy).toBe('A')
+    expect(mark.last?.agentName).toBe('A')
   })
 
   it('읽기와 쓰기가 겹쳐도 읽기 종료가 수정 기록을 만들지 않는다', () => {

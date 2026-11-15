@@ -21,8 +21,10 @@ export interface AgentRecord {
 }
 
 export interface MarkRecord {
-  lastBy: string
-  lastAt: number
+  lastBy?: string
+  lastAt?: number
+  /** 이 파일에 마지막으로 도구를 사용한 에이전트(읽기 포함) */
+  lastWork?: { agentName: string; at: number }
 }
 
 interface PersistedState {

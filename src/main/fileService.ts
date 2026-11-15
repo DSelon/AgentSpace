@@ -182,13 +182,14 @@ export class FileService {
   marks(project: string): Record<string, FileMark> {
     const result: Record<string, FileMark> = {}
     for (const [rel, m] of Object.entries(this.store.data.marks[project] ?? {})) {
-      result[rel] = { workers: [], lastBy: m.lastBy, lastAt: m.lastAt }
+      result[rel] = { workers: [], lastBy: m.lastBy, lastAt: m.lastAt, last: m.lastWork }
     }
     for (const p of this.pending.values()) {
       if (p.project !== project) continue
       const mark = (result[p.rel] ??= { workers: [] })
       if (!mark.workers.includes(p.agentName)) mark.workers.push(p.agentName)
     }
+    for (const mark of Object.values(result)) if (mark.workers.length > 0) delete mark.last
     return result
   }
 
@@ -211,6 +212,8 @@ export class FileService {
       startedAt: Date.now()
     })
     if (target.access === 'write') this.suppress(rel)
+    const record = ((this.store.data.marks[project] ??= {})[rel] ??= {})
+    record.lastWork = { agentName: agent.name, at: Date.now() }
     this.hooks.onSnapshotChange()
   }
 
@@ -261,7 +264,7 @@ export class FileService {
     if (kind === 'file_removed') {
       delete this.store.data.marks[project]?.[rel]
     } else {
-      ;(this.store.data.marks[project] ??= {})[rel] = { lastBy: actor, lastAt: Date.now() }
+      ;(this.store.data.marks[project] ??= {})[rel] = { ...this.store.data.marks[project]?.[rel], lastBy: actor, lastAt: Date.now() }
     }
     const label = LOG_TEXT[kind as keyof typeof LOG_TEXT]
     this.store.addLog(project, { kind, text: `${label}: ${rel}`, agentName: actor })

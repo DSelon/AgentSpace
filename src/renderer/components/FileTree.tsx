@@ -57,14 +57,18 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
       }
       const mark = marks[n.rel]
       const workers = mark?.workers.join(', ') ?? ''
+      const lastAgent = mark?.last ? agents.find((a) => a.name === mark.last!.agentName) : undefined
       const hasLast = mark?.lastBy !== undefined && mark.lastAt !== undefined
       return (
         <div key={n.rel} className={`${n.rel === activeRel ? 'tree-row active' : 'tree-row'}${stripe()}`} style={indent} onClick={() => onOpen(n.rel)} title={n.rel}>
-          <span className="tree-left" title={workers ? `작업 중인 에이전트: ${workers}` : undefined}>
+          <span className="tree-left" title={workers ? `작업 중인 에이전트: ${workers}` : lastAgent ? `마지막 작업: ${lastAgent.name} (${formatWhen(mark.last!.at)})` : undefined}>
             {mark?.workers.map((w) => {
               const av = agents.find((a) => a.name === w)?.avatar
               return <span key={w} className="worker-avatar">{av ? <span className="emoji">{av}</span> : <Icon name="bot" size={13} />}</span>
             })}
+            {lastAgent && (
+              <span className="worker-avatar last">{lastAgent.avatar ? <span className="emoji">{lastAgent.avatar}</span> : <Icon name="bot" size={13} />}</span>
+            )}
           </span>
           <span className="tree-name">
             <Icon name="file" size={13} />
@@ -86,7 +90,7 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
     <aside className="right">
       <h3>파일 디렉토리</h3>
       <div className="tree-legend">
-        <span>작업 중</span>
+        <span>최근 작업</span>
         <span>파일</span>
         <span className="end">수정</span>
       </div>
