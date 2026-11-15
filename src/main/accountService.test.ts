@@ -1,0 +1,90 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { EventEmitter } from 'node:events'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+// claude 실행을 가짜로 대체: login은 우리가 종료 시점을 제어하고, status는 loggedIn 값을 돌려준다.
+const fake = vi.hoisted(() => ({ children: [] as (EventEmitter & { kill: () => void })[], loggedIn: false, spawnError: undefined as Error | undefined }))
+vi.mock('node:child_process', () => ({
+  spawn: () => {
+    const child = Object.assign(new EventEmitter(), { kill: () => child.emit('exit', 1) })
+    fake.children.push(child)
+    if (fake.spawnError) queueMicrotask(() => child.emit('error', fake.spawnError))
+    return child
+  },
+  execFile: (_f: string, _a: string[], _o: unknown, cb: (e: Error | null, out: string) => void) =>
+    cb(null, JSON.stringify(fake.loggedIn ? { authMethod: 'claude.ai', email: 'a@b.c' } : { authMethod: 'none' }))
+}))
+
+const { AccountService } = await import('./accountService')
+
+function setup() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as-acc-'))
+  const store = { data: { accounts: [] as { id: string; name: string; configDir: string }[], activeAccountId: undefined as string | undefined }, save: () => undefined }
+  const service = new AccountService(store as never, root)
+  return { root, store, service }
+}
+const finishLogin = async (): Promise<void> => {
+  await vi.waitFor(() => expect(fake.children.length).toBeGreaterThan(0))
+  fake.children.at(-1)!.emit('exit', 0)
+}
+
+describe('AccountService.addByLogin', () => {
+  beforeEach(() => {
+    fake.children.length = 0
+    fake.spawnError = undefined
+  })
+
+  it('로그인 성공 시에만 목록에 추가하고 첫 계정을 활성화', async () => {
+    const { root, store, service } = setup()
+    fake.loggedIn = true
+    const p = service.addByLogin(() => undefined)
+    expect(service.adding).toBe(true)
+    expect(store.data.accounts).toHaveLength(0) // 로그인 중에는 목록에 없음
+    await finishLogin()
+    expect(await p).toBeUndefined()
+    expect(store.data.accounts).toMatchObject([{ name: '계정 1', email: 'a@b.c' }])
+    expect(store.data.activeAccountId).toBe(store.data.accounts[0].id)
+    expect(fs.readdirSync(root)).toHaveLength(1)
+    expect(service.adding).toBe(false)
+  })
+
+  it('로그인 미완료(status가 로그아웃)면 목록·폴더 모두 정리', async () => {
+    const { root, store, service } = setup()
+    fake.loggedIn = false
+    const p = service.addByLogin(() => undefined)
+    await finishLogin()
+    expect(await p).toMatch(/완료되지 않았습니다/)
+    expect(store.data.accounts).toHaveLength(0)
+    expect(fs.readdirSync(root)).toHaveLength(0)
+  })
+
+  it('취소하면 빈 문자열을 돌려주고 정리', async () => {
+    const { root, store, service } = setup()
+    fake.loggedIn = true // 취소가 우선
+    const p = service.addByLogin(() => undefined)
+    await vi.waitFor(() => expect(fake.children.length).toBe(1))
+    service.cancelLogin()
+    expect(await p).toBe('')
+    expect(store.data.accounts).toHaveLength(0)
+    expect(fs.readdirSync(root)).toHaveLength(0)
+  })
+
+  it('실행 실패면 사유를 돌려주고 정리', async () => {
+    const { root, store, service } = setup()
+    fake.spawnError = new Error('ENOENT')
+    expect(await service.addByLogin(() => undefined)).toMatch(/ENOENT/)
+    expect(store.data.accounts).toHaveLength(0)
+    expect(fs.readdirSync(root)).toHaveLength(0)
+  })
+})
+
+describe('AccountService.reorder', () => {
+  it('주어진 순서로 바꾸고 빠진 계정은 뒤에 둔다', () => {
+    const { store, service } = setup()
+    store.data.accounts = ['a', 'b', 'c'].map((id) => ({ id, name: id, configDir: id }))
+    service.reorder(['c', 'a'])
+    expect(store.data.accounts.map((a) => a.id)).toEqual(['c', 'a', 'b'])
+  })
+})

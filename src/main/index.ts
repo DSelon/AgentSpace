@@ -9,6 +9,7 @@ import { FileService } from './fileService'
 import { Store } from './store'
 
 const here = import.meta.dirname
+const USAGE_POLL_MS = 5 * 60 * 1000
 let win: BrowserWindow | undefined
 
 const store = new Store(path.join(app.getPath('userData'), 'agentspace.json'))
@@ -30,6 +31,7 @@ function buildSnapshot(): Snapshot {
     settings: store.data.settings,
     accounts: store.data.accounts,
     activeAccountId: store.data.activeAccountId,
+    addingAccount: accounts.adding,
     projects: store.data.projects,
     currentProject: project,
     agents: project ? agents.metas(project) : [],
@@ -55,6 +57,13 @@ async function activateProject(project: string | undefined): Promise<void> {
   if (project) await files.startWatch(project)
   pushSnapshot()
   push({ type: 'files' })
+}
+
+/** 실행 없이 사용량을 조회해 반영한다(SDK usage 조회). 앱 시작, 계정 추가/전환/새로고침, 주기적으로 호출. */
+async function refreshUsage(id: string | undefined): Promise<void> {
+  if (!id) return
+  await accounts.fetchUsage(id)
+  pushSnapshot()
 }
 
 const impl: InvokeApi = {
@@ -96,23 +105,31 @@ const impl: InvokeApi = {
   },
 
   async addAccount() {
-    accounts.add()
-    pushSnapshot()
+    const error = await accounts.addByLogin(pushSnapshot)
+    if (error === undefined) void refreshUsage(store.data.accounts.at(-1)?.id)
+    return error
   },
 
-  async loginAccount(id) {
-    return accounts.login(id, pushSnapshot)
+  async cancelAddAccount() {
+    accounts.cancelLogin()
+  },
+
+  async reorderAccounts(ids) {
+    accounts.reorder(ids)
+    pushSnapshot()
   },
 
   async refreshAccount(id) {
     await accounts.refreshStatus(id)
     pushSnapshot()
+    await refreshUsage(id)
   },
 
   async switchAccount(id) {
     const from = accounts.active()
     const to = accounts.get(id)
     accounts.setActive(id)
+    void refreshUsage(id)
     if (from && to && from.id !== to.id) {
       // 수동 전환도 로그를 남긴다(주체는 사용자). 로그는 프로젝트별이므로 현재 프로젝트에 기록.
       const project = store.data.currentProject
@@ -214,13 +231,21 @@ void app.whenReady().then(async () => {
   agents.sweepResets() // 앱이 꺼져 있는 동안 지난 한도 초기화를 즉시 기록
   const current = store.data.currentProject
   if (current && fs.existsSync(current)) await files.startWatch(current)
-  for (const a of store.data.accounts) void accounts.refreshStatus(a.id).then(pushSnapshot)
+  void (async () => {
+    for (const a of [...store.data.accounts]) {
+      await accounts.refreshStatus(a.id)
+      pushSnapshot()
+      await refreshUsage(a.id)
+    }
+  })()
+  setInterval(() => void refreshUsage(accounts.active()?.id), USAGE_POLL_MS) // 사용 중인 계정만 주기 갱신
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
 app.on('before-quit', () => {
+  accounts.cancelLogin()
   agents.shutdown()
   files.stopWatch()
   store.flush()

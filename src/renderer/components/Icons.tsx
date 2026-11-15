@@ -72,7 +72,7 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   undo: <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />,
-  login: <path d="M10 5H5v14h5M14 8l4 4-4 4M18 12H9" />,
+  grip: <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" strokeWidth="3" />,
   swap: <path d="M4 8h14l-3-3M20 16H6l3 3" />,
   image: (
     <>
@@ -83,9 +83,11 @@ const paths: Record<string, ReactNode> = {
   )
 }
 
-export function Icon({ name, size = 14 }: { name: keyof typeof paths; size?: number }) {
+export type IconName = keyof typeof paths
+
+export function Icon({ name, size = 14, className }: { name: IconName; size?: number; className?: string }) {
   return (
-    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className={className ? `icon ${className}` : 'icon'} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {paths[name]}
     </svg>
   )

@@ -67,15 +67,21 @@ h3 { margin: 0; padding: 12px 14px 8px; font-size: 11px; font-weight: 600; lette
 .meter-reset { display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
 .limit-badge { font-size: 11px; padding: 1px 8px; border-radius: 9px; color: var(--warn); background: var(--warn-tint); }
 
-.body { flex: 1; display: grid; min-height: 0; }
-.body.horizontal { grid-template-columns: 270px minmax(0, 1fr) 320px; }
-.body.vertical { grid-template-columns: minmax(0, 1fr); grid-template-rows: fit-content(128px) minmax(260px, 1fr) minmax(96px, 0.5fr); }
+.body { flex: 1; display: grid; min-height: 0; position: relative; }
+.body.vertical { grid-template-columns: minmax(0, 1fr); }
+.resizer { position: absolute; z-index: 5; }
+.resizer.col { top: 0; bottom: 0; width: 6px; cursor: col-resize; }
+.resizer.row { left: 0; right: 0; height: 6px; cursor: row-resize; }
+.resizer::after { content: ''; position: absolute; background: var(--accent); opacity: 0; transition: opacity 0.12s; }
+.resizer.col::after { left: 2px; right: 2px; top: 0; bottom: 0; }
+.resizer.row::after { top: 2px; bottom: 2px; left: 0; right: 0; }
+.resizer:hover::after, .resizer:active::after { opacity: 0.7; }
 .left, .right { background: var(--panel); display: flex; min-height: 0; }
 .left { flex-direction: column; }
 .right { flex-direction: column; }
 .horizontal .left { border-right: 1px solid var(--border); }
 .horizontal .right { border-left: 1px solid var(--border); }
-.vertical .left { min-height: 96px; flex-direction: row; border-bottom: 1px solid var(--border); }
+.vertical .left { flex-direction: row; border-bottom: 1px solid var(--border); }
 .vertical .right { border-top: 1px solid var(--border); }
 
 /* 에이전트 목록이 핵심(남는 공간 전부), 활동 로그는 작게 */
@@ -190,9 +196,17 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .account-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .account-name em { color: var(--ok); background: var(--ok-tint); font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 9px; flex: none; }
 .account-name small.warn { color: var(--warn); font-size: 11px; flex: none; }
-.account-usage { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
+.account-usage { display: flex; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
+.usage-chip { display: inline-flex; gap: 4px; align-items: baseline; padding: 1px 7px; border-radius: 8px; background: var(--accent-tint); }
+.usage-chip b { color: var(--text); font-size: 12px; }
+.drag-handle { user-select: none; display: flex; align-items: center; justify-content: center; width: 20px; height: 26px; color: var(--faint); cursor: grab; touch-action: none; border-radius: 4px; flex: none; }
+.drag-handle:hover { color: var(--text); background: var(--hover); }
+.account-list li.dragging { background: var(--select); border-radius: var(--radius); }
+.account-list li.dragging .drag-handle { cursor: grabbing; color: var(--accent); }
+.add-row { display: flex; gap: 6px; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .account-list button { padding: 4px 8px; font-size: 12px; }
-.account-list .gap { width: 6px; flex: none; }
 .notice { color: var(--warn); margin: 0; }
 
 /* 마크다운 미리보기 */

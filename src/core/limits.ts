@@ -65,3 +65,26 @@ export function isLimited(account: { limitedUntil?: number }, now: number): bool
 export function limitedUntilFor(resetsAtMs: number | undefined, now: number): number {
   return resetsAtMs !== undefined && resetsAtMs > now ? resetsAtMs : now + FALLBACK_WAIT_MS
 }
+
+/** SDK usage 조회 응답(rate_limits)의 한 구간. utilization은 0~100 퍼센트(실제 응답 38, 27로 확인), resets_at은 ISO 문자열 */
+export interface ReportedWindow {
+  utilization: number | null
+  resets_at: string | null
+}
+
+/** 실행 없이 조회한 사용량을 UsageInfo로. 5시간/주간 중 값이 있는 구간만 담고, 하나도 없으면 undefined. */
+export function usageFromReport(
+  report: { five_hour?: ReportedWindow | null; seven_day?: ReportedWindow | null } | null | undefined,
+  now: number
+): UsageInfo | undefined {
+  if (!report) return undefined
+  const out: UsageInfo = {}
+  for (const key of ['five_hour', 'seven_day'] as const) {
+    const w = report[key]
+    if (!w || typeof w.utilization !== 'number') continue
+    const percent = Math.min(100, Math.max(0, w.utilization))
+    const resetsAt = w.resets_at ? Date.parse(w.resets_at) : NaN
+    out[key] = { status: percent >= 100 ? 'rejected' : 'allowed', resetsAt: Number.isNaN(resetsAt) ? undefined : resetsAt, utilizationPercent: percent, updatedAt: now }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { Snapshot } from '../shared/types'
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { CENTER_MIN, EDGE_DEFAULT, EDGE_MIN, clampEdge, fitSizes, resolveLayout, type PanelEdge } from '../core/panelSizes'
+import type { PanelSizes, Snapshot } from '../shared/types'
 import { AccountDialog, SettingsDialog } from './components/Dialogs'
 import { ChatPane } from './components/ChatPane'
 import { FilePane } from './components/FilePane'
@@ -32,6 +33,27 @@ export default function App() {
   const [filesVersion, setFilesVersion] = useState(0)
   const [now, setNow] = useState(Date.now())
   const theme = useTheme(snap?.settings.theme ?? 'system')
+  // 레이아웃: 자동이면 창 가로세로 비율로 가로/세로 결정. 영역 크기는 끌어서 조정(live)하고 놓으면 설정에 저장한다.
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [win, setWin] = useState({ w: window.innerWidth, h: window.innerHeight })
+  const [bodySize, setBodySize] = useState({ w: 0, h: 0 })
+  const [live, setLive] = useState<PanelSizes>({})
+  useEffect(() => {
+    const onResize = (): void => setWin({ w: window.innerWidth, h: window.innerHeight })
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  const savedSizes = JSON.stringify(snap?.settings.panelSizes ?? {})
+  useEffect(() => setLive({}), [savedSizes]) // 저장값이 반영되면 드래그 중 임시 값은 버린다
+  const hasBody = !!snap
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setBodySize({ w: el.clientWidth, h: el.clientHeight }))
+    ro.observe(el)
+    setBodySize({ w: el.clientWidth, h: el.clientHeight })
+    return () => ro.disconnect()
+  }, [hasBody])
 
   useEffect(() => {
     void window.api.getState().then(setSnap)
@@ -105,6 +127,45 @@ export default function App() {
 
   if (!snap) return <div className="loading">…</div>
 
+  const layout = resolveLayout(snap.settings.layout, win.w, win.h)
+  const horizontal = layout === 'horizontal'
+  const [e0, e1]: [PanelEdge, PanelEdge] = horizontal ? ['left', 'right'] : ['top', 'bottom']
+  const want = (e: PanelEdge): number => live[e] ?? snap.settings.panelSizes[e] ?? EDGE_DEFAULT[e]
+  const total = horizontal ? bodySize.w : bodySize.h
+  const [size0, size1] = total > 0 ? fitSizes(total, [want(e0), want(e1)], [EDGE_MIN[e0], EDGE_MIN[e1]], CENTER_MIN[layout]) : [want(e0), want(e1)]
+  const sizes: Record<PanelEdge, number> = { left: 0, right: 0, top: 0, bottom: 0, [e0]: size0, [e1]: size1 }
+  const bodyStyle = horizontal ? { gridTemplateColumns: `${size0}px minmax(0, 1fr) ${size1}px` } : { gridTemplateRows: `${size0}px minmax(0, 1fr) ${size1}px` }
+
+  const commitSize = (edge: PanelEdge, value: number | undefined): void => {
+    const next = { ...snap.settings.panelSizes, [edge]: value }
+    setLive((l) => ({ ...l, [edge]: value ?? EDGE_DEFAULT[edge] }))
+    void window.api.setSettings({ panelSizes: next })
+  }
+  const startResize = (e: PointerEvent<HTMLElement>, edge: PanelEdge): void => {
+    const target = e.currentTarget
+    target.setPointerCapture(e.pointerId)
+    const start = horizontal ? e.clientX : e.clientY
+    const startSize = sizes[edge]
+    const other = sizes[edge === e0 ? e1 : e0]
+    const sign = edge === 'left' || edge === 'top' ? 1 : -1
+    const compute = (ev: globalThis.PointerEvent): number =>
+      clampEdge(edge, startSize + sign * ((horizontal ? ev.clientX : ev.clientY) - start), total, other, CENTER_MIN[layout])
+    const move = (ev: globalThis.PointerEvent): void => setLive((l) => ({ ...l, [edge]: compute(ev) }))
+    const up = (ev: globalThis.PointerEvent): void => {
+      target.removeEventListener('pointermove', move)
+      target.removeEventListener('pointerup', up)
+      target.removeEventListener('pointercancel', up)
+      commitSize(edge, compute(ev))
+    }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', up)
+    target.addEventListener('pointercancel', up)
+  }
+  const resizer = (edge: PanelEdge) => {
+    const pos = edge === 'left' || edge === 'top' ? { [horizontal ? 'left' : 'top']: sizes[edge] - 3 } : { [horizontal ? 'right' : 'bottom']: sizes[edge] - 3 }
+    return <div className={`resizer ${horizontal ? 'col' : 'row'}`} style={pos} onPointerDown={(e) => startResize(e, edge)} onDoubleClick={() => commitSize(edge, undefined)} title="끌어서 크기 조정 · 더블클릭: 기본 크기" />
+  }
+
   // 선택한 줄에 활성 탭이 없으면(모두 닫힘) 다른 줄을 보여준다.
   const shown: Row | undefined =
     row === 'chat' ? (activeAgent ? 'chat' : activeFile ? 'file' : undefined) : activeFile ? 'file' : activeAgent ? 'chat' : undefined
@@ -113,7 +174,7 @@ export default function App() {
   return (
     <div className="app">
       <TopBar snap={snap} now={now} onOpenSettings={() => setDialog('settings')} onOpenAccounts={() => setDialog('accounts')} />
-      <div className={`body ${snap.settings.layout}`}>
+      <div ref={bodyRef} className={`body ${layout}`} style={bodyStyle}>
         <LeftPanel snap={snap} selectedId={activeAgent} onSelect={pickAgent} />
         <main className="center">
           <TabBar
@@ -152,6 +213,8 @@ export default function App() {
           hasProject={!!project}
           onOpen={pickFile}
         />
+        {resizer(e0)}
+        {resizer(e1)}
       </div>
       {dialog === 'settings' && <SettingsDialog settings={snap.settings} onClose={() => setDialog(null)} />}
       {dialog === 'accounts' && <AccountDialog snap={snap} now={now} onClose={() => setDialog(null)} />}

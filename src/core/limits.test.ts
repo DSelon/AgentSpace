@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FALLBACK_WAIT_MS, applyRateLimit, isLimited, limitedUntilFor, migrateUsage, normalizeResetsAtMs, normalizeUtilizationPercent, toUsageWindow } from './limits'
+import { FALLBACK_WAIT_MS, applyRateLimit, isLimited, limitedUntilFor, migrateUsage, normalizeResetsAtMs, normalizeUtilizationPercent, toUsageWindow, usageFromReport } from './limits'
 
 describe('limits', () => {
   it('resetsAt: 초 단위는 ms로, ms 단위는 그대로', () => {
@@ -46,5 +46,14 @@ describe('limits', () => {
     expect(limitedUntilFor(5000, 1000)).toBe(5000)
     expect(limitedUntilFor(undefined, 1000)).toBe(1000 + FALLBACK_WAIT_MS)
     expect(limitedUntilFor(500, 1000)).toBe(1000 + FALLBACK_WAIT_MS)
+  })
+})
+
+describe('usageFromReport', () => {
+  it('실제 응답 형태(퍼센트 정수, ISO 시각)를 변환하고 값 없는 구간은 건너뛴다', () => {
+    const info = usageFromReport({ five_hour: { utilization: 38, resets_at: '2026-11-15T06:10:00.051432+00:00' }, seven_day: { utilization: null, resets_at: null } }, 5)
+    expect(info).toEqual({ five_hour: { status: 'allowed', resetsAt: Date.parse('2026-11-15T06:10:00.051Z'), utilizationPercent: 38, updatedAt: 5 } })
+    expect(usageFromReport(null, 1)).toBeUndefined()
+    expect(usageFromReport({ five_hour: { utilization: 1, resets_at: null } }, 1)?.five_hour?.utilizationPercent).toBe(1)
   })
 })

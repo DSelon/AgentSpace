@@ -9,19 +9,30 @@ export interface Settings {
   resumeMessage: string
   /** 화면 테마. system은 OS 설정을 따른다 */
   theme: ThemeSetting
-  /** 가로: 좌·중·우 3열, 세로: 상·중·하 */
+  /** 가로: 좌·중·우 3열, 세로: 상·중·하, 자동: 창 가로세로 비율로 전환 */
   layout: LayoutSetting
+  /** 사용자가 끌어서 정한 영역 크기(px). 없는 값은 기본 크기 */
+  panelSizes: PanelSizes
+}
+
+/** 가로 모드: left/right 너비, 세로 모드: top/bottom 높이 */
+export interface PanelSizes {
+  left?: number
+  right?: number
+  top?: number
+  bottom?: number
 }
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
-export type LayoutSetting = 'horizontal' | 'vertical'
+export type LayoutSetting = 'horizontal' | 'vertical' | 'auto'
 
 export const DEFAULT_SETTINGS: Settings = {
   autoSwitch: true,
   autoResume: true,
   resumeMessage: '사용량 한도 때문에 작업이 중단되었습니다. 이어서 계속 진행해 주세요.',
   theme: 'system',
-  layout: 'horizontal'
+  layout: 'horizontal',
+  panelSizes: {}
 }
 
 /** 표시하는 사용량 구간: 5시간 세션, 주간 */
@@ -110,6 +121,8 @@ export interface Snapshot {
   settings: Settings
   accounts: Account[]
   activeAccountId?: string
+  /** 계정 추가(브라우저 로그인) 진행 중 */
+  addingAccount: boolean
   projects: string[]
   currentProject?: string
   agents: AgentMeta[]
@@ -133,8 +146,10 @@ export interface InvokeApi {
   selectProject(path: string): Promise<void>
   removeProject(path: string): Promise<void>
   setSettings(patch: Partial<Settings>): Promise<void>
-  addAccount(): Promise<void>
-  loginAccount(id: string): Promise<string | undefined>
+  /** 로그인을 시작하고 끝날 때까지 기다린다. 성공하면 undefined, 실패면 사유, 취소면 빈 문자열 */
+  addAccount(): Promise<string | undefined>
+  cancelAddAccount(): Promise<void>
+  reorderAccounts(ids: string[]): Promise<void>
   refreshAccount(id: string): Promise<void>
   switchAccount(id: string): Promise<void>
   removeAccount(id: string): Promise<void>
@@ -165,7 +180,8 @@ export const API_METHODS = [
   'removeProject',
   'setSettings',
   'addAccount',
-  'loginAccount',
+  'cancelAddAccount',
+  'reorderAccounts',
   'refreshAccount',
   'switchAccount',
   'removeAccount',
