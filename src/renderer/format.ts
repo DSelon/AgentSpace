@@ -1,4 +1,5 @@
-import type { Account, AgentStatus, UsageWindow } from '../shared/types'
+import type { Account, ActivityKind, AgentStatus, UsageWindow } from '../shared/types'
+import type { IconName } from './components/Icons'
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 
@@ -70,8 +71,23 @@ export function formatModel(model: string): string {
   return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2].replace('-', '.')}${m[3] ?? ''}`
 }
 
-/** 에이전트 항목의 모델·effort 한 줄. 실행에서 값을 아직 받지 못했으면 '기본'(설정된 기본값 사용) */
-export function agentModelLine(model: string | undefined, effort: string | undefined): string {
-  const parts = [model ? formatModel(model) : '기본', effort].filter(Boolean)
-  return parts.join(' · ')
+/** 모델 칩 표시: 사용자가 고른 별칭('opus' → 'Opus'), 없으면 실행에서 확인한 모델, 둘 다 없으면 '기본' */
+export function modelLabel(setting: string | undefined, observed: string | undefined): string {
+  if (setting) return setting[0].toUpperCase() + setting.slice(1)
+  return observed ? formatModel(observed) : '기본'
 }
+
+/** 추론 강도 칩 표시: 고른 값, 없으면 실행에서 확인한 값, 둘 다 없으면 '기본' */
+export function effortLabel(setting: string | undefined, observed: string | undefined): string {
+  return setting ?? observed ?? '기본'
+}
+
+/** 활동 로그 6개 이벤트 유형(요구사항 문서의 기록 대상 순서) */
+export const LOG_KINDS: { kind: ActivityKind; label: string; icon: IconName }[] = [
+  { kind: 'limit_reached', label: '한도 도달', icon: 'alert' },
+  { kind: 'limit_reset', label: '한도 초기화', icon: 'refresh' },
+  { kind: 'account_switch', label: '계정 전환', icon: 'swap' },
+  { kind: 'file_created', label: '파일 생성', icon: 'filePlus' },
+  { kind: 'file_modified', label: '파일 수정', icon: 'pencil' },
+  { kind: 'file_removed', label: '파일 제거', icon: 'trash' }
+]

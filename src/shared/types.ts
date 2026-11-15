@@ -84,6 +84,28 @@ export interface AgentMeta {
   model?: string
   /** 실행에서 확인한 추론 강도(훅 입력의 effort.level). 모델이 지원하지 않거나 아직 도구를 쓰지 않았으면 없음 */
   effort?: string
+  /** 초상화 프리셋(AVATAR_PRESETS 중 하나). 없으면 기본 아이콘 */
+  avatar?: string
+  /** 사용자가 고른 모델 별칭(MODEL_CHOICES). 없으면 SDK 기본값. 다음 실행부터 적용 */
+  modelSetting?: string
+  /** 사용자가 고른 추론 강도(EFFORT_LEVELS). 없으면 모델 기본값. 다음 실행부터 적용 */
+  effortSetting?: string
+}
+
+/** 에이전트 목록에서 고를 수 있는 초상화(이모지 프리셋) */
+export const AVATAR_PRESETS = ['🤖', '🦊', '🐱', '🐶', '🦉', '🐼', '🐙', '🦄', '🚀', '⚡', '🔥', '🌟'] as const
+
+/** Agent SDK ModelInfo(supportedModels)의 별칭 행. 'default'(미지정)는 목록에 두지 않고 '기본'으로 표시 */
+export const MODEL_CHOICES = ['opus', 'sonnet', 'fable', 'haiku'] as const
+
+/** Agent SDK EffortLevel */
+export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
+/** 에이전트 설정 변경. null은 기본값으로 되돌림, 생략한 키는 그대로 */
+export interface AgentPatch {
+  avatar?: string | null
+  model?: string | null
+  effort?: string | null
 }
 
 export type ActivityKind =
@@ -156,6 +178,7 @@ export interface InvokeApi {
   createAgent(name: string): Promise<string>
   renameAgent(id: string, name: string): Promise<void>
   deleteAgent(id: string): Promise<void>
+  updateAgent(id: string, patch: AgentPatch): Promise<void>
   sendMessage(id: string, text: string): Promise<void>
   stopAgent(id: string): Promise<void>
   agentItems(id: string): Promise<ChatItem[]>
@@ -188,6 +211,7 @@ export const API_METHODS = [
   'createAgent',
   'renameAgent',
   'deleteAgent',
+  'updateAgent',
   'sendMessage',
   'stopAgent',
   'agentItems',

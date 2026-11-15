@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import type { Account, LayoutSetting, Settings, Snapshot, ThemeSetting } from '../../shared/types'
-import { accountLabel, usageView } from '../format'
+import type { Account, ActivityEntry, LayoutSetting, Settings, Snapshot, ThemeSetting } from '../../shared/types'
+import { accountLabel, LOG_KINDS, usageView } from '../format'
 import { Icon, type IconName } from './Icons'
 
 function Modal({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
@@ -17,6 +17,22 @@ function Modal({ title, onClose, children }: { title: string; onClose(): void; c
   )
 }
 
+export function LogDialog({ entry, onClose }: { entry: ActivityEntry; onClose(): void }) {
+  const kind = LOG_KINDS.find((k) => k.kind === entry.kind)
+  return (
+    <Modal title={kind?.label ?? entry.kind} onClose={onClose}>
+      <div className="detail">
+        <span className={`detail-icon ${entry.kind}`}><Icon name={kind?.icon ?? 'alert'} size={18} /></span>
+        <p className="detail-text">{entry.text}</p>
+      </div>
+      <div className="detail-meta">
+        <span><Icon name="clock" />{new Date(entry.ts).toLocaleString()}</span>
+        <span><Icon name="bot" />{entry.agentName}</span>
+      </div>
+    </Modal>
+  )
+}
+
 const THEMES: { value: ThemeSetting; label: string; icon: 'monitor' | 'sun' | 'moon' }[] = [
   { value: 'system', label: '시스템', icon: 'monitor' },
   { value: 'light', label: '라이트', icon: 'sun' },
@@ -24,9 +40,9 @@ const THEMES: { value: ThemeSetting; label: string; icon: 'monitor' | 'sun' | 'm
 ]
 
 const LAYOUTS: { value: LayoutSetting; label: string; icon: IconName }[] = [
+  { value: 'auto', label: '자동', icon: 'swap' },
   { value: 'horizontal', label: '가로', icon: 'columns' },
-  { value: 'vertical', label: '세로', icon: 'rows' },
-  { value: 'auto', label: '자동', icon: 'swap' }
+  { value: 'vertical', label: '세로', icon: 'rows' }
 ]
 
 function Segmented<T extends string>({ items, value, onChange }: { items: { value: T; label: string; icon: IconName }[]; value: T; onChange(v: T): void }) {
@@ -85,7 +101,7 @@ const UsageChips = ({ account, now }: { account: Account; now: number }) => (
   </span>
 )
 
-export function AccountDialog({ snap, now, onClose }: { snap: Snapshot; now: number; onClose(): void }) {
+export function AccountDialog({ snap, now, refreshing, onRefresh, onClose }: { snap: Snapshot; now: number; refreshing: string[]; onRefresh(id: string): void; onClose(): void }) {
   const api = window.api
   const [notice, setNotice] = useState<string>()
   const [order, setOrder] = useState<string[]>() // 드래그 중/저장 반영 전의 표시 순서
@@ -155,7 +171,7 @@ export function AccountDialog({ snap, now, onClose }: { snap: Snapshot; now: num
             </span>
             <UsageChips account={a} now={now} />
             <button title="전환" disabled={a.id === snap.activeAccountId} onClick={() => run(api.switchAccount(a.id))}><Icon name="swap" />전환</button>
-            <button className="icon-btn" title="새로고침" aria-label="새로고침" onClick={() => run(api.refreshAccount(a.id))}><Icon name="refresh" /></button>
+            <button className="icon-btn" title="새로고침" aria-label="새로고침" disabled={refreshing.includes(a.id)} onClick={() => onRefresh(a.id)}><Icon name="refresh" className={refreshing.includes(a.id) ? 'spin' : undefined} /></button>
             <button className="icon-btn danger" title="제거" aria-label="제거" onClick={() => run(api.removeAccount(a.id))}><Icon name="trash" /></button>
           </li>
         ))}

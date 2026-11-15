@@ -155,6 +155,10 @@ const impl: InvokeApi = {
     agents.delete(id)
   },
 
+  async updateAgent(id, patch) {
+    agents.update(id, patch)
+  },
+
   async sendMessage(id, text) {
     agents.send(id, text)
   },
@@ -207,7 +211,10 @@ function createWindow(): void {
     minWidth: 960,
     minHeight: 600,
     title: 'AgentSpace',
+    // 검증 전용: AGENTSPACE_HEADLESS=1이면 창을 띄우지 않고(포커스 미취득) 숨김 상태로 렌더링한다. 평소 동작에는 영향 없음.
+    show: process.env['AGENTSPACE_HEADLESS'] !== '1',
     webPreferences: {
+      backgroundThrottling: process.env['AGENTSPACE_HEADLESS'] !== '1',
       preload: preloadPath(),
       contextIsolation: true,
       nodeIntegration: false,

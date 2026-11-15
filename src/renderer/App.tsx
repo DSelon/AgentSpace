@@ -32,6 +32,7 @@ export default function App() {
   const [dialog, setDialog] = useState<DialogKind>(null)
   const [filesVersion, setFilesVersion] = useState(0)
   const [now, setNow] = useState(Date.now())
+  const [refreshing, setRefreshing] = useState<string[]>([])
   const theme = useTheme(snap?.settings.theme ?? 'system')
   // 레이아웃: 자동이면 창 가로세로 비율로 가로/세로 결정. 영역 크기는 끌어서 조정(live)하고 놓으면 설정에 저장한다.
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -125,6 +126,14 @@ export default function App() {
     })
   }
 
+  const refreshAccount = (id: string): void => {
+    setRefreshing((l) => (l.includes(id) ? l : [...l, id]))
+    void window.api
+      .refreshAccount(id)
+      .catch((e: Error) => alert(e.message))
+      .finally(() => setRefreshing((l) => l.filter((x) => x !== id)))
+  }
+
   if (!snap) return <div className="loading">…</div>
 
   const layout = resolveLayout(snap.settings.layout, win.w, win.h)
@@ -141,25 +150,32 @@ export default function App() {
     setLive((l) => ({ ...l, [edge]: value ?? EDGE_DEFAULT[edge] }))
     void window.api.setSettings({ panelSizes: next })
   }
+  // 포인터 캡처에 기대지 않고 window에서 이동/종료를 받는다(창 밖으로 나가도, 캡처가 풀려도 끝까지 따라간다).
   const startResize = (e: PointerEvent<HTMLElement>, edge: PanelEdge): void => {
-    const target = e.currentTarget
-    target.setPointerCapture(e.pointerId)
+    if (e.button !== 0) return
+    e.preventDefault() // 드래그 중 텍스트 선택 방지
     const start = horizontal ? e.clientX : e.clientY
     const startSize = sizes[edge]
     const other = sizes[edge === e0 ? e1 : e0]
     const sign = edge === 'left' || edge === 'top' ? 1 : -1
     const compute = (ev: globalThis.PointerEvent): number =>
       clampEdge(edge, startSize + sign * ((horizontal ? ev.clientX : ev.clientY) - start), total, other, CENTER_MIN[layout])
-    const move = (ev: globalThis.PointerEvent): void => setLive((l) => ({ ...l, [edge]: compute(ev) }))
-    const up = (ev: globalThis.PointerEvent): void => {
-      target.removeEventListener('pointermove', move)
-      target.removeEventListener('pointerup', up)
-      target.removeEventListener('pointercancel', up)
-      commitSize(edge, compute(ev))
+    let moved = false
+    document.body.classList.add(horizontal ? 'resizing-col' : 'resizing-row')
+    const move = (ev: globalThis.PointerEvent): void => {
+      moved = true
+      setLive((l) => ({ ...l, [edge]: compute(ev) }))
     }
-    target.addEventListener('pointermove', move)
-    target.addEventListener('pointerup', up)
-    target.addEventListener('pointercancel', up)
+    const up = (ev: globalThis.PointerEvent): void => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      document.body.classList.remove('resizing-col', 'resizing-row')
+      if (moved) commitSize(edge, compute(ev)) // 끌지 않은 클릭은 저장하지 않는다(창이 좁아 줄어든 크기가 저장되는 것 방지)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
   const resizer = (edge: PanelEdge) => {
     const pos = edge === 'left' || edge === 'top' ? { [horizontal ? 'left' : 'top']: sizes[edge] - 3 } : { [horizontal ? 'right' : 'bottom']: sizes[edge] - 3 }
@@ -173,7 +189,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <TopBar snap={snap} now={now} onOpenSettings={() => setDialog('settings')} onOpenAccounts={() => setDialog('accounts')} />
+      <TopBar snap={snap} now={now} refreshing={refreshing} onRefresh={refreshAccount} onOpenSettings={() => setDialog('settings')} onOpenAccounts={() => setDialog('accounts')} />
       <div ref={bodyRef} className={`body ${layout}`} style={bodyStyle}>
         <LeftPanel snap={snap} selectedId={activeAgent} onSelect={pickAgent} />
         <main className="center">
@@ -189,6 +205,8 @@ export default function App() {
             onCloseAgent={closeAgent}
             onPickFile={pickFile}
             onCloseFile={closeFile}
+            onReorderAgents={setOpenAgents}
+            onReorderFiles={setOpenFiles}
           />
           <div className="pane">
             {/* 열린 탭은 모두 마운트해 두고 보이는 것만 켠다(스크롤 위치, 편집 중인 내용 유지) */}
@@ -217,7 +235,7 @@ export default function App() {
         {resizer(e1)}
       </div>
       {dialog === 'settings' && <SettingsDialog settings={snap.settings} onClose={() => setDialog(null)} />}
-      {dialog === 'accounts' && <AccountDialog snap={snap} now={now} onClose={() => setDialog(null)} />}
+      {dialog === 'accounts' && <AccountDialog snap={snap} now={now} refreshing={refreshing} onRefresh={refreshAccount} onClose={() => setDialog(null)} />}
     </div>
   )
 }

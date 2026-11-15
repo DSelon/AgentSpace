@@ -4,9 +4,9 @@ export type PanelEdge = keyof PanelSizes
 
 /** 화면 비율(너비/높이)이 이 값보다 작으면 자동 레이아웃은 세로로 전환한다. */
 export const AUTO_VERTICAL_BELOW = 1.2
-export const CENTER_MIN = { horizontal: 360, vertical: 280 } as const
+export const CENTER_MIN = { horizontal: 360, vertical: 320 } as const
 export const EDGE_MIN: Record<PanelEdge, number> = { left: 200, right: 220, top: 120, bottom: 96 }
-export const EDGE_DEFAULT: Record<PanelEdge, number> = { left: 270, right: 320, top: 256, bottom: 180 }
+export const EDGE_DEFAULT: Record<PanelEdge, number> = { left: 270, right: 320, top: 256, bottom: 360 }
 
 export function resolveLayout(setting: LayoutSetting, width: number, height: number): 'horizontal' | 'vertical' {
   if (setting !== 'auto') return setting

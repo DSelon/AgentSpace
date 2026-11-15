@@ -13,6 +13,10 @@ export interface AgentRecord {
   /** 마지막 실행에서 확인한 모델/추론 강도 */
   model?: string
   effort?: string
+  avatar?: string
+  /** 사용자가 고른 모델 별칭/추론 강도(다음 실행부터 적용) */
+  modelSetting?: string
+  effortSetting?: string
   items: ChatItem[]
 }
 

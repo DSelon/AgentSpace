@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import { query, type Options } from '@anthropic-ai/claude-agent-sdk'
+import { query, type EffortLevel, type Options } from '@anthropic-ai/claude-agent-sdk'
 import { decideOnLimit, decideOnWake } from '../core/limitFlow'
 import { nextResetAt } from '../core/resets'
 import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
 import { normalizeSdkMessage } from '../core/sdkMessages'
-import type { Account, AgentMeta, AgentStatus, ChatItem, PushEvent } from '../shared/types'
+import { AVATAR_PRESETS, EFFORT_LEVELS, MODEL_CHOICES, type Account, type AgentMeta, type AgentPatch, type AgentStatus, type ChatItem, type PushEvent } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
 import { buildToolHooks } from './toolHooks'
@@ -41,7 +41,7 @@ export class AgentManager {
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      return { id: a.id, name: a.name, status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, model: a.model, effort: a.effort }
+      return { id: a.id, name: a.name, status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, model: a.model, effort: a.effort, avatar: a.avatar, modelSetting: a.modelSetting, effortSetting: a.effortSetting }
     })
   }
 
@@ -71,6 +71,28 @@ export class AgentManager {
     this.notify.snapshot()
   }
 
+  /** 초상화/모델/추론 강도 변경. 모델·추론 강도는 이미 실행 중인 작업에는 영향이 없고 다음 실행부터 적용된다. */
+  update(agentId: string, patch: AgentPatch): void {
+    const loc = this.locate(agentId)
+    const check = (value: string | null | undefined, allowed: readonly string[], label: string): void => {
+      if (typeof value === 'string' && !allowed.includes(value)) throw new Error(`지원하지 않는 ${label}입니다.`)
+    }
+    check(patch.avatar, AVATAR_PRESETS, '초상화')
+    check(patch.model, MODEL_CHOICES, '모델')
+    check(patch.effort, EFFORT_LEVELS, '추론 강도')
+    const apply = (key: 'avatar' | 'modelSetting' | 'effortSetting', value: string | null | undefined): void => {
+      if (value === undefined) return
+      if (value === null) delete loc.agent[key]
+      else loc.agent[key] = value
+    }
+    apply('avatar', patch.avatar)
+    apply('modelSetting', patch.model)
+    apply('effortSetting', patch.effort)
+    this.store.save()
+    this.notify.snapshot()
+  }
+
+  /** 실행 중이어도 즉시 제거한다: 진행 중인 실행을 중단하고 타이머를 해제한 뒤 목록에서 지운다. */
   delete(agentId: string): void {
     const loc = this.locate(agentId)
     this.stop(agentId)
@@ -194,6 +216,8 @@ export class AgentManager {
       cwd: project,
       env: this.accounts.envFor(account),
       resume: agent.sessionId,
+      ...(agent.modelSetting ? { model: agent.modelSetting } : {}),
+      ...(agent.effortSetting ? { effort: agent.effortSetting as EffortLevel } : {}),
       includePartialMessages: true,
       permissionMode: 'acceptEdits', // 설정 UI 없이 고정(파일 편집 자동 승인)
       allowedTools: ['Read', 'Glob', 'Grep'],

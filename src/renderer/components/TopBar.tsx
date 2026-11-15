@@ -7,6 +7,9 @@ interface Props {
   now: number
   onOpenSettings(): void
   onOpenAccounts(): void
+  /** 사용량 새로고침 중인 계정 id */
+  refreshing: string[]
+  onRefresh(id: string): void
 }
 
 const WINDOWS: { key: UsageWindowKey; label: string }[] = [
@@ -31,7 +34,7 @@ function Usage({ account, now }: { account: Account; now: number }) {
             <span className="meter-label">{w.label}</span>
             <span className="meter-bar"><i style={{ width: `${v.value ?? 0}%` }} /></span>
             <b className="meter-pct">{v.percent}</b>
-            <span className="meter-reset"><Icon name="refresh" size={11} />{v.reset}</span>
+            <span className="meter-reset"><Icon name="clock" size={11} />{v.reset}</span>
           </div>
         )
       })}
@@ -40,7 +43,7 @@ function Usage({ account, now }: { account: Account; now: number }) {
   )
 }
 
-export function TopBar({ snap, now, onOpenSettings, onOpenAccounts }: Props) {
+export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, onRefresh }: Props) {
   const api = window.api
   const current = snap.currentProject
   const active = snap.accounts.find((a) => a.id === snap.activeAccountId)
@@ -85,6 +88,11 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts }: Props) {
           <button onClick={onOpenAccounts}><Icon name="user" />계정</button>
         )}
         {active && <Usage account={active} now={now} />}
+        {active && (
+          <button className="icon-btn usage-refresh" title="사용량 새로고침" aria-label="사용량 새로고침" disabled={refreshing.includes(active.id)} onClick={() => onRefresh(active.id)}>
+            <Icon name="refresh" className={refreshing.includes(active.id) ? 'spin' : undefined} />
+          </button>
+        )}
       </section>
     </header>
   )
