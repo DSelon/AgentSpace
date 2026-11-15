@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
+import { coalesce } from '../core/coalesce'
 import { API_METHODS, EVENT_CHANNEL, type InvokeApi, type PushEvent, type Snapshot } from '../shared/types'
 import { AccountService } from './accountService'
 import { AgentManager } from './agentManager'
@@ -38,14 +39,7 @@ function buildSnapshot(): Snapshot {
 }
 
 // 상태 변경 알림은 짧은 시간 안의 중복을 모아 한 번만 보낸다.
-let snapshotTimer: NodeJS.Timeout | undefined
-function pushSnapshot(): void {
-  if (snapshotTimer) return
-  snapshotTimer = setTimeout(() => {
-    snapshotTimer = undefined
-    push({ type: 'snapshot', snapshot: buildSnapshot() })
-  }, 80)
-}
+const pushSnapshot = coalesce(() => push({ type: 'snapshot', snapshot: buildSnapshot() }), 80)
 
 const files: FileService = new FileService(store, {
   onSnapshotChange: pushSnapshot,
@@ -96,12 +90,13 @@ const impl: InvokeApi = {
 
   async setSettings(patch) {
     store.data.settings = { ...store.data.settings, ...patch }
+    nativeTheme.themeSource = store.data.settings.theme
     store.save()
     pushSnapshot()
   },
 
-  async addAccount(name) {
-    accounts.add(name)
+  async addAccount() {
+    accounts.add()
     pushSnapshot()
   },
 
@@ -166,6 +161,15 @@ const impl: InvokeApi = {
 
   async writeFile(rel, content) {
     await files.write(requireProject(), rel, content)
+  },
+
+  async readImage(mdRel, src) {
+    return files.readImage(requireProject(), mdRel, src)
+  },
+
+  async openExternal(url) {
+    // 링크는 앱 안에서 열지 않고 기본 브라우저로. 안전한 스킴만 허용한다.
+    if (/^(https?|mailto):/i.test(url)) await shell.openExternal(url)
   }
 }
 
@@ -204,6 +208,8 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null) // 기본 메뉴 바 제거
+  nativeTheme.themeSource = store.data.settings.theme
   createWindow()
   agents.sweepResets() // 앱이 꺼져 있는 동안 지난 한도 초기화를 즉시 기록
   const current = store.data.currentProject

@@ -7,12 +7,21 @@ export interface Settings {
   autoResume: boolean
   /** 계정 전환/자동 재개 때 에이전트에 보내는 메시지 */
   resumeMessage: string
+  /** 화면 테마. system은 OS 설정을 따른다 */
+  theme: ThemeSetting
+  /** 가로: 좌·중·우 3열, 세로: 상·중·하 */
+  layout: LayoutSetting
 }
+
+export type ThemeSetting = 'system' | 'light' | 'dark'
+export type LayoutSetting = 'horizontal' | 'vertical'
 
 export const DEFAULT_SETTINGS: Settings = {
   autoSwitch: true,
   autoResume: true,
-  resumeMessage: '사용량 한도 때문에 작업이 중단되었습니다. 이어서 계속 진행해 주세요.'
+  resumeMessage: '사용량 한도 때문에 작업이 중단되었습니다. 이어서 계속 진행해 주세요.',
+  theme: 'system',
+  layout: 'horizontal'
 }
 
 /** 표시하는 사용량 구간: 5시간 세션, 주간 */
@@ -60,6 +69,10 @@ export interface AgentMeta {
   status: AgentStatus
   /** 대기 중일 때 재개 예정 시각 */
   waitUntil?: number
+  /** 실행에서 확인한 모델 이름(SDK init 메시지). 아직 실행 전이면 없음 */
+  model?: string
+  /** 실행에서 확인한 추론 강도(훅 입력의 effort.level). 모델이 지원하지 않거나 아직 도구를 쓰지 않았으면 없음 */
+  effort?: string
 }
 
 export type ActivityKind =
@@ -120,7 +133,7 @@ export interface InvokeApi {
   selectProject(path: string): Promise<void>
   removeProject(path: string): Promise<void>
   setSettings(patch: Partial<Settings>): Promise<void>
-  addAccount(name: string): Promise<void>
+  addAccount(): Promise<void>
   loginAccount(id: string): Promise<string | undefined>
   refreshAccount(id: string): Promise<void>
   switchAccount(id: string): Promise<void>
@@ -134,6 +147,10 @@ export interface InvokeApi {
   fileTree(): Promise<FileNode[]>
   readFile(rel: string): Promise<FileReadResult>
   writeFile(rel: string, content: string): Promise<void>
+  /** 마크다운 미리보기용: mdRel 파일 기준 상대 경로의 프로젝트 내 이미지를 data URL로. 허용되지 않거나 없으면 undefined */
+  readImage(mdRel: string, src: string): Promise<string | undefined>
+  /** http/https/mailto 링크를 기본 브라우저로 연다 */
+  openExternal(url: string): Promise<void>
 }
 
 export type Api = InvokeApi & {
@@ -160,7 +177,9 @@ export const API_METHODS = [
   'agentItems',
   'fileTree',
   'readFile',
-  'writeFile'
+  'writeFile',
+  'readImage',
+  'openExternal'
 ] as const
 
 type MissingMethods = Exclude<keyof InvokeApi, (typeof API_METHODS)[number]>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Snapshot } from '../../shared/types'
-import { formatTime, STATUS_LABEL } from '../format'
+import { agentModelLine, formatTime, STATUS_LABEL } from '../format'
 import { Icon } from './Icons'
 
 interface Props {
@@ -39,7 +39,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
         <div className="row">
           <input
             value={newName}
-            placeholder="새 에이전트 이름(선택)"
+            placeholder="새 에이전트"
             disabled={!hasProject}
             onChange={(e) => setNewName(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && create()}
@@ -50,23 +50,26 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
           {snap.agents.map((a) => (
             <li key={a.id} className={a.id === selectedId ? 'agent selected' : 'agent'} onClick={() => onSelect(a.id)}>
               <span className="agent-avatar"><Icon name="bot" size={16} /></span>
-              {editingId === a.id ? (
-                <input
-                  autoFocus
-                  value={editName}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => setEditName(e.target.value)}
-                  onBlur={() => commitRename(a.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitRename(a.id)
-                    if (e.key === 'Escape') setEditingId(undefined)
-                  }}
-                />
-              ) : (
-                <span className="agent-name" onDoubleClick={() => { setEditingId(a.id); setEditName(a.name) }} title="더블클릭으로 이름 변경">
-                  {a.name}
-                </span>
-              )}
+              <span className="agent-info">
+                {editingId === a.id ? (
+                  <input
+                    autoFocus
+                    value={editName}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => setEditName(e.target.value)}
+                    onBlur={() => commitRename(a.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitRename(a.id)
+                      if (e.key === 'Escape') setEditingId(undefined)
+                    }}
+                  />
+                ) : (
+                  <span className="agent-name" onDoubleClick={() => { setEditingId(a.id); setEditName(a.name) }} title="더블클릭으로 이름 변경">
+                    {a.name}
+                  </span>
+                )}
+                <span className="agent-meta" title="모델 · 추론 강도">{agentModelLine(a.model, a.effort)}</span>
+              </span>
               <span className={`status ${a.status}`}>{STATUS_LABEL[a.status]}</span>
               <button
                 className="icon-btn ghost"
@@ -80,8 +83,8 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
               </button>
             </li>
           ))}
-          {hasProject && snap.agents.length === 0 && <li className="muted empty-li">에이전트가 없습니다.<br />위에서 새로 만드세요.</li>}
-          {!hasProject && <li className="muted empty-li">프로젝트를 먼저 추가하세요.</li>}
+          {hasProject && snap.agents.length === 0 && <li className="empty-li"><Icon name="bot" size={22} /></li>}
+          {!hasProject && <li className="empty-li"><Icon name="folder" size={22} /></li>}
         </ul>
       </section>
       <section className="log">
@@ -94,7 +97,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
               <span className="log-agent">{l.agentName}</span>
             </li>
           ))}
-          {snap.logs.length === 0 && <li className="muted empty-li">기록이 없습니다.</li>}
+          {snap.logs.length === 0 && <li className="empty-li">—</li>}
         </ul>
       </section>
     </aside>

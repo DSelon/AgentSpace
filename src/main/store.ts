@@ -10,6 +10,9 @@ export interface AgentRecord {
   sessionId?: string
   /** 이 에이전트가 마지막으로 실행에 쓴 계정(transcript 복사 원본 판단용) */
   lastAccountId?: string
+  /** 마지막 실행에서 확인한 모델/추론 강도 */
+  model?: string
+  effort?: string
   items: ChatItem[]
 }
 

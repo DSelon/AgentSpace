@@ -1,0 +1,121 @@
+/*
+ * 색상 팔레트. 화면의 모든 색은 여기 정의한 토큰만 쓴다(styles.css에는 색상 값이 없다).
+ * 팔레트를 바꾸려면 이 파일의 :root(다크 기본)와 [data-theme='light'] 값만 교체하면 된다.
+ * 테마는 <html data-theme="dark|light">로 선택된다.
+ */
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* 면 */
+  --bg: #17181b;
+  --panel: #1f2125;
+  --panel2: #282b30;
+  --panel-sunken: #1b1d20;
+  --hover: #2d3036;
+  --active: #343840;
+  --select: #26364f;
+
+  /* 선 */
+  --border: #33363d;
+  --border-strong: #4a4f59;
+  --border-faint: #25272b;
+
+  /* 글자 */
+  --text: #e6e8eb;
+  --muted: #8e949e;
+  --faint: #666c76;
+
+  /* 강조 */
+  --accent: #6aa6ff;
+  --accent-bg: #2b5fb8;
+  --accent-bg-hover: #3a70ca;
+  --on-accent: #ffffff;
+  --accent-tint: rgba(106, 166, 255, 0.08);
+  --accent-ring: rgba(106, 166, 255, 0.2);
+  --accent-ring-strong: rgba(106, 166, 255, 0.4);
+
+  /* 상태 */
+  --warn: #e3a93a;
+  --warn-tint: rgba(227, 169, 58, 0.14);
+  --err: #ec6a62;
+  --err-tint: rgba(236, 106, 98, 0.15);
+  --ok: #4fc08a;
+  --ok-tint: rgba(79, 192, 138, 0.14);
+  --folder: #c9a352;
+
+  /* 기타 */
+  --scroll: #3a3e46;
+  --scroll-hover: #4a4f59;
+  --backdrop: rgba(0, 0, 0, 0.6);
+  --shadow: rgba(0, 0, 0, 0.5);
+
+  /* 마크다운/코드 구문 강조 */
+  --code-bg: #1b1d20;
+  --code-inline-bg: #2a2d33;
+  --hl-text: #d7dae0;
+  --hl-comment: #7a8290;
+  --hl-keyword: #c792ea;
+  --hl-string: #9ccc7a;
+  --hl-number: #f0a56a;
+  --hl-title: #6aa6ff;
+  --hl-type: #e5c07b;
+  --hl-attr: #56c2d6;
+  --hl-add: #4fc08a;
+  --hl-del: #ec6a62;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --panel2: #eef0f3;
+  --panel-sunken: #f0f2f5;
+  --hover: #e8ebef;
+  --active: #dde1e7;
+  --select: #dce9fd;
+
+  --border: #d5d9e0;
+  --border-strong: #b6bcc7;
+  --border-faint: #e6e9ee;
+
+  --text: #1d2127;
+  --muted: #5f6773;
+  --faint: #8d94a0;
+
+  --accent: #1a6ee0;
+  --accent-bg: #2b6cd9;
+  --accent-bg-hover: #1f5cc0;
+  --on-accent: #ffffff;
+  --accent-tint: rgba(26, 110, 224, 0.08);
+  --accent-ring: rgba(26, 110, 224, 0.2);
+  --accent-ring-strong: rgba(26, 110, 224, 0.4);
+
+  --warn: #a96a0b;
+  --warn-tint: rgba(201, 129, 20, 0.14);
+  --err: #cf3a33;
+  --err-tint: rgba(207, 58, 51, 0.1);
+  --ok: #1a8a58;
+  --ok-tint: rgba(26, 138, 88, 0.12);
+  --folder: #b0801a;
+
+  --scroll: #c3c8d0;
+  --scroll-hover: #a9afb9;
+  --backdrop: rgba(20, 24, 30, 0.35);
+  --shadow: rgba(20, 30, 50, 0.2);
+
+  --code-bg: #f3f5f8;
+  --code-inline-bg: #e9ecf1;
+  --hl-text: #2b3038;
+  --hl-comment: #7c8594;
+  --hl-keyword: #8a3fc4;
+  --hl-string: #3a7d1e;
+  --hl-number: #b9560f;
+  --hl-title: #1a62c7;
+  --hl-type: #946a0a;
+  --hl-attr: #0f7f91;
+  --hl-add: #1a8a58;
+  --hl-del: #cf3a33;
+}

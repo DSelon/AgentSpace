@@ -87,8 +87,8 @@ export function FileTree({ marks, version, now, activeRel, hasProject, onOpen }:
       </div>
       <div className="tree">
         {renderNodes(tree, 0)}
-        {hasProject && tree.length === 0 && <div className="muted pad">파일이 없습니다.</div>}
-        {!hasProject && <div className="muted pad">프로젝트를 선택하세요.</div>}
+        {hasProject && tree.length === 0 && <div className="muted pad">—</div>}
+        {!hasProject && <div className="muted pad">—</div>}
       </div>
     </aside>
   )

@@ -2,7 +2,7 @@ import type { RawRateLimit } from './limits'
 
 /** Agent SDK 메시지(SDKMessage)에서 앱이 쓰는 부분만 뽑은 이벤트 */
 export type AgentEvent =
-  | { kind: 'init'; sessionId: string }
+  | { kind: 'init'; sessionId: string; model?: string }
   | { kind: 'delta'; text: string }
   | { kind: 'text'; text: string }
   | { kind: 'tool'; name: string; summary: string }
@@ -43,7 +43,7 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
   switch (msg.type) {
     case 'system':
       if (msg.subtype === 'init' && typeof msg.session_id === 'string') {
-        out.push({ kind: 'init', sessionId: msg.session_id })
+        out.push({ kind: 'init', sessionId: msg.session_id, model: typeof msg.model === 'string' && msg.model ? msg.model : undefined })
       }
       break
 

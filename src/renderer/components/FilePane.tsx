@@ -1,25 +1,31 @@
 import { useCallback, useEffect, useState } from 'react'
+import { isMarkdownFile } from '../markdown'
+import { Icon } from './Icons'
+import { Markdown } from './Markdown'
 
 interface Props {
   rel: string
   /** 파일 변경 알림 횟수. 편집 중이 아니면 바뀔 때 다시 읽는다. */
   version: number
-  /** 저장하지 않은 변경 여부 알림(탭 이동/파일 전환 경고용) */
-  onDirtyChange(dirty: boolean): void
+  dark: boolean
+  /** 저장하지 않은 변경 여부 알림(탭 표시, 닫기 경고용) */
+  onDirtyChange(rel: string, dirty: boolean): void
 }
 
-export function FilePane({ rel, version, onDirtyChange }: Props) {
+export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
   const api = window.api
   const [original, setOriginal] = useState('')
   const [text, setText] = useState('')
   const [error, setError] = useState<string>()
   const [saving, setSaving] = useState(false)
+  const isMd = isMarkdownFile(rel)
+  const [mode, setMode] = useState<'preview' | 'edit'>(isMd ? 'preview' : 'edit')
   const dirty = text !== original
 
   useEffect(() => {
-    onDirtyChange(dirty)
-    return () => onDirtyChange(false)
-  }, [dirty, onDirtyChange])
+    onDirtyChange(rel, dirty)
+    return () => onDirtyChange(rel, false)
+  }, [rel, dirty, onDirtyChange])
 
   const load = useCallback(() => {
     void api.readFile(rel).then((r) => {
@@ -49,28 +55,37 @@ export function FilePane({ rel, version, onDirtyChange }: Props) {
       .finally(() => setSaving(false))
   }
 
-  if (error) return <div className="empty">{error}</div>
+  if (error) return <div className="empty"><Icon name="file" size={28} />{error}</div>
 
   return (
     <div className="file-pane">
       <div className="file-head">
-        <strong>{rel}</strong>
-        {dirty && <span className="muted">수정됨</span>}
-        <button className="primary" disabled={!dirty || saving} onClick={save}>저장 (Ctrl+S)</button>
-        <button disabled={!dirty} onClick={() => setText(original)}>되돌리기</button>
+        <strong title={rel}>{rel}</strong>
+        {isMd && (
+          <div className="seg">
+            <button className={mode === 'preview' ? 'on' : ''} title="미리보기" aria-label="미리보기" onClick={() => setMode('preview')}><Icon name="eye" /></button>
+            <button className={mode === 'edit' ? 'on' : ''} title="편집" aria-label="편집" onClick={() => setMode('edit')}><Icon name="pencil" /></button>
+          </div>
+        )}
+        <button className="icon-btn" title="되돌리기" aria-label="되돌리기" disabled={!dirty} onClick={() => setText(original)}><Icon name="undo" /></button>
+        <button className="primary" title="저장 (Ctrl+S)" disabled={!dirty || saving} onClick={save}><Icon name="save" />저장</button>
       </div>
-      <textarea
-        className="editor"
-        spellCheck={false}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-            e.preventDefault()
-            save()
-          }
-        }}
-      />
+      {mode === 'preview' && isMd ? (
+        <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} /></div>
+      ) : (
+        <textarea
+          className="editor"
+          spellCheck={false}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+              e.preventDefault()
+              save()
+            }
+          }}
+        />
+      )}
     </div>
   )
 }

@@ -37,13 +37,16 @@ export class AccountService {
     return env
   }
 
-  add(name: string): Account {
-    const trimmed = name.trim()
-    if (!trimmed) throw new Error('계정 이름을 입력하세요.')
+  /** 이름은 내부용 자동 이름('계정 N')이다. 화면에는 로그인 후 이메일이 대신 표시된다. */
+  add(): Account {
+    const used = new Set(this.list().map((a) => a.name))
+    let n = 1
+    while (used.has(`계정 ${n}`)) n++
+    const name = `계정 ${n}`
     const id = randomUUID()
     const configDir = path.join(this.accountsRoot, id)
     fs.mkdirSync(configDir, { recursive: true })
-    const account: Account = { id, name: trimmed, configDir }
+    const account: Account = { id, name, configDir }
     this.store.data.accounts.push(account)
     if (!this.store.data.activeAccountId) this.store.data.activeAccountId = id
     this.store.save()

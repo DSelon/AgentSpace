@@ -8,6 +8,7 @@ import { normalizeSdkMessage } from '../core/sdkMessages'
 import type { Account, AgentMeta, AgentStatus, ChatItem, PushEvent } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
+import { buildToolHooks } from './toolHooks'
 import { hasSession, transferSession } from './sessionTransfer'
 import type { AgentRecord, Store } from './store'
 
@@ -17,12 +18,6 @@ interface Located {
 }
 
 type RunOutcome = { kind: 'done' } | { kind: 'limit'; resetsAt?: number }
-
-interface ToolHookInput {
-  tool_name: string
-  tool_input: unknown
-  tool_use_id: string
-}
 
 const MAX_TIMER_MS = 2 ** 31 - 1
 
@@ -46,7 +41,7 @@ export class AgentManager {
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      return { id: a.id, name: a.name, status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil }
+      return { id: a.id, name: a.name, status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, model: a.model, effort: a.effort }
     })
   }
 
@@ -195,15 +190,6 @@ export class AgentManager {
     agent.lastAccountId = account.id
     this.store.save()
 
-    const hook = (fn: (input: ToolHookInput) => void) => async (input: unknown) => {
-      try {
-        fn(input as ToolHookInput)
-      } catch (e) {
-        console.error('hook 처리 오류', e)
-      }
-      return { continue: true }
-    }
-
     const options: Options = {
       cwd: project,
       env: this.accounts.envFor(account),
@@ -213,11 +199,7 @@ export class AgentManager {
       allowedTools: ['Read', 'Glob', 'Grep'],
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       abortController: abort,
-      hooks: {
-        PreToolUse: [{ hooks: [hook((i) => this.files.onToolStart(project, agent, i.tool_name, i.tool_input, i.tool_use_id))] }],
-        PostToolUse: [{ hooks: [hook((i) => this.files.onToolEnd(i.tool_use_id, true))] }],
-        PostToolUseFailure: [{ hooks: [hook((i) => this.files.onToolEnd(i.tool_use_id, false))] }]
-      }
+      hooks: buildToolHooks(this.files, project, agent, (level) => this.setEffort(agent, level))
     }
 
     const q = query({ prompt, options })
@@ -231,6 +213,7 @@ export class AgentManager {
           switch (ev.kind) {
             case 'init':
               this.setSession(agent, ev.sessionId)
+              this.setModel(agent, ev.model)
               break
             case 'delta':
               this.notify.push({ type: 'delta', agentId: agent.id, text: ev.text })
@@ -403,6 +386,20 @@ export class AgentManager {
     if (agent.sessionId === sessionId) return
     agent.sessionId = sessionId
     this.store.save()
+  }
+
+  private setModel(agent: AgentRecord, model: string | undefined): void {
+    if (!model || agent.model === model) return
+    agent.model = model
+    this.store.save()
+    this.notify.snapshot()
+  }
+
+  private setEffort(agent: AgentRecord, effort: string): void {
+    if (agent.effort === effort) return
+    agent.effort = effort
+    this.store.save()
+    this.notify.snapshot()
   }
 
   private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string): void {

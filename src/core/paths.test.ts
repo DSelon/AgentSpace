@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { encodeCwd, isIgnoredRel, isInside, matchesProjectDirName, resolveInside, toProjectRel } from './paths'
+import { encodeCwd, isIgnoredRel, isInside, matchesProjectDirName, resolveInside, toProjectRel, resolveImageRel } from './paths'
 
 const root = path.resolve('proj-root')
 
@@ -58,5 +58,22 @@ describe('isIgnoredRel', () => {
     expect(isIgnoredRel('node_modules/x/y.js')).toBe(true)
     expect(isIgnoredRel('a/.git/config')).toBe(true)
     expect(isIgnoredRel('src/a.ts')).toBe(false)
+  })
+})
+
+describe('resolveImageRel', () => {
+  it('md 파일 기준 상대 경로, 루트 기준 / 경로, 인코딩/쿼리 처리', () => {
+    expect(resolveImageRel('docs/a.md', 'img/x.png')).toBe('docs/img/x.png')
+    expect(resolveImageRel('docs/a.md', '../x.png')).toBe('x.png')
+    expect(resolveImageRel('docs/a.md', '/assets/x.png')).toBe('assets/x.png')
+    expect(resolveImageRel('README.md', './my%20pic.png?raw=1#a')).toBe('my pic.png')
+    expect(resolveImageRel('docs\\a.md', 'x.png')).toBe('docs/x.png')
+  })
+  it('외부 URL과 data/file 스킴은 거부', () => {
+    expect(resolveImageRel('a.md', 'https://e.com/x.png')).toBeUndefined()
+    expect(resolveImageRel('a.md', '//e.com/x.png')).toBeUndefined()
+    expect(resolveImageRel('a.md', 'data:image/png;base64,AAAA')).toBeUndefined()
+    expect(resolveImageRel('a.md', 'file:///C:/x.png')).toBeUndefined()
+    expect(resolveImageRel('a.md', '')).toBeUndefined()
   })
 })

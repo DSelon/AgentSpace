@@ -62,3 +62,16 @@ export function usageView(w: UsageWindow | undefined, now: number): UsageView {
     updated: `갱신 ${formatWhen(w.updatedAt)}`
   }
 }
+
+/** 'claude-sonnet-4-5-20250929' → 'Sonnet 4.5'. 모르는 형태는 그대로 */
+export function formatModel(model: string): string {
+  const m = /^claude-([a-z]+)-(\d+(?:-\d+)?)(?:-\d{8})?(\[.*\])?$/i.exec(model)
+  if (!m) return model.replace(/^claude-/, '')
+  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2].replace('-', '.')}${m[3] ?? ''}`
+}
+
+/** 에이전트 항목의 모델·effort 한 줄. 실행에서 값을 아직 받지 못했으면 '기본'(설정된 기본값 사용) */
+export function agentModelLine(model: string | undefined, effort: string | undefined): string {
+  const parts = [model ? formatModel(model) : '기본', effort].filter(Boolean)
+  return parts.join(' · ')
+}

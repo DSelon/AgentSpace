@@ -77,7 +77,7 @@ export function ChatPane({ agent }: { agent: AgentMeta }) {
       <div className="composer">
         <textarea
           value={text}
-          placeholder={busy ? '작업 중입니다…' : '메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)'}
+          placeholder="메시지"
           disabled={busy}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {

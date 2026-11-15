@@ -5,6 +5,11 @@ describe('normalizeSdkMessage', () => {
   it('init에서 session_id 추출', () => {
     expect(normalizeSdkMessage({ type: 'system', subtype: 'init', session_id: 's1' })).toEqual([{ kind: 'init', sessionId: 's1' }])
   })
+  it('init에서 model 추출', () => {
+    expect(normalizeSdkMessage({ type: 'system', subtype: 'init', session_id: 's1', model: 'claude-opus-4-1' })).toEqual([
+      { kind: 'init', sessionId: 's1', model: 'claude-opus-4-1' }
+    ])
+  })
   it('다른 system 서브타입은 무시', () => {
     expect(normalizeSdkMessage({ type: 'system', subtype: 'hook_started', session_id: 's1' })).toEqual([])
   })

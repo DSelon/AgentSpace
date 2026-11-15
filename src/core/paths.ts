@@ -43,3 +43,20 @@ const IGNORED_DIRS = new Set(['node_modules', '.git', 'out', 'dist', '.next', '.
 export function isIgnoredRel(rel: string): boolean {
   return rel.split('/').some((seg) => IGNORED_DIRS.has(seg))
 }
+
+/**
+ * 마크다운의 이미지 src를 프로젝트 상대 경로로. md 파일 기준 상대 경로이며 '/'로 시작하면 프로젝트 루트 기준.
+ * 외부 URL(http:, data:, file: 등)이나 '//' 형태는 undefined. 프로젝트 밖으로 나가는지는 호출 측(resolveInside)이 검사한다.
+ */
+export function resolveImageRel(mdRel: string, src: string): string | undefined {
+  let clean = src.split(/[?#]/)[0]
+  try {
+    clean = decodeURIComponent(clean)
+  } catch {
+    /* 디코딩할 수 없으면 그대로 사용 */
+  }
+  clean = clean.split('\\').join('/')
+  if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean) || clean.startsWith('//')) return undefined
+  const base = clean.startsWith('/') ? '' : path.posix.dirname(mdRel.split('\\').join('/'))
+  return path.posix.normalize(path.posix.join(base, clean.replace(/^\/+/, '')))
+}

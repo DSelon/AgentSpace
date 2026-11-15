@@ -2,14 +2,26 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { attributeActor } from '../core/actor'
 import { extractToolTarget } from '../core/fileTools'
-import { isIgnoredRel, isInside, resolveInside, toProjectRel } from '../core/paths'
+import { isIgnoredRel, isInside, resolveImageRel, resolveInside, toProjectRel } from '../core/paths'
 import type { ActivityKind, FileMark, FileNode, FileReadResult } from '../shared/types'
 import type { Store } from './store'
 
 const MAX_READ_BYTES = 2 * 1024 * 1024
 const MAX_TREE_ENTRIES = 5000
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024
+const IMAGE_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.bmp': 'image/bmp'
+}
 const SUPPRESS_MS = 2000
 const DEBOUNCE_MS = 300
+/** 도구 호출이 끝나도 '작업 중' 표시를 최소 이만큼은 유지한다(읽기는 수 ms에 끝나 상태 알림(80ms 병합)에 잡히지 않기 때문) */
+const MIN_SHOW_MS = 1500
 
 const LOG_TEXT: Record<'file_created' | 'file_modified' | 'file_removed', string> = {
   file_created: '파일 생성',
@@ -24,6 +36,25 @@ interface PendingTool {
   existed: boolean
   agentId: string
   agentName: string
+  startedAt: number
+  /** 호출은 끝났지만 최소 표시 시간 때문에 표시만 남아 있는 상태 */
+  ended?: boolean
+}
+
+/**
+ * 에이전트 도구가 준 경로를 트리(FileNode.rel)와 같은 키로 맞춘다. Windows에서는 경로 대소문자가 달라도 같은 파일이므로
+ * 실제 파일 시스템의 표기(realpath.native)로 바꿔 키가 어긋나지 않게 한다. 실패하면 입력 표기를 그대로 쓴다.
+ */
+function trackedRel(project: string, p: string): string | undefined {
+  const plain = toProjectRel(project, p)
+  if (plain === undefined) return undefined
+  try {
+    const realRoot = fs.realpathSync.native(project)
+    const realFile = fs.realpathSync.native(path.resolve(project, p))
+    return toProjectRel(realRoot, realFile) ?? plain
+  } catch {
+    return plain
+  }
 }
 
 export interface FileServiceHooks {
@@ -115,6 +146,23 @@ export class FileService {
     }
   }
 
+  /** 마크다운 미리보기의 상대 경로 이미지. 프로젝트 안의 이미지 파일만 data URL로 돌려준다. */
+  async readImage(project: string, mdRel: string, src: string): Promise<string | undefined> {
+    try {
+      const rel = resolveImageRel(mdRel, src)
+      const mime = rel === undefined ? undefined : IMAGE_MIME[path.extname(rel).toLowerCase()]
+      if (rel === undefined || !mime) return undefined
+      const abs = resolveInside(project, rel)
+      await this.assertRealInside(project, abs)
+      const stat = await fs.promises.stat(abs)
+      if (!stat.isFile() || stat.size > MAX_IMAGE_BYTES) return undefined
+      const data = await fs.promises.readFile(abs)
+      return `data:${mime};base64,${data.toString('base64')}`
+    } catch {
+      return undefined
+    }
+  }
+
   /** 앱 편집기에서 저장. 활동 로그에는 에이전트 대신 '사용자'로 기록한다. */
   async write(project: string, rel: string, content: string): Promise<void> {
     const abs = resolveInside(project, rel)
@@ -149,7 +197,7 @@ export class FileService {
   onToolStart(project: string, agent: { id: string; name: string }, toolName: string, toolInput: unknown, toolUseId: string): void {
     const target = extractToolTarget(toolName, toolInput)
     if (!target) return
-    const rel = toProjectRel(project, target.path)
+    const rel = trackedRel(project, target.path)
     if (rel === undefined) return
     const abs = path.resolve(project, target.path)
     if (target.mustBeFile && !fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) return
@@ -159,7 +207,8 @@ export class FileService {
       access: target.access,
       existed: fs.existsSync(abs),
       agentId: agent.id,
-      agentName: agent.name
+      agentName: agent.name,
+      startedAt: Date.now()
     })
     if (target.access === 'write') this.suppress(rel)
     this.hooks.onSnapshotChange()
@@ -167,10 +216,10 @@ export class FileService {
 
   onToolEnd(toolUseId: string, ok: boolean): void {
     const p = this.pending.get(toolUseId)
-    if (!p) return
-    this.pending.delete(toolUseId)
+    if (!p || p.ended) return
+    this.releaseAfterMinShow(toolUseId, p)
     if (p.access === 'read') {
-      // 읽기는 파일을 바꾸지 않으므로 표시만 해제하고 이력/로그는 남기지 않는다.
+      // 읽기는 파일을 바꾸지 않으므로 이력/로그는 남기지 않는다.
       this.hooks.onSnapshotChange()
       return
     }
@@ -180,11 +229,26 @@ export class FileService {
     if (ok) this.hooks.onFilesChange()
   }
 
-  /** 에이전트 실행이 끝났을 때 남은 '작업 중' 표시 정리 */
+  /** 끝난 호출의 표시를 최소 표시 시간이 지난 뒤 해제한다 */
+  private releaseAfterMinShow(toolUseId: string, p: PendingTool): void {
+    const wait = p.startedAt + MIN_SHOW_MS - Date.now()
+    if (wait <= 0) {
+      this.pending.delete(toolUseId)
+      return
+    }
+    p.ended = true
+    const timer = setTimeout(() => {
+      if (this.pending.get(toolUseId) === p) this.pending.delete(toolUseId)
+      this.hooks.onSnapshotChange()
+    }, wait)
+    timer.unref?.()
+  }
+
+  /** 에이전트 실행이 끝났을 때 아직 끝나지 않은('작업 중' 그대로 남은) 표시 정리. 최소 표시 중인 것은 그대로 만료된다. */
   clearAgent(agentId: string): void {
     let changed = false
     for (const [id, p] of this.pending) {
-      if (p.agentId === agentId) {
+      if (p.agentId === agentId && !p.ended) {
         this.pending.delete(id)
         changed = true
       }
