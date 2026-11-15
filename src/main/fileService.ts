@@ -4,6 +4,7 @@ import { attributeActor } from '../core/actor'
 import { extractToolTarget } from '../core/fileTools'
 import { isIgnoredRel, isInside, resolveImageRel, resolveInside, toProjectRel } from '../core/paths'
 import type { ActivityKind, FileMark, FileNode, FileReadResult } from '../shared/types'
+import { normalizeMarks, setLastWork } from './marks'
 import type { Store } from './store'
 
 const MAX_READ_BYTES = 2 * 1024 * 1024
@@ -181,15 +182,17 @@ export class FileService {
   /** 파일별 표시 정보: 작업 중인 에이전트(진행 중인 도구 호출 기준)와 마지막 수정자/시각 */
   marks(project: string): Record<string, FileMark> {
     const result: Record<string, FileMark> = {}
-    for (const [rel, m] of Object.entries(this.store.data.marks[project] ?? {})) {
-      result[rel] = { workers: [], lastBy: m.lastBy, lastAt: m.lastAt, last: m.lastWork }
+    const records = this.store.data.marks[project]
+    if (records) normalizeMarks(records)
+    for (const [rel, m] of Object.entries(records ?? {})) {
+      result[rel] = { workers: [], lastBy: m.lastBy, lastAt: m.lastAt, lasts: [...(m.lastWorks ?? [])] }
     }
     for (const p of this.pending.values()) {
       if (p.project !== project) continue
-      const mark = (result[p.rel] ??= { workers: [] })
+      const mark = (result[p.rel] ??= { workers: [], lasts: [] })
       if (!mark.workers.includes(p.agentName)) mark.workers.push(p.agentName)
     }
-    for (const mark of Object.values(result)) if (mark.workers.length > 0) delete mark.last
+    for (const mark of Object.values(result)) mark.lasts = mark.lasts.filter((l) => !mark.workers.includes(l.agentName))
     return result
   }
 
@@ -212,8 +215,7 @@ export class FileService {
       startedAt: Date.now()
     })
     if (target.access === 'write') this.suppress(rel)
-    const record = ((this.store.data.marks[project] ??= {})[rel] ??= {})
-    record.lastWork = { agentName: agent.name, at: Date.now() }
+    setLastWork((this.store.data.marks[project] ??= {}), rel, agent.name, Date.now())
     this.hooks.onSnapshotChange()
   }
 

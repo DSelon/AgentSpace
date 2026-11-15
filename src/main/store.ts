@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { migrateUsage } from '../core/limits'
+import { normalizeMarks } from './marks'
 import { DEFAULT_SETTINGS, type Account, type ActivityEntry, type AgentStatus, type ChatItem, type Settings } from '../shared/types'
 
 export interface AgentRecord {
@@ -23,7 +24,9 @@ export interface AgentRecord {
 export interface MarkRecord {
   lastBy?: string
   lastAt?: number
-  /** 이 파일에 마지막으로 도구를 사용한 에이전트(읽기 포함) */
+  /** 이 파일을 마지막 작업 위치로 가진 에이전트들(읽기 포함, 에이전트당 프로젝트 내 1곳) */
+  lastWorks?: { agentName: string; at: number }[]
+  /** 예전 저장 형식(로드/조회 시 lastWorks로 이관) */
   lastWork?: { agentName: string; at: number }
 }
 
@@ -56,12 +59,14 @@ export class Store {
     const empty: PersistedState = { settings: { ...DEFAULT_SETTINGS }, accounts: [], projects: [], agents: {}, logs: {}, marks: {} }
     try {
       const parsed = JSON.parse(fs.readFileSync(this.file, 'utf-8')) as Partial<PersistedState>
-      return {
+      const data: PersistedState = {
         ...empty,
         ...parsed,
         settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
         accounts: (parsed.accounts ?? []).map((a) => ({ ...a, usage: migrateUsage(a.usage) }))
       }
+      for (const records of Object.values(data.marks)) normalizeMarks(records)
+      return data
     } catch {
       return empty
     }

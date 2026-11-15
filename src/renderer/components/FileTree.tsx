@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AgentMeta, FileMark, FileNode } from '../../shared/types'
 import { formatAgo, formatWhen } from '../format'
+import { lastMarkRows } from '../treeMarks'
 import { Icon } from './Icons'
 
 interface Props {
@@ -33,6 +34,19 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
       return next
     })
 
+  const lastRows = lastMarkRows(tree, expanded, marks)
+  const renderLasts = (rel: string): { avatars: ReactNode; title: string | undefined } => {
+    const entries = lastRows.get(rel) ?? []
+    const avatars = entries.map((e) => {
+      const av = agents.find((a) => a.name === e.agentName)?.avatar
+      return <span key={e.agentName} className="worker-avatar last">{av ? <span className="emoji">{av}</span> : <Icon name="bot" size={13} />}</span>
+    })
+    const title = entries.length
+      ? entries.map((e) => `마지막 작업: ${e.agentName} (${formatWhen(e.at)})${e.rel === rel ? '' : ` ${e.rel}`}`).join('\n')
+      : undefined
+    return { avatars, title }
+  }
+
   let rowNo = 0 // 보이는 행 순서(줄무늬용)
   const stripe = (): string => (rowNo++ % 2 ? ' alt' : '')
   const renderNodes = (nodes: FileNode[], depth: number): ReactNode =>
@@ -40,10 +54,11 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
       const indent = { paddingLeft: 4 + depth * 12 }
       if (n.isDir) {
         const open = expanded.has(n.rel)
+        const dirLasts = renderLasts(n.rel)
         return (
           <div key={n.rel}>
             <div className={`tree-row dir${stripe()}`} style={indent} onClick={() => toggle(n.rel)}>
-              <span className="tree-left" />
+              <span className="tree-left" title={dirLasts.title}>{dirLasts.avatars}</span>
               <span className="tree-name">
                 <span className={open ? 'caret open' : 'caret'}><Icon name="chevron" size={11} /></span>
                 <Icon name="folder" size={13} />
@@ -57,18 +72,16 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
       }
       const mark = marks[n.rel]
       const workers = mark?.workers.join(', ') ?? ''
-      const lastAgent = mark?.last ? agents.find((a) => a.name === mark.last!.agentName) : undefined
+      const fileLasts = renderLasts(n.rel)
       const hasLast = mark?.lastBy !== undefined && mark.lastAt !== undefined
       return (
         <div key={n.rel} className={`${n.rel === activeRel ? 'tree-row active' : 'tree-row'}${stripe()}`} style={indent} onClick={() => onOpen(n.rel)} title={n.rel}>
-          <span className="tree-left" title={workers ? `작업 중인 에이전트: ${workers}` : lastAgent ? `마지막 작업: ${lastAgent.name} (${formatWhen(mark.last!.at)})` : undefined}>
+          <span className="tree-left" title={workers ? `작업 중인 에이전트: ${workers}` : fileLasts.title}>
             {mark?.workers.map((w) => {
               const av = agents.find((a) => a.name === w)?.avatar
               return <span key={w} className="worker-avatar">{av ? <span className="emoji">{av}</span> : <Icon name="bot" size={13} />}</span>
             })}
-            {lastAgent && (
-              <span className="worker-avatar last">{lastAgent.avatar ? <span className="emoji">{lastAgent.avatar}</span> : <Icon name="bot" size={13} />}</span>
-            )}
+            {fileLasts.avatars}
           </span>
           <span className="tree-name">
             <Icon name="file" size={13} />
