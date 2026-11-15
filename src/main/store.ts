@@ -97,8 +97,8 @@ export class Store {
     return undefined
   }
 
-  addItem(agent: AgentRecord, kind: ChatItem['kind'], text: string, tool?: string, files?: string[]): ChatItem {
-    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, files }
+  addItem(agent: AgentRecord, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[]): ChatItem {
+    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, files, images }
     agent.items.push(item)
     if (agent.items.length > MAX_ITEMS) agent.items.splice(0, agent.items.length - MAX_ITEMS)
     this.save()

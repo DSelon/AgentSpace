@@ -34,6 +34,8 @@ export class AgentManager {
   private timers = new Map<string, NodeJS.Timeout>()
   /** 한도 때문에 시작하지 못한 사용자 메시지. 자동 재개 때 재개 메시지 대신 보낸다. */
   private unsent = new Map<string, Outgoing>()
+  /** 작업 중에 연속으로 보낸 사용자 메시지. 현재 실행이 끝나면 차례로 보낸다. */
+  private queue = new Map<string, Outgoing[]>()
   private waitAccount = new Map<string, string>()
   private resetTimer: NodeJS.Timeout | undefined
 
@@ -108,6 +110,7 @@ export class AgentManager {
     list.splice(list.indexOf(loc.agent), 1)
     this.store.runtime.delete(agentId)
     this.unsent.delete(agentId)
+    this.queue.delete(agentId)
     this.store.save()
     this.notify.snapshot()
   }
@@ -146,22 +149,35 @@ export class AgentManager {
   /** 실행을 시작하고 바로 반환한다(진행 상황은 이벤트로 전달). */
   send(agentId: string, text: string, attachments: Attachment[] = []): void {
     const loc = this.locate(agentId)
-    if (this.runs.has(agentId)) throw new Error('이미 작업 중인 에이전트입니다.')
     const prompt = text.trim()
     if (!prompt && attachments.length === 0) return
+    const busy = this.runs.has(agentId)
+    const isClear = prompt === '/clear' && attachments.length === 0
+    if (busy && isClear) throw new Error('작업 중에는 /clear를 사용할 수 없습니다. 먼저 중단하세요.')
     this.cancelTimer(agentId)
-    if (prompt === '/clear' && attachments.length === 0) {
+    if (isClear) {
       this.clear(loc)
       return
     }
-    this.item(loc, 'user', prompt, undefined, attachments.length > 0 ? attachments.map((a) => a.name) : undefined)
-    void this.execute(loc, { text: prompt, attachments })
+    const isImage = (a: Attachment): boolean => !!a.thumb
+    const files = attachments.filter((a) => !isImage(a)).map((a) => a.name)
+    const images = attachments.filter(isImage).map((a) => a.thumb as string)
+    this.item(loc, 'user', prompt, undefined, files.length > 0 ? files : undefined, images.length > 0 ? images : undefined)
+    const out = { text: prompt, attachments: attachments.map(({ thumb: _t, ...a }) => a) }
+    if (busy) {
+      const q = this.queue.get(agentId) ?? []
+      q.push(out)
+      this.queue.set(agentId, q)
+      return
+    }
+    void this.execute(loc, out)
   }
 
   /** /clear: 화면의 대화 내역을 비우고 SDK 세션도 끊는다(다음 메시지는 새 세션으로 시작). SDK에는 보내지 않는다. */
   private clear(loc: Located): void {
     const { agent } = loc
     this.unsent.delete(agent.id)
+    this.queue.delete(agent.id)
     this.waitAccount.delete(agent.id)
     agent.items = []
     delete agent.sessionId
@@ -174,6 +190,7 @@ export class AgentManager {
   stop(agentId: string): void {
     this.cancelTimer(agentId)
     this.unsent.delete(agentId)
+    this.queue.delete(agentId)
     const run = this.runs.get(agentId)
     if (run) {
       run.abort.abort()
@@ -192,6 +209,7 @@ export class AgentManager {
       for (;;) {
         if (!account) {
           this.item(loc, 'system', '등록된 계정이 없습니다. 상단의 계정 메뉴에서 계정을 등록하고 로그인하세요.')
+          this.queue.delete(loc.agent.id)
           this.setStatus(loc.agent.id, 'error')
           return
         }
@@ -222,8 +240,14 @@ export class AgentManager {
         out = { text: this.store.data.settings.resumeMessage, attachments: [] }
         this.item(loc, 'system', `계정 전환 후 작업을 이어갑니다: ${out.text}`)
       }
+      const next = this.queue.get(loc.agent.id)?.shift()
+      if (next) {
+        void this.execute(loc, next)
+        return
+      }
       if (this.store.runtime.get(loc.agent.id)?.status === 'running') this.setStatus(loc.agent.id, 'idle')
     } catch (e) {
+      this.queue.delete(loc.agent.id)
       this.item(loc, 'system', `오류: ${(e as Error).message}`)
       this.setStatus(loc.agent.id, 'error')
     }
@@ -475,8 +499,8 @@ export class AgentManager {
     this.notify.snapshot()
   }
 
-  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string, files?: string[]): void {
-    const item = this.store.addItem(loc.agent, kind, text, tool, files)
+  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[]): void {
+    const item = this.store.addItem(loc.agent, kind, text, tool, files, images)
     this.notify.push({ type: 'item', agentId: loc.agent.id, item })
   }
 }

@@ -74,6 +74,8 @@ export interface ChatItem {
   tool?: string
   /** 사용자 메시지에 첨부한 파일 이름 */
   files?: string[]
+  /** 사용자 메시지에 첨부한 이미지의 축소본(data URL). 말풍선에 보여 주는 용도 */
+  images?: string[]
 }
 
 /** 메시지에 붙이는 첨부. 이미지는 data(base64)로 직접 전달하고, 그 밖의 파일은 path를 에이전트가 읽는다. */
@@ -84,6 +86,8 @@ export interface Attachment {
   path?: string
   /** 이미지 내용(base64, data URL 접두사 없음) */
   data?: string
+  /** 말풍선 표시용 축소본(data URL). 에이전트에는 보내지 않는다. */
+  thumb?: string
 }
 
 /** 슬래시 명령 미리보기 한 줄(Agent SDK supportedCommands) */

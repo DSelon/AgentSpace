@@ -6,10 +6,29 @@ import { Icon } from './Icons'
 /** 이미지 한 장의 최대 크기(Claude API 제한) */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
+/** 말풍선에 보여 줄 축소본의 긴 변(px) */
+const THUMB_SIZE = 480
+
 interface Pending extends Attachment {
   key: string
   /** 이미지 썸네일(data URL) */
   preview?: string
+}
+
+/** 이미지를 긴 변 THUMB_SIZE 이하로 줄인 data URL로 만든다(실패하면 undefined) */
+const makeThumb = async (file: File): Promise<string | undefined> => {
+  try {
+    const bmp = await createImageBitmap(file)
+    const k = Math.min(1, THUMB_SIZE / Math.max(bmp.width, bmp.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bmp.width * k))
+    canvas.height = Math.max(1, Math.round(bmp.height * k))
+    canvas.getContext('2d')?.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+    bmp.close()
+    return canvas.toDataURL('image/webp', 0.82)
+  } catch {
+    return undefined
+  }
 }
 
 const readBase64 = (file: File): Promise<string> =>
@@ -99,7 +118,8 @@ export function ChatPane({ agent }: { agent: AgentMeta }) {
       const key = path ?? `${f.name}:${f.size}:${f.lastModified}:${Math.random()}`
       if (path && pending.some((p) => p.path === path)) continue
       const data = isImage ? await readBase64(f) : undefined
-      added.push({ key, name: f.name || '이미지', mime: f.type || undefined, path, data, preview: data ? `data:${f.type};base64,${data}` : undefined })
+      const thumb = isImage ? await makeThumb(f) : undefined
+      added.push({ key, name: f.name || '이미지', mime: f.type || undefined, path, data, thumb, preview: data ? `data:${f.type};base64,${data}` : undefined })
     }
     if (added.length > 0) setPending((p) => [...p, ...added])
   }
@@ -116,8 +136,8 @@ export function ChatPane({ agent }: { agent: AgentMeta }) {
 
   const send = (): void => {
     const value = text.trim()
-    if ((!value && pending.length === 0) || busy) return
-    const attachments = pending.map(({ name, mime, path, data }) => ({ name, mime, path, data }))
+    if (!value && pending.length === 0) return
+    const attachments = pending.map(({ name, mime, path, data, thumb }) => ({ name, mime, path, data, thumb }))
     setText('')
     setPending([])
     void api.sendMessage(agent.id, value, attachments).catch((e: Error) => alert(e.message))
@@ -141,6 +161,11 @@ export function ChatPane({ agent }: { agent: AgentMeta }) {
               </>
             ) : (
               <>
+                {i.images && (
+                  <span className="msg-images">
+                    {i.images.map((src, k) => <img key={k} src={src} alt="첨부 이미지" />)}
+                  </span>
+                )}
                 {i.text}
                 {i.files && (
                   <span className="msg-files">
@@ -181,11 +206,10 @@ export function ChatPane({ agent }: { agent: AgentMeta }) {
         )}
         <div className="composer">
           <input ref={fileInput} type="file" multiple hidden data-attach onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          <button className="icon-btn" title="파일·사진 첨부" aria-label="파일·사진 첨부" disabled={busy} onClick={() => fileInput.current?.click()}><Icon name="paperclip" size={15} /></button>
+          <button className="icon-btn" title="파일·사진 첨부" aria-label="파일·사진 첨부" onClick={() => fileInput.current?.click()}><Icon name="paperclip" size={15} /></button>
           <textarea
             value={text}
             placeholder="메시지"
-            disabled={busy}
             onChange={(e) => setText(e.target.value)}
             onPaste={onPaste}
             onKeyDown={(e) => {
@@ -213,7 +237,7 @@ export function ChatPane({ agent }: { agent: AgentMeta }) {
               }
             }}
           />
-          <button className="primary" disabled={busy || (!text.trim() && pending.length === 0)} onClick={send}><Icon name="send" />전송</button>
+          <button className="primary" disabled={(!text.trim() && pending.length === 0)} onClick={send}><Icon name="send" />전송</button>
         </div>
       </div>
     </div>
