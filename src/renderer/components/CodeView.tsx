@@ -1,89 +1,62 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { splitCodeLines } from '../codeLines'
-import { visibleLines } from '../fold'
-import { highlightFile } from '../markdown'
-import { Icon } from './Icons'
+import { useEffect, useMemo, useState } from 'react'
+import { escapeHtml, highlightFile } from '../markdown'
 
-const ROW = 20 // 고정 행 높이(px). 보이는 행만 그린다.
-const PAD = 6
-const OVERSCAN = 12
+const HIGHLIGHT_DELAY = 150 // 입력이 멈춘 뒤 구문 강조를 다시 계산한다
+const HIGHLIGHT_MAX_CHARS = 200_000 // 이보다 크거나 줄이 많으면 강조 없이 글자만 보여 입력이 즉시 반응하게 한다
+const HIGHLIGHT_MAX_LINES = 5000
 
-/** 접힌 줄 끝에 붙이는 닫는 줄: 들여쓰기만 뺀다(구문 강조 span 안쪽의 공백은 건드리지 않는다) */
-const trimIndent = (html: string): string => html.replace(/^((?:<span[^>]*>)*)\s+/, '$1')
+interface Props {
+  rel: string
+  text: string
+  onChange(text: string): void
+  onSave(): void
+}
 
-/** 읽기 전용 코드 뷰어: 줄 번호, 구문 강조, 괄호 접기/펼치기, 줄무늬. 행 가상화로 큰 파일도 DOM이 작다. */
-export function CodeView({ rel, text }: { rel: string; text: string }) {
-  const { lines, folds, maxLen } = useMemo(() => {
-    const r = splitCodeLines(highlightFile(rel, text))
-    let max = 0
-    for (let p = 0; p < text.length; ) {
-      let q = text.indexOf('\n', p)
-      if (q < 0) q = text.length
-      if (q - p > max) max = q - p
-      p = q + 1
-    }
-    return { ...r, maxLen: max }
-  }, [rel, text])
-  const [folded, setFolded] = useState<Set<number>>(new Set())
-  const [view, setView] = useState({ top: 0, height: 600 })
-  const box = useRef<HTMLDivElement>(null)
-
+/**
+ * 코드 편집기: 투명한 textarea 아래에 구문 강조 HTML을 같은 글꼴·간격으로 겹쳐 그린다.
+ * 하나의 스크롤 영역 안에서 함께 움직이므로 스크롤·줄 번호가 어긋나지 않는다.
+ */
+export function CodeView({ rel, text, onChange, onSave }: Props) {
+  const count = useMemo(() => {
+    let n = 1
+    for (let p = text.indexOf('\n'); p >= 0; p = text.indexOf('\n', p + 1)) n++
+    return n
+  }, [text])
+  const heavy = text.length > HIGHLIGHT_MAX_CHARS || count > HIGHLIGHT_MAX_LINES
+  // 강조는 입력이 멈춘 뒤에 갱신한다. 그동안은 같은 글자를 강조 없이 겹쳐 보여 어긋남/빈 글자가 없게 한다.
+  const [settled, setSettled] = useState(text)
   useEffect(() => {
-    const el = box.current
-    if (!el) return
-    const update = (): void => setView({ top: el.scrollTop, height: el.clientHeight })
-    update()
-    el.addEventListener('scroll', update, { passive: true })
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    return () => {
-      el.removeEventListener('scroll', update)
-      ro.disconnect()
-    }
-  }, [])
+    if (heavy) return
+    const id = setTimeout(() => setSettled(text), HIGHLIGHT_DELAY)
+    return () => clearTimeout(id)
+  }, [text, heavy])
+  const highlighted = useMemo(() => (heavy ? '' : highlightFile(rel, settled)), [rel, settled, heavy])
+  const html = (heavy || settled !== text ? escapeHtml(text) : highlighted) + ' ' // 끝 공백: 마지막 빈 줄 높이 유지
+  const numbers = useMemo(() => Array.from({ length: count }, (_, i) => i + 1).join('\n'), [count])
 
-  const toggle = (line: number): void =>
-    setFolded((prev) => {
-      const next = new Set(prev)
-      if (next.has(line)) next.delete(line)
-      else next.add(line)
-      return next
-    })
-
-  const visible = useMemo(() => visibleLines(lines.length, folds, folded), [lines.length, folds, folded])
-  const first = Math.max(0, Math.floor((view.top - PAD) / ROW) - OVERSCAN)
-  const last = Math.min(visible.length, Math.ceil((view.top + view.height) / ROW) + OVERSCAN)
-  const digits = String(lines.length).length
-
-  const rows = []
-  for (let n = first; n < last; n++) {
-    const line = visible[n]
-    const fold = folds.get(line)
-    const isFolded = fold !== undefined && folded.has(line)
-    rows.push(
-      <div key={line} className={n % 2 ? 'code-row alt' : 'code-row'}>
-        <span className="code-ln" style={{ minWidth: `${digits}ch` }}>{line + 1}</span>
-        <span className="code-fold">
-          {fold && (
-            <button className={isFolded ? 'fold-btn closed' : 'fold-btn'} title={isFolded ? '펼치기' : '접기'} aria-label={isFolded ? '펼치기' : '접기'} onClick={() => toggle(line)}>
-              <Icon name="chevron" size={11} />
-            </button>
-          )}
-        </span>
-        <code className="hljs" dangerouslySetInnerHTML={{ __html: lines[line] || ' ' }} />
-        {fold && isFolded && (
-          <>
-            <button className="fold-more" title="펼치기" onClick={() => toggle(line)}>⋯</button>
-            <code className="hljs fold-end" dangerouslySetInnerHTML={{ __html: trimIndent(lines[fold.end]) }} />
-          </>
-        )}
-      </div>
-    )
-  }
   return (
-    <div className="code-view" ref={box}>
-      <div className="code-sizer" style={{ height: visible.length * ROW + PAD * 2, minWidth: `calc(${maxLen}ch + ${digits}ch + 80px)` }}>
-        <div className="code-rows" style={{ top: PAD + first * ROW }}>{rows}</div>
+    <div className="code-edit">
+      <div className="code-edit-body">
+        <pre className="code-gutter" style={{ minWidth: `${String(count).length}ch` }} aria-hidden>{numbers}</pre>
+        <div className="code-stack">
+          <pre className="code-hl hljs" aria-hidden dangerouslySetInnerHTML={{ __html: html }} />
+          <textarea
+            className="code-input"
+            spellCheck={false}
+            wrap="off"
+            value={text}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault()
+                onSave()
+              } else if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+                e.preventDefault()
+                document.execCommand('insertText', false, '  ') // 실행 취소(Ctrl+Z)가 유지되도록 입력으로 넣는다
+              }
+            }}
+          />
+        </div>
       </div>
     </div>
   )

@@ -42,7 +42,22 @@ export function Markdown({ source, mdRel, dark }: Props) {
     const blocks = [...root.querySelectorAll<HTMLElement>('pre.mermaid-src')]
     if (blocks.length > 0) {
       void import('mermaid').then(async ({ default: mermaid }) => {
-        mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default', suppressErrorRendering: true,
+        // 앱 테마 토큰에서 색을 읽어 다이어그램을 같은 팔레트로 그린다.
+        const css = getComputedStyle(document.documentElement)
+        const tok = (name: string): string => css.getPropertyValue(name).trim()
+        mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', darkMode: dark, suppressErrorRendering: true,
+          themeVariables: {
+            background: tok('--panel'), fontFamily: css.fontFamily, fontSize: '14px',
+            primaryColor: tok('--panel2'), primaryTextColor: tok('--text'), primaryBorderColor: tok('--accent'),
+            secondaryColor: tok('--hover'), secondaryTextColor: tok('--text'), secondaryBorderColor: tok('--border-strong'),
+            tertiaryColor: tok('--panel-sunken'), tertiaryTextColor: tok('--text'), tertiaryBorderColor: tok('--border'),
+            lineColor: tok('--muted'), textColor: tok('--text'), mainBkg: tok('--panel2'), nodeBorder: tok('--accent'),
+            clusterBkg: tok('--panel-sunken'), clusterBorder: tok('--border-strong'), edgeLabelBackground: tok('--panel'),
+            noteBkgColor: tok('--select'), noteTextColor: tok('--text'), noteBorderColor: tok('--accent'),
+            actorBkg: tok('--panel2'), actorBorder: tok('--accent'), actorTextColor: tok('--text'), actorLineColor: tok('--border-strong'),
+            signalColor: tok('--muted'), signalTextColor: tok('--text'), labelBoxBkgColor: tok('--panel2'), labelBoxBorderColor: tok('--border-strong'),
+            labelTextColor: tok('--text'), loopTextColor: tok('--text')
+          },
           // HTML 라벨(foreignObject)은 sanitize에서 지워지므로 SVG 글자로 그린다.
           htmlLabels: false,
           flowchart: { htmlLabels: false }

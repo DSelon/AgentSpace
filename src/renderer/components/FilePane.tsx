@@ -62,15 +62,19 @@ export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
     <div className="file-pane">
       <div className="file-head">
         <strong title={rel}>{rel}</strong>
-        <div className="seg">
-          <button className={mode === 'view' ? 'on' : ''} title="보기" aria-label="보기" onClick={() => setMode('view')}><Icon name="eye" /></button>
-          <button className={mode === 'edit' ? 'on' : ''} title="편집" aria-label="편집" onClick={() => setMode('edit')}><Icon name="pencil" /></button>
-        </div>
+        {isMd && (
+          <div className="seg">
+            <button className={mode === 'view' ? 'on' : ''} title="보기" aria-label="보기" onClick={() => setMode('view')}><Icon name="eye" /></button>
+            <button className={mode === 'edit' ? 'on' : ''} title="편집" aria-label="편집" onClick={() => setMode('edit')}><Icon name="pencil" /></button>
+          </div>
+        )}
         <button className="icon-btn" title="되돌리기" aria-label="되돌리기" disabled={!dirty} onClick={() => setText(original)}><Icon name="undo" /></button>
         <button className="primary" title="저장 (Ctrl+S)" disabled={!dirty || saving} onClick={save}><Icon name="save" />저장</button>
       </div>
-      {mode === 'view' ? (
-        isMd ? <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} /></div> : <CodeView rel={rel} text={text} />
+      {!isMd ? (
+        <CodeView rel={rel} text={text} onChange={setText} onSave={save} />
+      ) : mode === 'view' ? (
+        <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} /></div>
       ) : (
         <textarea
           className="editor"

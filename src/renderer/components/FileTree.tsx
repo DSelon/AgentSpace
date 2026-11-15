@@ -58,13 +58,14 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
         return (
           <div key={n.rel}>
             <div className={`tree-row dir${stripe()}`} style={indent} onClick={() => toggle(n.rel)}>
-              <span className="tree-left" title={dirLasts.title}>{dirLasts.avatars}</span>
+              <span className="tree-left" />
               <span className="tree-name">
                 <span className={open ? 'caret open' : 'caret'}><Icon name="chevron" size={11} /></span>
                 <Icon name="folder" size={13} />
                 <span className="name-text">{n.name}</span>
               </span>
               <span className="tree-right" />
+              <span className="tree-last" title={dirLasts.title}>{dirLasts.avatars}</span>
             </div>
             {open && renderNodes(n.children ?? [], depth + 1)}
           </div>
@@ -76,12 +77,11 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
       const hasLast = mark?.lastBy !== undefined && mark.lastAt !== undefined
       return (
         <div key={n.rel} className={`${n.rel === activeRel ? 'tree-row active' : 'tree-row'}${stripe()}`} style={indent} onClick={() => onOpen(n.rel)} title={n.rel}>
-          <span className="tree-left" title={workers ? `작업 중인 에이전트: ${workers}` : fileLasts.title}>
+          <span className="tree-left" title={workers ? `작업 중인 에이전트: ${workers}` : undefined}>
             {mark?.workers.map((w) => {
               const av = agents.find((a) => a.name === w)?.avatar
               return <span key={w} className="worker-avatar">{av ? <span className="emoji">{av}</span> : <Icon name="bot" size={13} />}</span>
             })}
-            {fileLasts.avatars}
           </span>
           <span className="tree-name">
             <Icon name="file" size={13} />
@@ -95,6 +95,7 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
               </>
             )}
           </span>
+          <span className="tree-last" title={fileLasts.title}>{fileLasts.avatars}</span>
         </div>
       )
     })
@@ -103,9 +104,10 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
     <aside className="right">
       <h3>파일 디렉토리</h3>
       <div className="tree-legend">
-        <span>최근 작업</span>
+        <span>작업</span>
         <span>파일</span>
         <span className="end">수정</span>
+        <span className="end">최근</span>
       </div>
       <div className="tree">
         {renderNodes(tree, 0)}
