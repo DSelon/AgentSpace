@@ -1,4 +1,4 @@
-import type { Account, ActivityKind, AgentStatus, UsageWindow } from '../shared/types'
+import type { Account, ActivityEntry, ActivityKind, AgentStatus, UsageWindow } from '../shared/types'
 import type { IconName } from './components/Icons'
 
 const pad = (n: number): string => String(n).padStart(2, '0')
@@ -13,6 +13,14 @@ export function formatWhen(ts: number): string {
   const d = new Date(ts)
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`
   return new Date().toDateString() === d.toDateString() ? hm : `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${hm}`
+}
+
+/** 초기화 시각: 오늘 또는 내일이면 시간만, 그 밖이면 날짜만 */
+export function formatReset(ts: number, now: number): string {
+  const d = new Date(ts)
+  const day = (t: Date): number => new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime()
+  const diff = Math.round((day(d) - day(new Date(now))) / 86_400_000)
+  return diff === 0 || diff === 1 ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`
 }
 
 /** 파일 디렉토리용 짧은 상대 시간(방금, 5분, 3시간, 2일). 전체 시각은 tooltip에서 보여준다. */
@@ -43,7 +51,7 @@ export interface UsageView {
   percent: string
   /** 0~100, 값이 없으면 undefined */
   value?: number
-  /** 초기화 시각('HH:MM', 오늘이 아니면 날짜 포함) 또는 '--' */
+  /** 초기화 시각('HH:MM'(오늘·내일) 또는 'MM/DD') 또는 '--' */
   reset: string
   /** 마지막 갱신 시각 설명(tooltip용) */
   updated: string
@@ -59,27 +67,9 @@ export function usageView(w: UsageWindow | undefined, now: number): UsageView {
   return {
     percent: value === undefined ? '--' : `${value}%`,
     value,
-    reset: w.resetsAt === undefined ? '--' : formatWhen(w.resetsAt),
+    reset: w.resetsAt === undefined ? '--' : formatReset(w.resetsAt, now),
     updated: `갱신 ${formatWhen(w.updatedAt)}`
   }
-}
-
-/** 'claude-sonnet-4-5-20250929' → 'Sonnet 4.5'. 모르는 형태는 그대로 */
-export function formatModel(model: string): string {
-  const m = /^claude-([a-z]+)-(\d+(?:-\d+)?)(?:-\d{8})?(\[.*\])?$/i.exec(model)
-  if (!m) return model.replace(/^claude-/, '')
-  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2].replace('-', '.')}${m[3] ?? ''}`
-}
-
-/** 모델 칩 표시: 사용자가 고른 별칭('opus' → 'Opus'), 없으면 실행에서 확인한 모델, 둘 다 없으면 '기본' */
-export function modelLabel(setting: string | undefined, observed: string | undefined): string {
-  if (setting) return setting[0].toUpperCase() + setting.slice(1)
-  return observed ? formatModel(observed) : '기본'
-}
-
-/** 추론 강도 칩 표시: 고른 값, 없으면 실행에서 확인한 값, 둘 다 없으면 '기본' */
-export function effortLabel(setting: string | undefined, observed: string | undefined): string {
-  return setting ?? observed ?? '기본'
 }
 
 /** 활동 로그 6개 이벤트 유형(요구사항 문서의 기록 대상 순서) */
@@ -91,3 +81,47 @@ export const LOG_KINDS: { kind: ActivityKind; label: string; icon: IconName }[] 
   { kind: 'file_modified', label: '파일 수정', icon: 'pencil' },
   { kind: 'file_removed', label: '파일 제거', icon: 'trash' }
 ]
+
+/** 로그 목록 한 줄에 보이는 글. 유형은 아이콘이 나타내므로 '계정 전환: ' 같은 머리말은 줄여 좁은 칸에서 잘리지 않게 한다. */
+export function logText(entry: Pick<ActivityEntry, 'kind' | 'text'>): string {
+  return entry.text.replace(/^(계정 전환|사용량 한도 (도달|초기화)):\s*/, '')
+}
+
+/** 로그 필터: 비어 있는 조건은 전체. from/to는 ms epoch(양 끝 포함) */
+export interface LogFilter {
+  kinds: ActivityKind[]
+  agents: string[]
+  from?: number
+  to?: number
+}
+
+export const EMPTY_LOG_FILTER: LogFilter = { kinds: [], agents: [] }
+
+export function filterLogs(logs: ActivityEntry[], f: LogFilter): ActivityEntry[] {
+  return logs.filter(
+    (l) =>
+      (f.kinds.length === 0 || f.kinds.includes(l.kind)) &&
+      (f.agents.length === 0 || f.agents.includes(l.agentName)) &&
+      (f.from === undefined || l.ts >= f.from) &&
+      (f.to === undefined || l.ts <= f.to)
+  )
+}
+
+/** 적용 중인 필터 조건 개수(시각은 시작·종료 중 하나라도 있으면 1) */
+export function activeFilterCount(f: LogFilter): number {
+  return (f.kinds.length > 0 ? 1 : 0) + (f.agents.length > 0 ? 1 : 0) + (f.from !== undefined || f.to !== undefined ? 1 : 0)
+}
+
+/** 입력창이 '/명령'을 입력하는 중이면 그 접두어(슬래시 제외), 아니면 undefined */
+export function slashQuery(text: string): string | undefined {
+  const m = /^\/(\S*)$/.exec(text)
+  return m ? m[1] : undefined
+}
+
+/** 접두어로 시작하는 명령을 앞에, 이름에 포함하는 명령을 뒤에 */
+export function matchCommands<T extends { name: string }>(list: T[], q: string): T[] {
+  const lower = q.toLowerCase()
+  const starts = list.filter((c) => c.name.toLowerCase().startsWith(lower))
+  const rest = list.filter((c) => !c.name.toLowerCase().startsWith(lower) && c.name.toLowerCase().includes(lower))
+  return [...starts, ...rest]
+}

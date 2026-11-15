@@ -85,3 +85,19 @@ export function isExternalLink(href: string): boolean {
 export function isMarkdownFile(rel: string): boolean {
   return /\.(md|markdown)$/i.test(rel)
 }
+
+const EXT_LANGUAGE: Record<string, string> = {
+  ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
+  js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+  json: 'json', jsonc: 'json', css: 'css', html: 'xml', htm: 'xml', xml: 'xml', svg: 'xml',
+  py: 'python', sh: 'bash', bash: 'bash', ps1: 'powershell', java: 'java', kt: 'kotlin', go: 'go', rs: 'rust',
+  c: 'cpp', h: 'cpp', cpp: 'cpp', cc: 'cpp', hpp: 'cpp', cs: 'csharp', sql: 'sql',
+  yml: 'yaml', yaml: 'yaml', ini: 'ini', toml: 'ini', conf: 'ini', md: 'markdown', markdown: 'markdown', diff: 'diff', patch: 'diff'
+}
+
+/** 파일 확장자로 구문 강조한 HTML. 지원하지 않는 형식이면 이스케이프만 한 본문 */
+export function highlightFile(rel: string, text: string): string {
+  const language = EXT_LANGUAGE[(rel.split(/[\/]/).pop() ?? '').split('.').slice(1).pop()?.toLowerCase() ?? '']
+  if (!language || text.length > 400_000) return escapeHtml(text)
+  return hljs.highlight(text, { language, ignoreIllegals: true }).value
+}

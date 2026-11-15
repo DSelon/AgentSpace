@@ -32,6 +32,8 @@ export function FileTree({ marks, version, now, activeRel, hasProject, onOpen }:
       return next
     })
 
+  let rowNo = 0 // 보이는 행 순서(줄무늬용)
+  const stripe = (): string => (rowNo++ % 2 ? ' alt' : '')
   const renderNodes = (nodes: FileNode[], depth: number): ReactNode =>
     nodes.map((n) => {
       const indent = { paddingLeft: 4 + depth * 12 }
@@ -39,7 +41,7 @@ export function FileTree({ marks, version, now, activeRel, hasProject, onOpen }:
         const open = expanded.has(n.rel)
         return (
           <div key={n.rel}>
-            <div className="tree-row dir" style={indent} onClick={() => toggle(n.rel)}>
+            <div className={`tree-row dir${stripe()}`} style={indent} onClick={() => toggle(n.rel)}>
               <span className="tree-left" />
               <span className="tree-name">
                 <span className={open ? 'caret open' : 'caret'}><Icon name="chevron" size={11} /></span>
@@ -56,7 +58,7 @@ export function FileTree({ marks, version, now, activeRel, hasProject, onOpen }:
       const workers = mark?.workers.join(', ') ?? ''
       const hasLast = mark?.lastBy !== undefined && mark.lastAt !== undefined
       return (
-        <div key={n.rel} className={n.rel === activeRel ? 'tree-row active' : 'tree-row'} style={indent} onClick={() => onOpen(n.rel)} title={n.rel}>
+        <div key={n.rel} className={`${n.rel === activeRel ? 'tree-row active' : 'tree-row'}${stripe()}`} style={indent} onClick={() => onOpen(n.rel)} title={n.rel}>
           <span className="tree-left" title={workers ? `작업 중인 에이전트: ${workers}` : undefined}>
             {workers && <span className="worker-dot" />}
             <span className="ellipsis">{workers}</span>

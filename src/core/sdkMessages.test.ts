@@ -10,6 +10,10 @@ describe('normalizeSdkMessage', () => {
       { kind: 'init', sessionId: 's1', model: 'claude-opus-4-1' }
     ])
   })
+  it('session_title_changed는 title 이벤트로', () => {
+    expect(normalizeSdkMessage({ type: 'system', subtype: 'session_title_changed', title: ' 하하 ', session_id: 's1' })).toEqual([{ kind: 'title', title: '하하' }])
+    expect(normalizeSdkMessage({ type: 'system', subtype: 'session_title_changed', title: '  ', session_id: 's1' })).toEqual([])
+  })
   it('다른 system 서브타입은 무시', () => {
     expect(normalizeSdkMessage({ type: 'system', subtype: 'hook_started', session_id: 's1' })).toEqual([])
   })

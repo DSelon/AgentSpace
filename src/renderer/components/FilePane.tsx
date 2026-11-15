@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { isMarkdownFile } from '../markdown'
+import { CodeView } from './CodeView'
 import { Icon } from './Icons'
 import { Markdown } from './Markdown'
 
@@ -19,7 +20,7 @@ export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
   const [error, setError] = useState<string>()
   const [saving, setSaving] = useState(false)
   const isMd = isMarkdownFile(rel)
-  const [mode, setMode] = useState<'preview' | 'edit'>(isMd ? 'preview' : 'edit')
+  const [mode, setMode] = useState<'view' | 'edit'>('view')
   const dirty = text !== original
 
   useEffect(() => {
@@ -61,17 +62,15 @@ export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
     <div className="file-pane">
       <div className="file-head">
         <strong title={rel}>{rel}</strong>
-        {isMd && (
-          <div className="seg">
-            <button className={mode === 'preview' ? 'on' : ''} title="미리보기" aria-label="미리보기" onClick={() => setMode('preview')}><Icon name="eye" /></button>
-            <button className={mode === 'edit' ? 'on' : ''} title="편집" aria-label="편집" onClick={() => setMode('edit')}><Icon name="pencil" /></button>
-          </div>
-        )}
+        <div className="seg">
+          <button className={mode === 'view' ? 'on' : ''} title="보기" aria-label="보기" onClick={() => setMode('view')}><Icon name="eye" /></button>
+          <button className={mode === 'edit' ? 'on' : ''} title="편집" aria-label="편집" onClick={() => setMode('edit')}><Icon name="pencil" /></button>
+        </div>
         <button className="icon-btn" title="되돌리기" aria-label="되돌리기" disabled={!dirty} onClick={() => setText(original)}><Icon name="undo" /></button>
         <button className="primary" title="저장 (Ctrl+S)" disabled={!dirty || saving} onClick={save}><Icon name="save" />저장</button>
       </div>
-      {mode === 'preview' && isMd ? (
-        <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} /></div>
+      {mode === 'view' ? (
+        isMd ? <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} /></div> : <CodeView rel={rel} text={text} />
       ) : (
         <textarea
           className="editor"

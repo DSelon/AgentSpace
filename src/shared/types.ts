@@ -72,6 +72,25 @@ export interface ChatItem {
   kind: 'user' | 'assistant' | 'tool' | 'system'
   text: string
   tool?: string
+  /** 사용자 메시지에 첨부한 파일 이름 */
+  files?: string[]
+}
+
+/** 메시지에 붙이는 첨부. 이미지는 data(base64)로 직접 전달하고, 그 밖의 파일은 path를 에이전트가 읽는다. */
+export interface Attachment {
+  name: string
+  mime?: string
+  /** 디스크 파일이면 절대 경로 */
+  path?: string
+  /** 이미지 내용(base64, data URL 접두사 없음) */
+  data?: string
+}
+
+/** 슬래시 명령 미리보기 한 줄(Agent SDK supportedCommands) */
+export interface CommandInfo {
+  name: string
+  description: string
+  argumentHint: string
 }
 
 export interface AgentMeta {
@@ -86,20 +105,27 @@ export interface AgentMeta {
   effort?: string
   /** 초상화 프리셋(AVATAR_PRESETS 중 하나). 없으면 기본 아이콘 */
   avatar?: string
-  /** 사용자가 고른 모델 별칭(MODEL_CHOICES). 없으면 SDK 기본값. 다음 실행부터 적용 */
-  modelSetting?: string
-  /** 사용자가 고른 추론 강도(EFFORT_LEVELS). 없으면 모델 기본값. 다음 실행부터 적용 */
-  effortSetting?: string
+  /** 선택된 모델 별칭(MODEL_CHOICES). 고른 적이 없으면 DEFAULT_MODEL. 다음 실행부터 적용 */
+  modelSetting: string
+  /** 선택된 추론 강도(EFFORT_LEVELS). 고른 적이 없으면 DEFAULT_EFFORT. 다음 실행부터 적용 */
+  effortSetting: string
 }
 
-/** 에이전트 목록에서 고를 수 있는 초상화(이모지 프리셋) */
-export const AVATAR_PRESETS = ['🤖', '🦊', '🐱', '🐶', '🦉', '🐼', '🐙', '🦄', '🚀', '⚡', '🔥', '🌟'] as const
+/** 에이전트 목록에서 고를 수 있는 초상화(이모지 프리셋). 코딩 에이전트의 역할에 어울리는 것만 둔다 */
+export const AVATAR_PRESETS = ['🤖', '🧑‍💻', '🧠', '🛠️', '🔍', '🧪', '📝', '🎨', '🛡️', '📊', '⚙️', '🧭', '📦', '🚀'] as const
 
-/** Agent SDK ModelInfo(supportedModels)의 별칭 행. 'default'(미지정)는 목록에 두지 않고 '기본'으로 표시 */
+/** Agent SDK ModelInfo(supportedModels)의 별칭 행. 'default'(미지정)는 목록에 두지 않는다 */
 export const MODEL_CHOICES = ['opus', 'sonnet', 'fable', 'haiku'] as const
 
 /** Agent SDK EffortLevel */
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+
+/**
+ * 에이전트에 모델/추론 강도를 고른 적이 없을 때 선택되어 있는 값.
+ * Claude Code 기본: 모델은 'default'(구독/API 계정 모두 Opus 5.5), 추론 강도는 모델 기본값(Opus 5.5·Sonnet 5.5·Fable 5.2·Haiku 5.5 모두 medium).
+ */
+export const DEFAULT_MODEL: (typeof MODEL_CHOICES)[number] = 'opus'
+export const DEFAULT_EFFORT: (typeof EFFORT_LEVELS)[number] = 'medium'
 
 /** 에이전트 설정 변경. null은 기본값으로 되돌림, 생략한 키는 그대로 */
 export interface AgentPatch {
@@ -179,7 +205,9 @@ export interface InvokeApi {
   renameAgent(id: string, name: string): Promise<void>
   deleteAgent(id: string): Promise<void>
   updateAgent(id: string, patch: AgentPatch): Promise<void>
-  sendMessage(id: string, text: string): Promise<void>
+  sendMessage(id: string, text: string, attachments?: Attachment[]): Promise<void>
+  /** 현재 프로젝트에서 쓸 수 있는 슬래시 명령 목록 */
+  listCommands(): Promise<CommandInfo[]>
   stopAgent(id: string): Promise<void>
   agentItems(id: string): Promise<ChatItem[]>
   fileTree(): Promise<FileNode[]>
@@ -193,6 +221,8 @@ export interface InvokeApi {
 
 export type Api = InvokeApi & {
   onEvent(cb: (e: PushEvent) => void): () => void
+  /** 끌어놓거나 붙여넣거나 고른 File의 디스크 경로. 디스크 파일이 아니면 빈 문자열 */
+  pathForFile(file: File): string
 }
 
 /** preload가 invoke 채널로 노출할 메서드 목록. InvokeApi와 어긋나면 아래 타입 검사에서 컴파일 오류. */
@@ -213,6 +243,7 @@ export const API_METHODS = [
   'deleteAgent',
   'updateAgent',
   'sendMessage',
+  'listCommands',
   'stopAgent',
   'agentItems',
   'fileTree',

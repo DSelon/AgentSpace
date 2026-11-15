@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest'
+import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, slashQuery } from './format'
+import type { ActivityEntry, ActivityKind } from '../shared/types'
+
+describe('formatReset', () => {
+  const now = new Date(2026, 10, 15, 14, 0).getTime()
+  it('오늘이나 내일이면 시간만', () => {
+    expect(formatReset(new Date(2026, 10, 15, 18, 5).getTime(), now)).toBe('18:05')
+    expect(formatReset(new Date(2026, 10, 16, 0, 30).getTime(), now)).toBe('00:30')
+  })
+  it('그 밖이면 날짜만', () => {
+    expect(formatReset(new Date(2026, 10, 17, 9, 0).getTime(), now)).toBe('11/17')
+    expect(formatReset(new Date(2026, 11, 1, 9, 0).getTime(), now)).toBe('12/01')
+  })
+})
+
+describe('logText', () => {
+  it('유형을 나타내는 머리말만 줄인다', () => {
+    expect(logText({ kind: 'account_switch', text: '계정 전환: 계정 1 → 계정 2' })).toBe('계정 1 → 계정 2')
+    expect(logText({ kind: 'limit_reached', text: '사용량 한도 도달: 계정 1' })).toBe('계정 1')
+    expect(logText({ kind: 'file_created', text: 'a.ts 생성' })).toBe('a.ts 생성')
+  })
+})
+
+describe('filterLogs', () => {
+  const e = (id: string, ts: number, kind: ActivityKind, agentName: string): ActivityEntry => ({ id, ts, kind, text: '', agentName })
+  const logs = [e('1', 100, 'limit_reached', 'A'), e('2', 200, 'account_switch', 'B'), e('3', 300, 'file_created', 'A')]
+  it('조건이 비면 전부', () => {
+    expect(filterLogs(logs, EMPTY_LOG_FILTER)).toHaveLength(3)
+    expect(activeFilterCount(EMPTY_LOG_FILTER)).toBe(0)
+  })
+  it('내용·에이전트·시각을 함께 건다', () => {
+    expect(filterLogs(logs, { kinds: ['file_created', 'limit_reached'], agents: ['A'] }).map((l) => l.id)).toEqual(['1', '3'])
+    expect(filterLogs(logs, { kinds: [], agents: [], from: 150, to: 250 }).map((l) => l.id)).toEqual(['2'])
+    expect(filterLogs(logs, { kinds: [], agents: [], from: 200 }).map((l) => l.id)).toEqual(['2', '3'])
+    expect(activeFilterCount({ kinds: ['file_created'], agents: ['A'], from: 1 })).toBe(3)
+  })
+})
+
+describe('slash', () => {
+  it('슬래시 입력 중일 때만 접두어를 돌려준다', () => {
+    expect(slashQuery('/')).toBe('')
+    expect(slashQuery('/re')).toBe('re')
+    expect(slashQuery('/rename 하하')).toBeUndefined()
+    expect(slashQuery('hi /x')).toBeUndefined()
+  })
+  it('접두어 일치가 먼저, 포함 일치가 뒤', () => {
+    const list = [{ name: 'code-review' }, { name: 'review' }, { name: 'rename' }]
+    expect(matchCommands(list, 're').map((c) => c.name)).toEqual(['review', 'rename', 'code-review'])
+    expect(matchCommands(list, '')).toHaveLength(3)
+  })
+})

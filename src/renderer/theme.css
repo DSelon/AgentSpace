@@ -16,6 +16,9 @@
   --hover: #2d3036;
   --active: #343840;
   --select: #26364f;
+  --stripe: rgba(255, 255, 255, 0.035);
+  --bubble: #282b30;
+  --bubble-border: #33363d;
 
   /* 선 */
   --border: #33363d;
@@ -76,6 +79,9 @@
   --hover: #e8ebef;
   --active: #dde1e7;
   --select: #dce9fd;
+  --stripe: rgba(20, 30, 50, 0.04);
+  --bubble: #ffffff;
+  --bubble-border: #c9d0db;
 
   --border: #d5d9e0;
   --border-strong: #b6bcc7;

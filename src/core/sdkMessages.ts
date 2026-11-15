@@ -3,6 +3,7 @@ import type { RawRateLimit } from './limits'
 /** Agent SDK 메시지(SDKMessage)에서 앱이 쓰는 부분만 뽑은 이벤트 */
 export type AgentEvent =
   | { kind: 'init'; sessionId: string; model?: string }
+  | { kind: 'title'; title: string }
   | { kind: 'delta'; text: string }
   | { kind: 'text'; text: string }
   | { kind: 'tool'; name: string; summary: string }
@@ -44,6 +45,8 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
     case 'system':
       if (msg.subtype === 'init' && typeof msg.session_id === 'string') {
         out.push({ kind: 'init', sessionId: msg.session_id, model: typeof msg.model === 'string' && msg.model ? msg.model : undefined })
+      } else if (msg.subtype === 'session_title_changed' && typeof msg.title === 'string' && msg.title.trim()) {
+        out.push({ kind: 'title', title: msg.title.trim() }) // /rename 등으로 세션 제목이 바뀜
       }
       break
 

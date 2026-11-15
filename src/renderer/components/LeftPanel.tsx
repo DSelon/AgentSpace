@@ -1,6 +1,6 @@
-import { useState, type MouseEvent } from 'react'
+import { useMemo, useState, type MouseEvent } from 'react'
 import { AVATAR_PRESETS, EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
-import { effortLabel, formatTime, LOG_KINDS, modelLabel, STATUS_LABEL } from '../format'
+import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, STATUS_LABEL, type LogFilter } from '../format'
 import { LogDialog } from './Dialogs'
 import { Icon } from './Icons'
 import { Popover } from './Popover'
@@ -11,30 +11,34 @@ interface Props {
   onSelect(id: string): void
 }
 
-type Pop = { kind: 'avatar' | 'model' | 'effort'; id: string; rect: DOMRect }
+type Pop = { kind: 'avatar' | 'model' | 'effort' | 'filter'; id: string; rect: DOMRect }
+
+/** datetime-local 입력값(로컬 시각) <-> ms epoch */
+const toMs = (v: string): number | undefined => (v ? new Date(v).getTime() : undefined)
+const toInput = (ms: number | undefined): string => {
+  if (ms === undefined) return ''
+  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000)
+  return d.toISOString().slice(0, 16)
+}
 
 const KIND_ICON = Object.fromEntries(LOG_KINDS.map((k) => [k.kind, k])) as Record<ActivityKind, (typeof LOG_KINDS)[number]>
 const cap = (s: string): string => s[0].toUpperCase() + s.slice(1)
 
 export function LeftPanel({ snap, selectedId, onSelect }: Props) {
   const api = window.api
-  const [newName, setNewName] = useState('')
   const [editingId, setEditingId] = useState<string>()
   const [editName, setEditName] = useState('')
   const [pop, setPop] = useState<Pop>()
-  const [filter, setFilter] = useState<ActivityKind[]>([]) // 비어 있으면 전체 표시
+  const [filter, setFilter] = useState<LogFilter>(EMPTY_LOG_FILTER) // 비어 있는 조건은 전체 표시
   const [detail, setDetail] = useState<ActivityEntry>()
   const run = (p: Promise<unknown>): void => void p.catch((e: Error) => alert(e.message))
   const hasProject = !!snap.currentProject
-  const popAgent = pop && snap.agents.find((a) => a.id === pop.id)
+  const popAgent = pop && pop.kind !== 'filter' ? snap.agents.find((a) => a.id === pop.id) : undefined
 
   const create = (): void => {
     void api
-      .createAgent(newName)
-      .then((id) => {
-        setNewName('')
-        onSelect(id)
-      })
+      .createAgent('')
+      .then(onSelect)
       .catch((e: Error) => alert(e.message))
   }
 
@@ -45,14 +49,17 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
 
   const open = (e: MouseEvent<HTMLElement>, kind: Pop['kind'], id: string): void => {
     e.stopPropagation()
-    setPop({ kind, id, rect: e.currentTarget.getBoundingClientRect() })
+    const rect = e.currentTarget.getBoundingClientRect()
+    setPop((p) => (p && p.kind === kind && p.id === id ? undefined : { kind, id, rect })) // 다시 누르면 닫는다
   }
   const update = (id: string, patch: AgentPatch): void => {
     setPop(undefined)
     run(api.updateAgent(id, patch))
   }
-  const toggleKind = (k: ActivityKind): void => setFilter((f) => (f.includes(k) ? f.filter((x) => x !== k) : [...f, k]))
-  const logs = [...snap.logs].reverse().filter((l) => filter.length === 0 || filter.includes(l.kind))
+  const toggle = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
+  const logs = useMemo(() => filterLogs([...snap.logs].reverse(), filter), [snap.logs, filter])
+  const logAgents = useMemo(() => [...new Set([...snap.logs].reverse().map((l) => l.agentName))], [snap.logs])
+  const filterCount = activeFilterCount(filter)
 
   const option = (on: boolean, label: string, onPick: () => void) => (
     <button key={label} className={on ? 'opt on' : 'opt'} onClick={onPick}>
@@ -66,19 +73,12 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
       <section className="agents">
         <h3>에이전트 <span className="count">{snap.agents.length}</span></h3>
         <div className="row">
-          <input
-            value={newName}
-            placeholder="새 에이전트"
-            disabled={!hasProject}
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && create()}
-          />
           <button className="primary" disabled={!hasProject} onClick={create}><Icon name="plus" />생성</button>
         </div>
         <ul className="agent-list">
           {snap.agents.map((a: AgentMeta) => (
             <li key={a.id} className={a.id === selectedId ? 'agent selected' : 'agent'} onClick={() => onSelect(a.id)}>
-              <button className="agent-avatar" title="초상화 변경" aria-label="초상화 변경" onClick={(e) => open(e, 'avatar', a.id)}>
+              <button className="agent-avatar" data-pop-trigger title="초상화 변경" aria-label="초상화 변경" onClick={(e) => open(e, 'avatar', a.id)}>
                 {a.avatar ? <span className="emoji">{a.avatar}</span> : <Icon name="bot" size={16} />}
               </button>
               <span className="agent-info">
@@ -100,11 +100,11 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                   </span>
                 )}
                 <span className="agent-meta">
-                  <button className="chip" title="모델 (다음 실행부터 적용)" onClick={(e) => open(e, 'model', a.id)}>
-                    {modelLabel(a.modelSetting, a.model)}<Icon name="down" size={10} />
+                  <button className="chip" data-pop-trigger title="모델 (다음 실행부터 적용)" onClick={(e) => open(e, 'model', a.id)}>
+                    {cap(a.modelSetting)}<Icon name="down" size={10} />
                   </button>
-                  <button className="chip" title="추론 강도 (다음 실행부터 적용)" onClick={(e) => open(e, 'effort', a.id)}>
-                    {effortLabel(a.effortSetting, a.effort)}<Icon name="down" size={10} />
+                  <button className="chip" data-pop-trigger title="추론 강도 (다음 실행부터 적용)" onClick={(e) => open(e, 'effort', a.id)}>
+                    {a.effortSetting}<Icon name="down" size={10} />
                   </button>
                 </span>
               </span>
@@ -128,13 +128,22 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
       </section>
       <section className="log">
         <h3>
-          활동 로그
+          로그
           <span className="log-filter">
-            {LOG_KINDS.map((k) => (
-              <button key={k.kind} className={filter.includes(k.kind) ? `icon-btn kind on ${k.kind}` : `icon-btn kind ${k.kind}`} title={k.label} aria-label={k.label} aria-pressed={filter.includes(k.kind)} onClick={() => toggleKind(k.kind)}>
-                <Icon name={k.icon} size={12} />
-              </button>
-            ))}
+            {filterCount > 0 && (
+              <button className="icon-btn kind" title="필터 해제" aria-label="필터 해제" onClick={() => setFilter(EMPTY_LOG_FILTER)}><Icon name="close" size={12} /></button>
+            )}
+            <button
+              className={filterCount > 0 ? 'icon-btn kind on' : 'icon-btn kind'}
+              data-pop-trigger
+              title="필터"
+              aria-label="필터"
+              aria-pressed={pop?.kind === 'filter'}
+              onClick={(e) => open(e, 'filter', '')}
+            >
+              <Icon name="filter" size={12} />
+              {filterCount > 0 && <b className="filter-count">{filterCount}</b>}
+            </button>
           </span>
         </h3>
         <ul className="log-list">
@@ -142,7 +151,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
             <li key={l.id} className="log-item" onClick={() => setDetail(l)}>
               <span className="log-time">{formatTime(l.ts)}</span>
               <span className={`log-kind ${l.kind}`} title={KIND_ICON[l.kind]?.label}><Icon name={KIND_ICON[l.kind]?.icon ?? 'alert'} size={12} /></span>
-              <span className="log-text">{l.text}</span>
+              <span className="log-text" title={l.text}>{logText(l)}</span>
               <span className="log-agent">{l.agentName}</span>
             </li>
           ))}
@@ -150,6 +159,39 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
         </ul>
       </section>
 
+      {pop?.kind === 'filter' && (
+        <Popover anchor={pop.rect} onClose={() => setPop(undefined)} className="filter-pop">
+          <div className="filter-sec">
+            <span className="filter-title"><Icon name="clock" size={12} />시각</span>
+            <div className="filter-range">
+              <input type="datetime-local" aria-label="시작" title="시작" value={toInput(filter.from)} max={toInput(filter.to)} onChange={(e) => setFilter((f) => ({ ...f, from: toMs(e.target.value) }))} />
+              <span>~</span>
+              <input type="datetime-local" aria-label="종료" title="종료" value={toInput(filter.to)} min={toInput(filter.from)} onChange={(e) => setFilter((f) => ({ ...f, to: toMs(e.target.value) }))} />
+            </div>
+          </div>
+          <div className="filter-sec">
+            <span className="filter-title"><Icon name="alert" size={12} />내용</span>
+            <div className="filter-grid">
+              {LOG_KINDS.map((k) => (
+                <button key={k.kind} className={filter.kinds.includes(k.kind) ? 'filter-opt on' : 'filter-opt'} aria-pressed={filter.kinds.includes(k.kind)} onClick={() => setFilter((f) => ({ ...f, kinds: toggle(f.kinds, k.kind) }))}>
+                  <span className={k.kind}><Icon name={k.icon} size={12} /></span>{k.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="filter-sec">
+            <span className="filter-title"><Icon name="bot" size={12} />에이전트</span>
+            <div className="filter-grid">
+              {logAgents.map((n) => (
+                <button key={n} className={filter.agents.includes(n) ? 'filter-opt on' : 'filter-opt'} aria-pressed={filter.agents.includes(n)} title={n} onClick={() => setFilter((f) => ({ ...f, agents: toggle(f.agents, n) }))}>
+                  <span className="ellipsis">{n}</span>
+                </button>
+              ))}
+              {logAgents.length === 0 && <span className="filter-empty">—</span>}
+            </div>
+          </div>
+        </Popover>
+      )}
       {pop && popAgent && (
         <Popover anchor={pop.rect} onClose={() => setPop(undefined)} className={pop.kind === 'avatar' ? 'avatar-pop' : 'menu-pop'}>
           {pop.kind === 'avatar' && (
@@ -164,13 +206,11 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
           )}
           {pop.kind === 'model' && (
             <>
-              {option(!popAgent.modelSetting, '기본', () => update(popAgent.id, { model: null }))}
               {MODEL_CHOICES.map((m) => option(popAgent.modelSetting === m, cap(m), () => update(popAgent.id, { model: m })))}
             </>
           )}
           {pop.kind === 'effort' && (
             <>
-              {option(!popAgent.effortSetting, '기본', () => update(popAgent.id, { effort: null }))}
               {EFFORT_LEVELS.map((v) => option(popAgent.effortSetting === v, v, () => update(popAgent.id, { effort: v })))}
             </>
           )}

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { query, type EffortLevel, type Options } from '@anthropic-ai/claude-agent-sdk'
+import { query, type EffortLevel, type Options, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { buildContent } from '../core/attachments'
 import { decideOnLimit, decideOnWake } from '../core/limitFlow'
 import { nextResetAt } from '../core/resets'
 import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
 import { normalizeSdkMessage } from '../core/sdkMessages'
-import { AVATAR_PRESETS, EFFORT_LEVELS, MODEL_CHOICES, type Account, type AgentMeta, type AgentPatch, type AgentStatus, type ChatItem, type PushEvent } from '../shared/types'
+import { AVATAR_PRESETS, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, MODEL_CHOICES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ChatItem, type PushEvent } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
 import { buildToolHooks } from './toolHooks'
@@ -17,6 +18,12 @@ interface Located {
   agent: AgentRecord
 }
 
+/** 에이전트에 보낼 한 번의 사용자 입력 */
+interface Outgoing {
+  text: string
+  attachments: Attachment[]
+}
+
 type RunOutcome = { kind: 'done' } | { kind: 'limit'; resetsAt?: number }
 
 const MAX_TIMER_MS = 2 ** 31 - 1
@@ -25,7 +32,7 @@ export class AgentManager {
   private runs = new Map<string, { abort: AbortController; close: () => void }>()
   private timers = new Map<string, NodeJS.Timeout>()
   /** 한도 때문에 시작하지 못한 사용자 메시지. 자동 재개 때 재개 메시지 대신 보낸다. */
-  private unsent = new Map<string, string>()
+  private unsent = new Map<string, Outgoing>()
   private waitAccount = new Map<string, string>()
   private resetTimer: NodeJS.Timeout | undefined
 
@@ -41,7 +48,7 @@ export class AgentManager {
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      return { id: a.id, name: a.name, status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, model: a.model, effort: a.effort, avatar: a.avatar, modelSetting: a.modelSetting, effortSetting: a.effortSetting }
+      return { id: a.id, name: a.name, status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, model: a.model, effort: a.effort, avatar: a.avatar, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT }
     })
   }
 
@@ -136,14 +143,14 @@ export class AgentManager {
   // ---------- 메시지 전송 / 중단 ----------
 
   /** 실행을 시작하고 바로 반환한다(진행 상황은 이벤트로 전달). */
-  send(agentId: string, text: string): void {
+  send(agentId: string, text: string, attachments: Attachment[] = []): void {
     const loc = this.locate(agentId)
     if (this.runs.has(agentId)) throw new Error('이미 작업 중인 에이전트입니다.')
     const prompt = text.trim()
-    if (!prompt) return
+    if (!prompt && attachments.length === 0) return
     this.cancelTimer(agentId)
-    this.item(loc, 'user', prompt)
-    void this.execute(loc, prompt)
+    this.item(loc, 'user', prompt, undefined, attachments.length > 0 ? attachments.map((a) => a.name) : undefined)
+    void this.execute(loc, { text: prompt, attachments })
   }
 
   stop(agentId: string): void {
@@ -160,8 +167,8 @@ export class AgentManager {
 
   // ---------- 실행 루프 ----------
 
-  private async execute(loc: Located, firstPrompt: string): Promise<void> {
-    let prompt = firstPrompt
+  private async execute(loc: Located, first: Outgoing): Promise<void> {
+    let out = first
     let account = this.accounts.active()
     try {
       for (;;) {
@@ -172,7 +179,7 @@ export class AgentManager {
         }
         if (isLimited(account, Date.now())) {
           // 이미 한도인 계정이 활성 상태: 새 도달 기록 없이 후속 처리만
-          this.unsent.set(loc.agent.id, prompt)
+          this.unsent.set(loc.agent.id, out)
           const next = this.afterLimit(loc, account)
           if (!next) return
           this.unsent.delete(loc.agent.id)
@@ -180,7 +187,7 @@ export class AgentManager {
           continue
         }
 
-        const outcome = await this.runOnce(loc, account, prompt)
+        const outcome = await this.runOnce(loc, account, out)
         if (outcome.kind === 'done') break
 
         const until = this.accounts.markLimited(account.id, outcome.resetsAt, Date.now())
@@ -194,8 +201,8 @@ export class AgentManager {
         const next = this.afterLimit(loc, account)
         if (!next) return
         account = next
-        prompt = this.store.data.settings.resumeMessage
-        this.item(loc, 'system', `계정 전환 후 작업을 이어갑니다: ${prompt}`)
+        out = { text: this.store.data.settings.resumeMessage, attachments: [] }
+        this.item(loc, 'system', `계정 전환 후 작업을 이어갑니다: ${out.text}`)
       }
       if (this.store.runtime.get(loc.agent.id)?.status === 'running') this.setStatus(loc.agent.id, 'idle')
     } catch (e) {
@@ -204,7 +211,7 @@ export class AgentManager {
     }
   }
 
-  private async runOnce(loc: Located, account: Account, prompt: string): Promise<RunOutcome> {
+  private async runOnce(loc: Located, account: Account, out: Outgoing): Promise<RunOutcome> {
     const { agent, project } = loc
     const abort = new AbortController()
     this.setStatus(agent.id, 'running')
@@ -212,12 +219,25 @@ export class AgentManager {
     agent.lastAccountId = account.id
     this.store.save()
 
+    let prompt: string | AsyncIterable<SDKUserMessage> = out.text
+    let dirs: string[] = []
+    if (out.attachments.length > 0) {
+      const built = buildContent(out.text, out.attachments)
+      dirs = built.dirs
+      const message = { type: 'user', message: { role: 'user', content: built.content }, parent_tool_use_id: null } as SDKUserMessage
+      prompt = (async function* () {
+        yield message
+      })()
+    }
+
     const options: Options = {
       cwd: project,
+      additionalDirectories: dirs.length > 0 ? dirs : undefined,
+      title: agent.sessionId ? undefined : agent.name, // 새 세션의 제목 = 에이전트 이름(이후 /rename이 양쪽을 바꾼다)
       env: this.accounts.envFor(account),
       resume: agent.sessionId,
-      ...(agent.modelSetting ? { model: agent.modelSetting } : {}),
-      ...(agent.effortSetting ? { effort: agent.effortSetting as EffortLevel } : {}),
+      model: agent.modelSetting ?? DEFAULT_MODEL,
+      effort: (agent.effortSetting ?? DEFAULT_EFFORT) as EffortLevel,
       includePartialMessages: true,
       permissionMode: 'acceptEdits', // 설정 UI 없이 고정(파일 편집 자동 승인)
       allowedTools: ['Read', 'Glob', 'Grep'],
@@ -238,6 +258,9 @@ export class AgentManager {
             case 'init':
               this.setSession(agent, ev.sessionId)
               this.setModel(agent, ev.model)
+              break
+            case 'title':
+              this.setName(agent, ev.title)
               break
             case 'delta':
               this.notify.push({ type: 'delta', agentId: agent.id, text: ev.text })
@@ -381,10 +404,10 @@ export class AgentManager {
     }
     const target = this.accounts.get(decision.accountId)
     if (active && target && target.id !== active.id) this.switchAccount(loc, active, target)
-    const prompt = this.unsent.get(id) ?? settings.resumeMessage
+    const out = this.unsent.get(id) ?? { text: settings.resumeMessage, attachments: [] }
     this.unsent.delete(id)
-    this.item(loc, 'system', `한도가 초기화되어 작업을 재개합니다: ${prompt}`)
-    void this.execute(loc, prompt)
+    this.item(loc, 'system', `한도가 초기화되어 작업을 재개합니다: ${out.text}`)
+    void this.execute(loc, out)
   }
 
   // ---------- 내부 유틸 ----------
@@ -412,6 +435,14 @@ export class AgentManager {
     this.store.save()
   }
 
+  /** 세션 제목이 바뀌면(/rename) 에이전트 이름도 같게 한다 */
+  private setName(agent: AgentRecord, name: string): void {
+    if (agent.name === name) return
+    agent.name = name
+    this.store.save()
+    this.notify.snapshot()
+  }
+
   private setModel(agent: AgentRecord, model: string | undefined): void {
     if (!model || agent.model === model) return
     agent.model = model
@@ -426,8 +457,8 @@ export class AgentManager {
     this.notify.snapshot()
   }
 
-  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string): void {
-    const item = this.store.addItem(loc.agent, kind, text, tool)
+  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string, files?: string[]): void {
+    const item = this.store.addItem(loc.agent, kind, text, tool, files)
     this.notify.push({ type: 'item', agentId: loc.agent.id, item })
   }
 }

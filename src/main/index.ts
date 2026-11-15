@@ -5,6 +5,7 @@ import { coalesce } from '../core/coalesce'
 import { API_METHODS, EVENT_CHANNEL, type InvokeApi, type PushEvent, type Snapshot } from '../shared/types'
 import { AccountService } from './accountService'
 import { AgentManager } from './agentManager'
+import { CommandService } from './commandService'
 import { FileService } from './fileService'
 import { Store } from './store'
 
@@ -48,6 +49,7 @@ const files: FileService = new FileService(store, {
   onFilesChange: () => push({ type: 'files' }),
   runningAgentNames: (project) => agents.runningNames(project)
 })
+const commands = new CommandService()
 const agents: AgentManager = new AgentManager(store, accounts, files, { snapshot: pushSnapshot, push })
 
 async function activateProject(project: string | undefined): Promise<void> {
@@ -159,8 +161,13 @@ const impl: InvokeApi = {
     agents.update(id, patch)
   },
 
-  async sendMessage(id, text) {
-    agents.send(id, text)
+  async sendMessage(id, text, attachments) {
+    agents.send(id, text, attachments)
+  },
+
+  async listCommands() {
+    const active = accounts.active()
+    return commands.list(requireProject(), active ? accounts.envFor(active) : { ...process.env })
   },
 
   async stopAgent(id) {

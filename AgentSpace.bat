@@ -1,10 +1,22 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
-set "PATH=%PATH%;C:\Program Files\nodejs"
-where node >nul 2>nul || (echo Node.js가 필요합니다. https://nodejs.org 에서 설치하세요. & pause & exit /b 1)
-if not exist node_modules (call npm install || (pause & exit /b 1))
-if not exist node_modules\electron\path.txt (node node_modules\electron\install.js || (pause & exit /b 1))
-if not exist out\main\index.js (call npm run build || (pause & exit /b 1))
+if exist "C:\Program Files\nodejs\node.exe" set "PATH=C:\Program Files\nodejs;%PATH%"
+where node >nul 2>nul
+if errorlevel 1 goto nonode
+if not exist node_modules call npm install
+if errorlevel 1 goto fail
+if not exist node_modules\electron\path.txt node node_modules\electron\install.js
+if errorlevel 1 goto fail
+call npm run build
+if errorlevel 1 goto fail
 call npm start
-if errorlevel 1 pause
+if errorlevel 1 goto fail
+exit /b 0
+:nonode
+echo Node.js is required. Install it from https://nodejs.org
+pause
+exit /b 1
+:fail
+echo Failed. See the messages above.
+pause
+exit /b 1

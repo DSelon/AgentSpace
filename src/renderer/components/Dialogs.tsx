@@ -3,10 +3,10 @@ import type { Account, ActivityEntry, LayoutSetting, Settings, Snapshot, ThemeSe
 import { accountLabel, LOG_KINDS, usageView } from '../format'
 import { Icon, type IconName } from './Icons'
 
-function Modal({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
+function Modal({ title, onClose, wide, children }: { title: string; onClose(): void; wide?: boolean; children: ReactNode }) {
   return (
     <div className="backdrop" onMouseDown={onClose}>
-      <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
+      <div className={wide ? 'modal wide' : 'modal'} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <strong>{title}</strong>
           <button className="icon-btn" title="닫기" aria-label="닫기" onClick={onClose}><Icon name="close" /></button>
@@ -20,7 +20,7 @@ function Modal({ title, onClose, children }: { title: string; onClose(): void; c
 export function LogDialog({ entry, onClose }: { entry: ActivityEntry; onClose(): void }) {
   const kind = LOG_KINDS.find((k) => k.kind === entry.kind)
   return (
-    <Modal title={kind?.label ?? entry.kind} onClose={onClose}>
+    <Modal title="로그" onClose={onClose}>
       <div className="detail">
         <span className={`detail-icon ${entry.kind}`}><Icon name={kind?.icon ?? 'alert'} size={18} /></span>
         <p className="detail-text">{entry.text}</p>
@@ -47,7 +47,7 @@ const LAYOUTS: { value: LayoutSetting; label: string; icon: IconName }[] = [
 
 function Segmented<T extends string>({ items, value, onChange }: { items: { value: T; label: string; icon: IconName }[]; value: T; onChange(v: T): void }) {
   return (
-    <div className="seg">
+    <div className="seg fixed">
       {items.map((i) => (
         <button key={i.value} className={i.value === value ? 'on' : ''} onClick={() => onChange(i.value)}>
           <Icon name={i.icon} />{i.label}
@@ -93,8 +93,9 @@ const UsageChips = ({ account, now }: { account: Account; now: number }) => (
     {(['five_hour', 'seven_day'] as const).map((k) => {
       const v = usageView(account.usage?.[k], now)
       return (
-        <span key={k} className="usage-chip" title={`${k === 'five_hour' ? '5시간' : '주간'} · 초기화 ${v.reset} · ${v.updated}`}>
-          {k === 'five_hour' ? '5시간' : '주간'}<b>{v.percent}</b>
+        <span key={k} className="usage-chip" title={`${k === 'five_hour' ? '5시간' : '주간'} · ${v.updated}`}>
+          <span>{k === 'five_hour' ? '5시간' : '주간'}</span><b>{v.percent}</b>
+          <span className="chip-reset"><Icon name="clock" size={10} />{v.reset}</span>
         </span>
       )
     })}
@@ -152,7 +153,7 @@ export function AccountDialog({ snap, now, refreshing, onRefresh, onClose }: { s
   }
 
   return (
-    <Modal title="계정" onClose={onClose}>
+    <Modal title="계정" wide onClose={onClose}>
       <ul className="account-list">
         {accounts.map((a, i) => (
           <li key={a.id} ref={(el) => { if (el) rows.current.set(a.id, el); else rows.current.delete(a.id) }} className={a.id === dragId ? 'dragging' : undefined}>
