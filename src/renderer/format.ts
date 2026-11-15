@@ -1,5 +1,8 @@
 import type { Account, ActivityEntry, ActivityKind, AgentStatus, UsageWindow } from '../shared/types'
 import type { IconName } from './components/Icons'
+import { accountLabel } from '../core/accountLabel'
+
+export { accountLabel }
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 
@@ -41,10 +44,6 @@ export const STATUS_LABEL: Record<AgentStatus, string> = {
   error: '오류'
 }
 
-/** 계정의 표시 이름: 이메일, 못 얻었으면 계정 이름 */
-export function accountLabel(account: Account): string {
-  return account.email ?? account.name
-}
 
 export interface UsageView {
   /** '42%' 또는 '--' */

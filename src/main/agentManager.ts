@@ -1,3 +1,4 @@
+import { accountLabel } from '../core/accountLabel'
 import { randomUUID } from 'node:crypto'
 import { query, type EffortLevel, type Options, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { buildContent } from '../core/attachments'
@@ -129,7 +130,7 @@ export class AgentManager {
     const now = Date.now()
     const released = this.accounts.clearExpired(now, (a) => {
       for (const project of this.store.data.projects) {
-        this.store.addLog(project, { kind: 'limit_reset', text: `사용량 한도 초기화: ${a.name}`, agentName: '시스템' })
+        this.store.addLog(project, { kind: 'limit_reset', text: `사용량 한도 초기화: ${accountLabel(a)}`, agentName: '시스템' })
       }
     })
     if (released.length > 0) this.notify.snapshot()
@@ -149,8 +150,25 @@ export class AgentManager {
     const prompt = text.trim()
     if (!prompt && attachments.length === 0) return
     this.cancelTimer(agentId)
+    if (prompt === '/clear' && attachments.length === 0) {
+      this.clear(loc)
+      return
+    }
     this.item(loc, 'user', prompt, undefined, attachments.length > 0 ? attachments.map((a) => a.name) : undefined)
     void this.execute(loc, { text: prompt, attachments })
+  }
+
+  /** /clear: 화면의 대화 내역을 비우고 SDK 세션도 끊는다(다음 메시지는 새 세션으로 시작). SDK에는 보내지 않는다. */
+  private clear(loc: Located): void {
+    const { agent } = loc
+    this.unsent.delete(agent.id)
+    this.waitAccount.delete(agent.id)
+    agent.items = []
+    delete agent.sessionId
+    delete agent.lastAccountId
+    this.store.save()
+    this.setStatus(agent.id, 'idle')
+    this.notify.push({ type: 'cleared', agentId: agent.id })
   }
 
   stop(agentId: string): void {
@@ -193,7 +211,7 @@ export class AgentManager {
         const until = this.accounts.markLimited(account.id, outcome.resetsAt, Date.now())
         this.store.addLog(loc.project, {
           kind: 'limit_reached',
-          text: `사용량 한도 도달: ${account.name} (초기화 예정 ${new Date(until).toLocaleString()})`,
+          text: `사용량 한도 도달: ${accountLabel(account)} (초기화 예정 ${new Date(until).toLocaleString()})`,
           agentName: loc.agent.name
         })
         this.sweepResets() // 다음 초기화 시각에 맞춰 타이머 설정
@@ -364,7 +382,7 @@ export class AgentManager {
   private switchAccount(loc: Located, from: Account, to: Account): void {
     if (this.accounts.active()?.id === to.id) return
     this.accounts.setActive(to.id) // transcript는 다음 runOnce의 prepareSession이 옮긴다
-    this.store.addLog(loc.project, { kind: 'account_switch', text: `계정 전환: ${from.name} → ${to.name}`, agentName: loc.agent.name })
+    this.store.addLog(loc.project, { kind: 'account_switch', text: `계정 전환: ${accountLabel(from)} → ${accountLabel(to)}`, agentName: loc.agent.name })
     this.notify.snapshot()
   }
 

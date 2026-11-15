@@ -224,6 +224,7 @@ export default function App() {
         </main>
         <FileTree
           key={project ?? 'none'}
+          agents={snap.agents}
           marks={snap.marks}
           version={filesVersion}
           now={now}

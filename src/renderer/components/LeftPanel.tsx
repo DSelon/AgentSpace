@@ -58,7 +58,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
   }
   const toggle = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const logs = useMemo(() => filterLogs([...snap.logs].reverse(), filter), [snap.logs, filter])
-  const logAgents = useMemo(() => [...new Set([...snap.logs].reverse().map((l) => l.agentName))], [snap.logs])
+  const logAgents = useMemo(() => snap.agents.map((a) => a.name), [snap.agents])
   const filterCount = activeFilterCount(filter)
 
   const option = (on: boolean, label: string, onPick: () => void) => (

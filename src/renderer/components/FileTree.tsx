@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { FileMark, FileNode } from '../../shared/types'
+import type { AgentMeta, FileMark, FileNode } from '../../shared/types'
 import { formatAgo, formatWhen } from '../format'
 import { Icon } from './Icons'
 
 interface Props {
+  agents: AgentMeta[]
   marks: Record<string, FileMark>
   version: number
   now: number
@@ -12,7 +13,7 @@ interface Props {
   onOpen(rel: string): void
 }
 
-export function FileTree({ marks, version, now, activeRel, hasProject, onOpen }: Props) {
+export function FileTree({ agents, marks, version, now, activeRel, hasProject, onOpen }: Props) {
   const [tree, setTree] = useState<FileNode[]>([])
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
@@ -60,8 +61,10 @@ export function FileTree({ marks, version, now, activeRel, hasProject, onOpen }:
       return (
         <div key={n.rel} className={`${n.rel === activeRel ? 'tree-row active' : 'tree-row'}${stripe()}`} style={indent} onClick={() => onOpen(n.rel)} title={n.rel}>
           <span className="tree-left" title={workers ? `작업 중인 에이전트: ${workers}` : undefined}>
-            {workers && <span className="worker-dot" />}
-            <span className="ellipsis">{workers}</span>
+            {mark?.workers.map((w) => {
+              const av = agents.find((a) => a.name === w)?.avatar
+              return <span key={w} className="worker-avatar">{av ? <span className="emoji">{av}</span> : <Icon name="bot" size={13} />}</span>
+            })}
           </span>
           <span className="tree-name">
             <Icon name="file" size={13} />

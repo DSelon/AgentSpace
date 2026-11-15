@@ -1,3 +1,4 @@
+import { accountLabel } from '../core/accountLabel'
 import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
@@ -135,7 +136,7 @@ const impl: InvokeApi = {
     if (from && to && from.id !== to.id) {
       // 수동 전환도 로그를 남긴다(주체는 사용자). 로그는 프로젝트별이므로 현재 프로젝트에 기록.
       const project = store.data.currentProject
-      if (project) store.addLog(project, { kind: 'account_switch', text: `계정 전환: ${from.name} → ${to.name}`, agentName: '사용자' })
+      if (project) store.addLog(project, { kind: 'account_switch', text: `계정 전환: ${accountLabel(from)} → ${accountLabel(to)}`, agentName: '사용자' })
     }
     pushSnapshot()
   },

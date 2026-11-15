@@ -182,6 +182,7 @@ export type PushEvent =
   | { type: 'snapshot'; snapshot: Snapshot }
   | { type: 'item'; agentId: string; item: ChatItem }
   | { type: 'delta'; agentId: string; text: string }
+  | { type: 'cleared'; agentId: string }
   | { type: 'files' }
 
 export type FileReadResult =

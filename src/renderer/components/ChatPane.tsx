@@ -48,6 +48,9 @@ export function ChatPane({ agent }: { agent: AgentMeta }) {
       if (e.type === 'item' && e.agentId === agent.id) {
         setItems((prev) => (prev.some((i) => i.id === e.item.id) ? prev : [...prev, e.item]))
         if (e.item.kind !== 'user') setStreaming('')
+      } else if (e.type === 'cleared' && e.agentId === agent.id) {
+        setItems([])
+        setStreaming('')
       } else if (e.type === 'delta' && e.agentId === agent.id) {
         setStreaming((s) => s + e.text)
       }

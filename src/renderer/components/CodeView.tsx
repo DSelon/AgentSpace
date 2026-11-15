@@ -11,8 +11,11 @@ const OVERSCAN = 12
 /** 접힌 줄 끝에 붙이는 닫는 줄: 들여쓰기만 뺀다(구문 강조 span 안쪽의 공백은 건드리지 않는다) */
 const trimIndent = (html: string): string => html.replace(/^((?:<span[^>]*>)*)\s+/, '$1')
 
-/** 읽기 전용 코드 뷰어: 줄 번호, 구문 강조, 괄호 접기/펼치기, 줄무늬. 행 가상화로 큰 파일도 DOM이 작다. */
-export function CodeView({ rel, text }: { rel: string; text: string }) {
+/**
+ * 코드 편집기 하나로 보기와 편집을 겸한다: 줄 번호, 구문 강조, 괄호 접기/펼치기, 줄무늬. 강조된 행(가상화)은 아래에 그리고,
+ * 같은 글꼴·행 높이의 투명한 textarea를 그 위에 겹쳐 입력을 받는다. 접힌 구간이 있으면 줄이 어긋나므로 코드를 누르는 순간 모두 펼친 뒤 편집한다.
+ */
+export function CodeView({ rel, text, onChange, onSave }: { rel: string; text: string; onChange(v: string): void; onSave(): void }) {
   const { lines, folds, maxLen } = useMemo(() => {
     const r = splitCodeLines(highlightFile(rel, text))
     let max = 0
@@ -27,6 +30,7 @@ export function CodeView({ rel, text }: { rel: string; text: string }) {
   const [folded, setFolded] = useState<Set<number>>(new Set())
   const [view, setView] = useState({ top: 0, height: 600 })
   const box = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     const el = box.current
@@ -50,10 +54,17 @@ export function CodeView({ rel, text }: { rel: string; text: string }) {
       return next
     })
 
+  const unfoldAndEdit = (): void => {
+    if (folded.size === 0) return
+    setFolded(new Set())
+    setTimeout(() => input.current?.focus(), 0)
+  }
+
   const visible = useMemo(() => visibleLines(lines.length, folds, folded), [lines.length, folds, folded])
   const first = Math.max(0, Math.floor((view.top - PAD) / ROW) - OVERSCAN)
   const last = Math.min(visible.length, Math.ceil((view.top + view.height) / ROW) + OVERSCAN)
   const digits = String(lines.length).length
+  const textLines = useMemo(() => text.split('\n').length, [text])
 
   const rows = []
   for (let n = first; n < last; n++) {
@@ -61,7 +72,7 @@ export function CodeView({ rel, text }: { rel: string; text: string }) {
     const fold = folds.get(line)
     const isFolded = fold !== undefined && folded.has(line)
     rows.push(
-      <div key={line} className={n % 2 ? 'code-row alt' : 'code-row'}>
+      <div key={line} className={n % 2 ? 'code-row alt' : 'code-row'} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('button')) unfoldAndEdit() }}>
         <span className="code-ln" style={{ minWidth: `${digits}ch` }}>{line + 1}</span>
         <span className="code-fold">
           {fold && (
@@ -84,6 +95,23 @@ export function CodeView({ rel, text }: { rel: string; text: string }) {
     <div className="code-view" ref={box}>
       <div className="code-sizer" style={{ height: visible.length * ROW + PAD * 2, minWidth: `calc(${maxLen}ch + ${digits}ch + 80px)` }}>
         <div className="code-rows" style={{ top: PAD + first * ROW }}>{rows}</div>
+        <textarea
+          ref={input}
+          className="code-input"
+          spellCheck={false}
+          wrap="off"
+          aria-label="코드"
+          value={text}
+          disabled={folded.size > 0}
+          style={{ top: PAD, left: `calc(${digits}ch + 40px)`, height: textLines * ROW }}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+              e.preventDefault()
+              onSave()
+            }
+          }}
+        />
       </div>
     </div>
   )
