@@ -64,12 +64,14 @@ describe('Read가 파일 디렉토리 작업 중 열에 표시된다', () => {
 
   it('PreToolUse 입력의 effort.level을 에이전트 effort로 알린다(서브에이전트 호출은 제외)', async () => {
     const seen: string[] = []
-    const hooks = buildToolHooks(service, project, agent, (l) => seen.push(l))
+    const subSeen: string[] = []
+    const hooks = buildToolHooks(service, project, agent, (l) => seen.push(l), (id, l) => subSeen.push(`${id}:${l}`))
     const signal = new AbortController().signal
     const base = hookInput('PreToolUse', 'HANDOFF.md')
     await hooks.PreToolUse![0].hooks[0]({ ...base, effort: { level: 'high' } } as never, 'toolu_01', { signal })
     await hooks.PreToolUse![0].hooks[0]({ ...base, tool_use_id: 'toolu_02', agent_id: 'sub', effort: { level: 'low' } } as never, 'toolu_02', { signal })
     expect(seen).toEqual(['high'])
+    expect(subSeen).toEqual(['sub:low'])
   })
 
   it('절대 경로(Windows 역슬래시)도 같은 키로 표시', async () => {

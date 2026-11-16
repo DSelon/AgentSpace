@@ -20,7 +20,8 @@ export function buildToolHooks(
   tracker: ToolTracker,
   project: string,
   agent: { id: string; name: string },
-  onEffort?: (level: string) => void
+  onEffort?: (level: string) => void,
+  onSubEffort?: (subagentId: string, level: string) => void
 ): NonNullable<Options['hooks']> {
   const hook =
     (fn: (input: ToolHookInput) => void): HookCallback =>
@@ -38,7 +39,10 @@ export function buildToolHooks(
         hooks: [
           hook((i) => {
             if (typeof i.tool_name !== 'string' || typeof i.tool_use_id !== 'string') return
-            if (!i.agent_id && i.effort?.level) onEffort?.(i.effort.level)
+            if (i.effort?.level) {
+              if (i.agent_id) onSubEffort?.(i.agent_id, i.effort.level)
+              else onEffort?.(i.effort.level)
+            }
             tracker.onToolStart(project, agent, i.tool_name, i.tool_input, i.tool_use_id)
           })
         ]

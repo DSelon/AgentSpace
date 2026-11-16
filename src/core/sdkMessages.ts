@@ -4,13 +4,15 @@ import type { RawRateLimit } from './limits'
 export type AgentEvent =
   | { kind: 'init'; sessionId: string; model?: string }
   | { kind: 'title'; title: string }
-  | { kind: 'delta'; text: string }
-  | { kind: 'text'; text: string }
-  | { kind: 'tool'; name: string; summary: string }
+  /** sub: 서브에이전트 안의 메시지면 그것을 띄운 도구 호출 id(task_started.tool_use_id) */
+  | { kind: 'delta'; text: string; sub?: string }
+  | { kind: 'text'; text: string; sub?: string }
+  | { kind: 'tool'; name: string; summary: string; sub?: string }
+  | { kind: 'subModel'; sub: string; model: string }
   | { kind: 'assistantError'; error: string }
   | { kind: 'rateLimit'; info: RawRateLimit }
   | { kind: 'result'; ok: boolean; text: string; sessionId?: string }
-  | { kind: 'subagent'; phase: 'started'; id: string; description: string; type?: string }
+  | { kind: 'subagent'; phase: 'started'; id: string; description: string; type?: string; toolUseId?: string; parentId?: string }
   | { kind: 'subagent'; phase: 'ended'; id: string; status: 'completed' | 'failed' | 'stopped' }
 
 type Obj = Record<string, unknown>
@@ -39,6 +41,11 @@ export function summarizeToolInput(name: string, input: unknown): string {
 /** task_updated patch.status 중 종료를 뜻하는 값 */
 const TASK_END_STATUS: Record<string, 'completed' | 'failed' | 'stopped' | undefined> = { completed: 'completed', failed: 'failed', killed: 'stopped' }
 
+/** 서브에이전트 안에서 나온 메시지면 그것을 띄운 도구 호출 id */
+function subOf(msg: Obj): string | undefined {
+  return typeof msg.parent_tool_use_id === 'string' && msg.parent_tool_use_id ? msg.parent_tool_use_id : undefined
+}
+
 const RATE_STATUSES = ['allowed', 'allowed_warning', 'rejected']
 
 /** SDKMessage 하나를 앱 이벤트 0개 이상으로 변환. 알 수 없는 메시지는 무시. */
@@ -58,7 +65,15 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
           const type = typeof msg.subagent_type === 'string' && msg.subagent_type ? msg.subagent_type : undefined
           const isAgent = msg.task_type === 'local_agent' || type !== undefined
           if (isAgent && msg.ambient !== true && msg.skip_transcript !== true) {
-            out.push({ kind: 'subagent', phase: 'started', id, description: typeof msg.description === 'string' ? msg.description : '', type })
+            out.push({
+              kind: 'subagent',
+              phase: 'started',
+              id,
+              description: typeof msg.description === 'string' ? msg.description : '',
+              type,
+              toolUseId: typeof msg.tool_use_id === 'string' ? msg.tool_use_id : undefined,
+              parentId: typeof msg.parent_task_id === 'string' ? msg.parent_task_id : undefined
+            })
           }
         } else if (msg.subtype === 'task_notification') {
           if (msg.status === 'completed' || msg.status === 'failed' || msg.status === 'stopped') out.push({ kind: 'subagent', phase: 'ended', id, status: msg.status })
@@ -70,10 +85,10 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
       break
 
     case 'stream_event': {
-      if (msg.parent_tool_use_id) break
+      const sub = subOf(msg)
       const ev = msg.event
       if (isObj(ev) && ev.type === 'content_block_delta' && isObj(ev.delta) && ev.delta.type === 'text_delta' && typeof ev.delta.text === 'string') {
-        out.push({ kind: 'delta', text: ev.delta.text })
+        out.push(sub ? { kind: 'delta', text: ev.delta.text, sub } : { kind: 'delta', text: ev.delta.text })
       }
       break
     }
@@ -81,16 +96,18 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
     case 'assistant': {
       const message = msg.message
       const content = isObj(message) && Array.isArray(message.content) ? message.content : []
-      const topLevel = !msg.parent_tool_use_id
+      const sub = subOf(msg)
+      if (sub && isObj(message) && typeof message.model === 'string' && message.model) out.push({ kind: 'subModel', sub, model: message.model })
       for (const block of content) {
         if (!isObj(block)) continue
-        if (block.type === 'text' && topLevel && typeof block.text === 'string' && block.text.trim() !== '') {
-          out.push({ kind: 'text', text: block.text })
+        if (block.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
+          out.push(sub ? { kind: 'text', text: block.text, sub } : { kind: 'text', text: block.text })
         } else if (block.type === 'tool_use' && typeof block.name === 'string') {
-          out.push({ kind: 'tool', name: block.name, summary: summarizeToolInput(block.name, block.input) })
+          const ev: AgentEvent = { kind: 'tool', name: block.name, summary: summarizeToolInput(block.name, block.input) }
+          out.push(sub ? { ...ev, sub } : ev)
         }
       }
-      if (typeof msg.error === 'string') out.push({ kind: 'assistantError', error: msg.error })
+      if (typeof msg.error === 'string' && !sub) out.push({ kind: 'assistantError', error: msg.error })
       break
     }
 

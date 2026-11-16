@@ -27,6 +27,7 @@ interface Outgoing {
 
 type RunOutcome = { kind: 'done' } | { kind: 'limit'; resetsAt?: number }
 
+const MAX_SUB_ITEMS = 500
 const MAX_TIMER_MS = 2 ** 31 - 1
 
 export class AgentManager {
@@ -39,6 +40,10 @@ export class AgentManager {
   private waitAccount = new Map<string, string>()
   /** 에이전트별 서브에이전트(런타임 전용. setStatus가 runtime을 덮어쓰므로 따로 둔다) */
   private subagents = new Map<string, SubagentMeta[]>()
+  /** 서브에이전트 대화(런타임 전용, 서브에이전트 id별). 저장하지 않으며 새 실행/삭제 때 부모 목록과 함께 지운다 */
+  private subItems = new Map<string, ChatItem[]>()
+  /** 서브에이전트를 띄운 도구 호출 id(task_started.tool_use_id) -> 서브에이전트 id. 메시지의 parent_tool_use_id로 귀속한다 */
+  private subByTool = new Map<string, string>()
   private resetTimer: NodeJS.Timeout | undefined
 
   constructor(
@@ -62,7 +67,7 @@ export class AgentManager {
   }
 
   items(agentId: string): ChatItem[] {
-    return this.store.findAgent(agentId)?.agent.items ?? []
+    return this.subItems.get(agentId) ?? this.store.findAgent(agentId)?.agent.items ?? []
   }
 
   create(project: string, name: string): string {
@@ -113,7 +118,7 @@ export class AgentManager {
     this.store.runtime.delete(agentId)
     this.unsent.delete(agentId)
     this.queue.delete(agentId)
-    this.subagents.delete(agentId)
+    this.clearSubagents(agentId)
     this.store.save()
     this.notify.snapshot()
   }
@@ -259,7 +264,7 @@ export class AgentManager {
   private async runOnce(loc: Located, account: Account, out: Outgoing): Promise<RunOutcome> {
     const { agent, project } = loc
     const abort = new AbortController()
-    this.subagents.delete(agent.id) // 새 실행: 이전 서브에이전트 목록 초기화
+    this.clearSubagents(agent.id) // 새 실행: 이전 서브에이전트 목록·대화 초기화
     this.setStatus(agent.id, 'running')
     this.prepareSession(loc, account)
     agent.lastAccountId = account.id
@@ -289,7 +294,7 @@ export class AgentManager {
       allowedTools: ['Read', 'Glob', 'Grep'],
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       abortController: abort,
-      hooks: buildToolHooks(this.files, project, agent, (level) => this.setEffort(agent, level))
+      hooks: buildToolHooks(this.files, project, agent, (level) => this.setEffort(agent, level), (subId, level) => this.setSubEffort(agent.id, subId, level))
     }
 
     const q = query({ prompt, options })
@@ -308,14 +313,22 @@ export class AgentManager {
             case 'title':
               this.setName(agent, ev.title)
               break
-            case 'delta':
-              this.notify.push({ type: 'delta', agentId: agent.id, text: ev.text })
+            case 'delta': {
+              const target = ev.sub ? this.subByTool.get(ev.sub) : agent.id
+              if (target) this.notify.push({ type: 'delta', agentId: target, text: ev.text })
               break
+            }
             case 'text':
-              this.item(loc, 'assistant', ev.text)
+            case 'tool': {
+              const kind = ev.kind === 'text' ? 'assistant' : 'tool'
+              const text = ev.kind === 'text' ? ev.text : ev.summary
+              const tool = ev.kind === 'tool' ? ev.name : undefined
+              if (!ev.sub) this.item(loc, kind, text, tool)
+              else this.subItem(ev.sub, kind, text, tool)
               break
-            case 'tool':
-              this.item(loc, 'tool', ev.summary, ev.name)
+            }
+            case 'subModel':
+              this.setSubagent(agent.id, this.subByTool.get(ev.sub), (s) => (s.model === ev.model ? false : ((s.model = ev.model), true)))
               break
             case 'subagent':
               this.onSubagent(agent.id, ev)
@@ -483,14 +496,44 @@ export class AgentManager {
     const list = this.subagents.get(agentId) ?? []
     if (ev.phase === 'started') {
       if (list.some((s) => s.id === ev.id)) return
-      list.push({ id: ev.id, description: ev.description, type: ev.type, status: 'running' })
+      list.push({ id: ev.id, description: ev.description, type: ev.type, status: 'running', parentId: ev.parentId })
       this.subagents.set(agentId, list)
+      if (ev.toolUseId) this.subByTool.set(ev.toolUseId, ev.id)
     } else {
       const sub = list.find((s) => s.id === ev.id)
       if (!sub || sub.status === ev.status) return
       sub.status = ev.status
     }
     this.notify.snapshot()
+  }
+
+  private clearSubagents(agentId: string): void {
+    const ids = new Set((this.subagents.get(agentId) ?? []).map((s) => s.id))
+    for (const id of ids) this.subItems.delete(id)
+    for (const [tool, id] of this.subByTool) if (ids.has(id)) this.subByTool.delete(tool)
+    this.subagents.delete(agentId)
+  }
+
+  /** 서브에이전트 대화 한 줄을 만들어 알린다(귀속 못 하는 메시지는 버린다) */
+  private subItem(toolUseId: string, kind: ChatItem['kind'], text: string, tool?: string): void {
+    const id = this.subByTool.get(toolUseId)
+    if (!id) return
+    const list = this.subItems.get(id) ?? []
+    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool }
+    list.push(item)
+    if (list.length > MAX_SUB_ITEMS) list.splice(0, list.length - MAX_SUB_ITEMS)
+    this.subItems.set(id, list)
+    this.notify.push({ type: 'item', agentId: id, item })
+  }
+
+  /** 서브에이전트 하나를 고쳐 쓰고, 바뀌었으면(변경 함수가 true) 스냅샷을 보낸다 */
+  private setSubagent(agentId: string, subId: string | undefined, change: (s: SubagentMeta) => boolean): void {
+    const sub = subId ? (this.subagents.get(agentId) ?? []).find((s) => s.id === subId) : undefined
+    if (sub && change(sub)) this.notify.snapshot()
+  }
+
+  private setSubEffort(agentId: string, subId: string, level: string): void {
+    this.setSubagent(agentId, subId, (s) => (s.effort === level ? false : ((s.effort = level), true)))
   }
 
   /** 실행이 끝났는데 아직 running인 서브에이전트는 중지로 표시 */

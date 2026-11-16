@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { CENTER_MIN, EDGE_DEFAULT, EDGE_MIN, clampEdge, fitSizes, resolveLayout, type PanelEdge } from '../core/panelSizes'
-import type { PanelSizes, Snapshot } from '../shared/types'
+import type { AgentMeta, PanelSizes, Snapshot } from '../shared/types'
 import { AccountDialog, SettingsDialog } from './components/Dialogs'
 import { ChatPane } from './components/ChatPane'
 import { FilePane } from './components/FilePane'
@@ -80,13 +80,37 @@ export default function App() {
     setRow('chat')
   }, [project])
 
-  // 삭제된 에이전트의 탭 정리
-  const agentIds = snap?.agents.map((a) => a.id).join(',')
+  // 서브에이전트도 같은 탭으로 연다(읽기 전용). 이름·상태는 에이전트 행과 같은 모양으로 맞춘 AgentMeta로 바꿔 쓴다.
+  const subs: (AgentMeta & { parent: string })[] =
+    snap?.agents.flatMap((a) =>
+      a.subagents.map((s) => ({
+        id: s.id,
+        parent: a.id,
+        name: s.description || s.type || '서브에이전트',
+        subagents: [],
+        status: s.status === 'running' ? ('running' as const) : s.status === 'failed' ? ('error' as const) : ('idle' as const),
+        modelSetting: '',
+        effortSetting: ''
+      }))
+    ) ?? []
+  const subIds = new Set(subs.map((s) => s.id))
+  const tabAgents: AgentMeta[] = [...(snap?.agents ?? []), ...subs]
+  const parentOf = useRef(new Map<string, string>())
+  parentOf.current = new Map(subs.map((s) => [s.id, s.parent]))
+
+  // 삭제된 에이전트(와 사라진 서브에이전트)의 탭 정리. 선택 중이던 서브에이전트가 사라지면 부모를 선택한다.
+  const agentIds = tabAgents.map((a) => a.id).join(',')
+  const lastParents = useRef(new Map<string, string>())
   useEffect(() => {
     if (!snap) return
-    const alive = new Set(snap.agents.map((a) => a.id))
+    const alive = new Set(tabAgents.map((a) => a.id))
     setOpenAgents((list) => (list.every((id) => alive.has(id)) ? list : list.filter((id) => alive.has(id))))
-    setActiveAgent((id) => (id && !alive.has(id) ? undefined : id))
+    setActiveAgent((id) => {
+      if (!id || alive.has(id)) return id
+      const parent = lastParents.current.get(id)
+      return parent && alive.has(parent) ? parent : undefined
+    })
+    lastParents.current = new Map([...lastParents.current, ...parentOf.current])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentIds])
 
@@ -194,7 +218,7 @@ export default function App() {
         <LeftPanel snap={snap} selectedId={activeAgent} onSelect={pickAgent} />
         <main className="center">
           <TabBar
-            agents={snap.agents}
+            agents={tabAgents}
             openAgents={openAgents}
             activeAgent={activeAgent}
             openFiles={openFiles}
@@ -211,8 +235,8 @@ export default function App() {
           <div className="pane">
             {/* 열린 탭은 모두 마운트해 두고 보이는 것만 켠다(스크롤 위치, 편집 중인 내용 유지) */}
             {openAgents.map((id) => {
-              const a = snap.agents.find((x) => x.id === id)
-              return a && <div key={id} className={shown === 'chat' && id === activeAgent ? 'layer' : 'layer off'}><ChatPane agent={a} /></div>
+              const a = tabAgents.find((x) => x.id === id)
+              return a && <div key={id} className={shown === 'chat' && id === activeAgent ? 'layer' : 'layer off'}><ChatPane agent={a} readOnly={subIds.has(id)} /></div>
             })}
             {openFiles.map((rel) => (
               <div key={`${project}:${rel}`} className={shown === 'file' && rel === activeFile ? 'layer' : 'layer off'}>

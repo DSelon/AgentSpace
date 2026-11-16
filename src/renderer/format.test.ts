@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, slashQuery } from './format'
+import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, subagentTree } from './format'
 import type { ActivityEntry, ActivityKind } from '../shared/types'
 
 describe('formatReset', () => {
@@ -48,5 +48,24 @@ describe('slash', () => {
     const list = [{ name: 'code-review' }, { name: 'review' }, { name: 'rename' }]
     expect(matchCommands(list, 're').map((c) => c.name)).toEqual(['review', 'rename', 'code-review'])
     expect(matchCommands(list, '')).toHaveLength(3)
+  })
+})
+
+describe('subagentTree', () => {
+  const s = (id: string, parentId?: string) => ({ id, description: id, status: 'running' as const, parentId })
+  it('부모 아래에 깊이 우선으로, 알 수 없는 부모는 최상위', () => {
+    const list = [s('c', 'b'), s('a'), s('b', 'a'), s('d', 'zzz'), s('e', 'a')]
+    expect(subagentTree(list).map((x) => `${x.sub.id}${x.depth}`)).toEqual(['a0', 'b1', 'c2', 'e1', 'd0'])
+  })
+  it('순환이 있어도 끝난다', () => {
+    expect(subagentTree([s('a', 'b'), s('b', 'a')])).toEqual([])
+  })
+})
+
+describe('modelLabel', () => {
+  it('목록의 모델 이름으로, 없으면 대시', () => {
+    expect(modelLabel('claude-opus-4-5-20251101', ['opus', 'sonnet'])).toBe('Opus')
+    expect(modelLabel('foo-1', ['opus'])).toBe('foo-1')
+    expect(modelLabel(undefined, ['opus'])).toBe('—')
   })
 })

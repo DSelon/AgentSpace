@@ -39,7 +39,8 @@ const readBase64 = (file: File): Promise<string> =>
     r.readAsDataURL(file)
   })
 
-export function ChatPane({ agent }: { agent: AgentMeta }) {
+/** readOnly: 서브에이전트 대화처럼 보기만 하는 창(중단·입력 없음) */
+export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOnly?: boolean }) {
   const api = window.api
   const [items, setItems] = useState<ChatItem[]>([])
   const [streaming, setStreaming] = useState('')
@@ -149,8 +150,8 @@ export function ChatPane({ agent }: { agent: AgentMeta }) {
         <strong>{agent.name}</strong>
         <span className={`status ${agent.status}`}>{STATUS_LABEL[agent.status]}</span>
         {agent.waitUntil !== undefined && <span className="muted">재개 예정 {formatWhen(agent.waitUntil)}</span>}
-        {busy && <button onClick={() => void api.stopAgent(agent.id)}>중단</button>}
-        {!busy && agent.status !== 'idle' && <button onClick={() => void api.stopAgent(agent.id)}>대기 취소</button>}
+        {!readOnly && busy && <button onClick={() => void api.stopAgent(agent.id)}>중단</button>}
+        {!readOnly && !busy && agent.status !== 'idle' && <button onClick={() => void api.stopAgent(agent.id)}>대기 취소</button>}
       </div>
       <div className="messages">
         {items.map((i) => (
@@ -182,7 +183,7 @@ export function ChatPane({ agent }: { agent: AgentMeta }) {
         {streaming && <div className="msg assistant streaming">{streaming}</div>}
         <div ref={bottom} />
       </div>
-      <div className={dragging ? 'composer-box drop' : 'composer-box'} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }} onDrop={onDrop}>
+      {!readOnly && <div className={dragging ? 'composer-box drop' : 'composer-box'} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }} onDrop={onDrop}>
         {menuOpen && (
           <ul className="slash-menu" role="listbox">
             {matches.map((c, i) => (
@@ -239,7 +240,7 @@ export function ChatPane({ agent }: { agent: AgentMeta }) {
           />
           <button className="primary" disabled={(!text.trim() && pending.length === 0)} onClick={send}><Icon name="send" />전송</button>
         </div>
-      </div>
+      </div>}
     </div>
   )
 }

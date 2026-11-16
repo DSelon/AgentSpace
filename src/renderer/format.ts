@@ -126,3 +126,28 @@ export function matchCommands<T extends { name: string }>(list: T[], q: string):
   const rest = list.filter((c) => !c.name.toLowerCase().startsWith(lower) && c.name.toLowerCase().includes(lower))
   return [...starts, ...rest]
 }
+
+/** 서브에이전트를 부모 아래에 이어 붙인 순서(깊이 우선)와 깊이. 부모를 모르는(목록에 없는) 것은 최상위로 본다 */
+export function subagentTree(list: SubagentMeta[]): { sub: SubagentMeta; depth: number }[] {
+  const ids = new Set(list.map((s) => s.id))
+  const out: { sub: SubagentMeta; depth: number }[] = []
+  const seen = new Set<string>()
+  const walk = (parent: string | undefined, depth: number): void => {
+    for (const sub of list) {
+      const isChild = parent === undefined ? !sub.parentId || !ids.has(sub.parentId) : sub.parentId === parent
+      if (!isChild || seen.has(sub.id)) continue
+      seen.add(sub.id)
+      out.push({ sub, depth })
+      walk(sub.id, depth + 1)
+    }
+  }
+  walk(undefined, 0)
+  return out
+}
+
+/** 모델 ID(claude-opus-4-5-…)를 목록의 모델 이름(Opus)으로. 모르는 모델은 ID 그대로 */
+export function modelLabel(model: string | undefined, choices: readonly string[]): string {
+  if (!model) return '—'
+  const hit = choices.find((c) => model.toLowerCase().includes(c))
+  return hit ? hit[0].toUpperCase() + hit.slice(1) : model
+}

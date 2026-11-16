@@ -36,10 +36,10 @@ describe('normalizeSdkMessage', () => {
   it('다른 system 서브타입은 무시', () => {
     expect(normalizeSdkMessage({ type: 'system', subtype: 'hook_started', session_id: 's1' })).toEqual([])
   })
-  it('text_delta 스트림 이벤트만 delta로, 서브에이전트 것은 무시', () => {
+  it('text_delta 스트림 이벤트만 delta로, 서브에이전트 것은 sub 표시', () => {
     const base = { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: '안' } } }
     expect(normalizeSdkMessage({ ...base, parent_tool_use_id: null })).toEqual([{ kind: 'delta', text: '안' }])
-    expect(normalizeSdkMessage({ ...base, parent_tool_use_id: 'x' })).toEqual([])
+    expect(normalizeSdkMessage({ ...base, parent_tool_use_id: 'x' })).toEqual([{ kind: 'delta', text: '안', sub: 'x' }])
     expect(normalizeSdkMessage({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start' } })).toEqual([])
   })
   it('assistant: 텍스트와 도구 호출을 순서대로', () => {
@@ -62,13 +62,44 @@ describe('normalizeSdkMessage', () => {
     const events = normalizeSdkMessage({ type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', message: { content: [] } })
     expect(events).toEqual([{ kind: 'assistantError', error: 'rate_limit' }])
   })
-  it('서브에이전트 assistant의 텍스트는 숨기고 도구만 표시', () => {
+  it('서브에이전트 assistant의 텍스트·도구·모델은 sub(parent_tool_use_id)를 달아 낸다', () => {
     const events = normalizeSdkMessage({
       type: 'assistant',
       parent_tool_use_id: 'p',
-      message: { content: [{ type: 'text', text: 'hidden' }, { type: 'tool_use', name: 'Read', input: { file_path: 'b' } }] }
+      message: { model: 'claude-sonnet-5-5', content: [{ type: 'text', text: '조사 결과' }, { type: 'tool_use', name: 'Read', input: { file_path: 'b' } }] }
     })
-    expect(events).toEqual([{ kind: 'tool', name: 'Read', summary: 'b' }])
+    expect(events).toEqual([
+      { kind: 'subModel', sub: 'p', model: 'claude-sonnet-5-5' },
+      { kind: 'text', text: '조사 결과', sub: 'p' },
+      { kind: 'tool', name: 'Read', summary: 'b', sub: 'p' }
+    ])
+  })
+  it('서브에이전트 assistant의 error는 부모 오류로 보지 않는다', () => {
+    expect(normalizeSdkMessage({ type: 'assistant', parent_tool_use_id: 'p', error: 'rate_limit', message: { content: [] } })).toEqual([])
+  })
+  it('task_started의 tool_use_id/parent_task_id 보존', () => {
+    expect(
+      normalizeSdkMessage({ type: 'system', subtype: 'task_started', task_id: 't2', tool_use_id: 'toolu_2', parent_task_id: 't1', spawn_depth: 2, task_type: 'local_agent', description: '하위', subagent_type: 'Explore' })
+    ).toEqual([{ kind: 'subagent', phase: 'started', id: 't2', description: '하위', type: 'Explore', toolUseId: 'toolu_2', parentId: 't1' }])
+  })
+  it('서브에이전트 모양 샘플(3단 중첩) 종단 변환: 시작 -> 메시지 귀속 -> 종료', () => {
+    const stream = [
+      { type: 'system', subtype: 'task_started', task_id: 'a1', tool_use_id: 'tu1', task_type: 'local_agent', description: '조사', subagent_type: 'Explore', spawn_depth: 1 },
+      { type: 'assistant', parent_tool_use_id: 'tu1', message: { model: 'claude-haiku-5-5', content: [{ type: 'tool_use', name: 'Agent', input: { description: '하위', prompt: 'x' } }] } },
+      { type: 'system', subtype: 'task_started', task_id: 'a2', tool_use_id: 'tu2', parent_task_id: 'a1', task_type: 'local_agent', description: '하위', spawn_depth: 2 },
+      { type: 'assistant', parent_tool_use_id: 'tu2', message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text: '더 아래' }] } },
+      { type: 'system', subtype: 'task_started', task_id: 'a3', tool_use_id: 'tu3', parent_task_id: 'a2', task_type: 'local_agent', description: '손자', spawn_depth: 3 },
+      { type: 'system', subtype: 'task_notification', task_id: 'a3', status: 'completed' },
+      { type: 'assistant', parent_tool_use_id: null, message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: '메인 응답' }] } }
+    ]
+    const events = stream.flatMap(normalizeSdkMessage)
+    expect(events.filter((e) => e.kind === 'subagent' && e.phase === 'started').map((e) => e.kind === 'subagent' && e.phase === 'started' && [e.id, e.parentId])).toEqual([['a1', undefined], ['a2', 'a1'], ['a3', 'a2']])
+    expect(events.filter((e) => e.kind === 'text')).toEqual([
+      { kind: 'text', text: '더 아래', sub: 'tu2' },
+      { kind: 'text', text: '메인 응답' }
+    ])
+    expect(events.filter((e) => e.kind === 'subModel')).toHaveLength(2)
+    expect(events.at(-2)).toEqual({ kind: 'subagent', phase: 'ended', id: 'a3', status: 'completed' })
   })
   it('rate_limit_event 변환, 알 수 없는 status는 무시', () => {
     expect(

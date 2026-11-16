@@ -104,6 +104,12 @@ export interface SubagentMeta {
   /** subagent_type(Explore 등) */
   type?: string
   status: 'running' | 'completed' | 'failed' | 'stopped'
+  /** 이 서브에이전트를 띄운 서브에이전트(task_id). 메인이 띄웠으면 없음 */
+  parentId?: string
+  /** 이 서브에이전트가 쓰는 모델(자기 assistant 메시지의 message.model). 아직 응답 전이면 없음 */
+  model?: string
+  /** 이 서브에이전트의 추론 강도(그 안에서 호출한 도구의 훅 입력 effort.level). 도구를 쓰기 전이면 없음 */
+  effort?: string
 }
 
 export interface AgentMeta {

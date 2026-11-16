@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState, type MouseEvent } from 'react'
 import { AVATAR_PRESETS, EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
-import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, STATUS_LABEL, SUBAGENT_LABEL, type LogFilter } from '../format'
+import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, modelLabel, STATUS_LABEL, subagentTree, SUBAGENT_LABEL, type LogFilter } from '../format'
 import { LogDialog } from './Dialogs'
 import { Icon } from './Icons'
 import { Popover } from './Popover'
@@ -122,12 +122,18 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                 <Icon name="trash" size={13} />
               </button>
             </li>
-            {a.subagents.map((s) => (
-              <li key={s.id} className="subagent" title={s.description}>
-                <Icon name="bot" size={12} />
-                <span className="subagent-name">{s.description || s.type}</span>
-                {s.type && s.description && <span className="subagent-type">{s.type}</span>}
+            {subagentTree(a.subagents).map(({ sub: s, depth }) => (
+              <li key={s.id} className={s.id === selectedId ? 'agent sub selected' : 'agent sub'} style={{ marginLeft: Math.min(depth, 4) * 14 + 14 }} title={s.type ? `${s.description} (${s.type})` : s.description} onClick={() => onSelect(s.id)}>
+                <span className="agent-avatar"><Icon name="bot" size={16} /></span>
+                <span className="agent-info">
+                  <span className="agent-name">{s.description || s.type}</span>
+                  <span className="agent-meta">
+                    <span className="chip ro" title="모델">{modelLabel(s.model, MODEL_CHOICES)}</span>
+                    <span className="chip ro" title="추론 강도">{s.effort ?? '—'}</span>
+                  </span>
+                </span>
                 <span className={`status ${s.status === 'running' ? 'running' : s.status === 'failed' ? 'error' : ''}`}>{SUBAGENT_LABEL[s.status]}</span>
+                <span className="icon-btn ghost sub-gap" aria-hidden />
               </li>
             ))}
             </Fragment>
