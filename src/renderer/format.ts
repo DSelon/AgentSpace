@@ -1,4 +1,4 @@
-import type { Account, ActivityEntry, ActivityKind, AgentStatus, UsageWindow } from '../shared/types'
+import type { Account, ActivityEntry, ActivityKind, AgentStatus, SubagentMeta, UsageWindow } from '../shared/types'
 import type { IconName } from './components/Icons'
 import { accountLabel } from '../core/accountLabel'
 
@@ -35,6 +35,8 @@ export function formatAgo(ts: number, now: number): string {
   if (hour < 24) return `${hour}시간`
   return `${Math.floor(hour / 24)}일`
 }
+
+export const SUBAGENT_LABEL: Record<SubagentMeta['status'], string> = { running: '진행 중', completed: '완료', failed: '실패', stopped: '중지' }
 
 export const STATUS_LABEL: Record<AgentStatus, string> = {
   idle: '대기',

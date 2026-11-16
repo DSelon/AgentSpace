@@ -111,6 +111,11 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .agent input { flex: 1; min-width: 0; padding: 3px 6px; }
 .agent .icon-btn { opacity: 0; }
 .agent:hover .icon-btn, .agent.selected .icon-btn { opacity: 1; }
+.subagent { display: flex; align-items: center; gap: 6px; margin: 0 0 2px 24px; padding: 3px 8px 3px 10px; border-left: 2px solid var(--border); color: var(--muted); font-size: 12px; min-width: 0; }
+.subagent > .icon { flex: none; opacity: 0.7; }
+.subagent-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.subagent-type { flex: none; max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.subagent .status { flex: none; min-width: 44px; text-align: center; }
 .status { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
 .status.running { color: var(--ok); background: var(--ok-tint); }
 .status.waiting_limit, .status.limited { color: var(--warn); background: var(--warn-tint); }

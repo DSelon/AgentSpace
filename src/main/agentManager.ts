@@ -6,8 +6,8 @@ import { decideOnLimit, decideOnWake } from '../core/limitFlow'
 import { nextResetAt } from '../core/resets'
 import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
-import { normalizeSdkMessage } from '../core/sdkMessages'
-import { AVATAR_PRESETS, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, MODEL_CHOICES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ChatItem, type PushEvent } from '../shared/types'
+import { normalizeSdkMessage, type AgentEvent } from '../core/sdkMessages'
+import { AVATAR_PRESETS, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, MODEL_CHOICES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ChatItem, type PushEvent, type SubagentMeta } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
 import { buildToolHooks } from './toolHooks'
@@ -37,6 +37,8 @@ export class AgentManager {
   /** 작업 중에 연속으로 보낸 사용자 메시지. 현재 실행이 끝나면 차례로 보낸다. */
   private queue = new Map<string, Outgoing[]>()
   private waitAccount = new Map<string, string>()
+  /** 에이전트별 서브에이전트(런타임 전용. setStatus가 runtime을 덮어쓰므로 따로 둔다) */
+  private subagents = new Map<string, SubagentMeta[]>()
   private resetTimer: NodeJS.Timeout | undefined
 
   constructor(
@@ -51,7 +53,7 @@ export class AgentManager {
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      return { id: a.id, name: a.name, status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, model: a.model, effort: a.effort, avatar: a.avatar, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT }
+      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, model: a.model, effort: a.effort, avatar: a.avatar, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT }
     })
   }
 
@@ -111,6 +113,7 @@ export class AgentManager {
     this.store.runtime.delete(agentId)
     this.unsent.delete(agentId)
     this.queue.delete(agentId)
+    this.subagents.delete(agentId)
     this.store.save()
     this.notify.snapshot()
   }
@@ -256,6 +259,7 @@ export class AgentManager {
   private async runOnce(loc: Located, account: Account, out: Outgoing): Promise<RunOutcome> {
     const { agent, project } = loc
     const abort = new AbortController()
+    this.subagents.delete(agent.id) // 새 실행: 이전 서브에이전트 목록 초기화
     this.setStatus(agent.id, 'running')
     this.prepareSession(loc, account)
     agent.lastAccountId = account.id
@@ -313,6 +317,9 @@ export class AgentManager {
             case 'tool':
               this.item(loc, 'tool', ev.summary, ev.name)
               break
+            case 'subagent':
+              this.onSubagent(agent.id, ev)
+              break
             case 'rateLimit':
               this.accounts.updateUsage(account.id, ev.info, Date.now())
               if (ev.info.status === 'rejected') {
@@ -341,6 +348,7 @@ export class AgentManager {
     } finally {
       this.runs.delete(agent.id)
       this.files.clearAgent(agent.id)
+      this.stopSubagents(agent.id)
     }
 
     if (limit) return { kind: 'limit', resetsAt: limit.resetsAt }
@@ -468,6 +476,28 @@ export class AgentManager {
 
   private setStatus(agentId: string, status: AgentStatus, waitUntil?: number): void {
     this.store.runtime.set(agentId, { status, waitUntil })
+    this.notify.snapshot()
+  }
+
+  private onSubagent(agentId: string, ev: Extract<AgentEvent, { kind: 'subagent' }>): void {
+    const list = this.subagents.get(agentId) ?? []
+    if (ev.phase === 'started') {
+      if (list.some((s) => s.id === ev.id)) return
+      list.push({ id: ev.id, description: ev.description, type: ev.type, status: 'running' })
+      this.subagents.set(agentId, list)
+    } else {
+      const sub = list.find((s) => s.id === ev.id)
+      if (!sub || sub.status === ev.status) return
+      sub.status = ev.status
+    }
+    this.notify.snapshot()
+  }
+
+  /** 실행이 끝났는데 아직 running인 서브에이전트는 중지로 표시 */
+  private stopSubagents(agentId: string): void {
+    const running = (this.subagents.get(agentId) ?? []).filter((s) => s.status === 'running')
+    if (running.length === 0) return
+    for (const s of running) s.status = 'stopped'
     this.notify.snapshot()
   }
 

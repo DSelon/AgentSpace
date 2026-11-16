@@ -97,9 +97,20 @@ export interface CommandInfo {
   argumentHint: string
 }
 
+/** 에이전트 실행 중 SDK가 띄운 서브에이전트(런타임 정보, 저장하지 않음) */
+export interface SubagentMeta {
+  id: string
+  description: string
+  /** subagent_type(Explore 등) */
+  type?: string
+  status: 'running' | 'completed' | 'failed' | 'stopped'
+}
+
 export interface AgentMeta {
   id: string
   name: string
+  /** 이번 실행의 서브에이전트. 실행 중이 아니면 마지막 실행의 결과가 남아 있다 */
+  subagents: SubagentMeta[]
   status: AgentStatus
   /** 대기 중일 때 재개 예정 시각 */
   waitUntil?: number

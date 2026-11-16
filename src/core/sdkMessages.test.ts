@@ -14,6 +14,25 @@ describe('normalizeSdkMessage', () => {
     expect(normalizeSdkMessage({ type: 'system', subtype: 'session_title_changed', title: ' 하하 ', session_id: 's1' })).toEqual([{ kind: 'title', title: '하하' }])
     expect(normalizeSdkMessage({ type: 'system', subtype: 'session_title_changed', title: '  ', session_id: 's1' })).toEqual([])
   })
+  it('task_started: 서브에이전트만 started로, ambient/skip_transcript/비에이전트 작업은 제외', () => {
+    const base = { type: 'system', subtype: 'task_started', task_id: 't1', description: '조사', session_id: 's1' }
+    expect(normalizeSdkMessage({ ...base, task_type: 'local_agent', subagent_type: 'Explore' })).toEqual([{ kind: 'subagent', phase: 'started', id: 't1', description: '조사', type: 'Explore' }])
+    expect(normalizeSdkMessage({ ...base, subagent_type: 'general-purpose' })).toHaveLength(1)
+    expect(normalizeSdkMessage({ ...base, task_type: 'local_agent' })).toEqual([{ kind: 'subagent', phase: 'started', id: 't1', description: '조사', type: undefined }])
+    expect(normalizeSdkMessage({ ...base, task_type: 'local_agent', ambient: true })).toEqual([])
+    expect(normalizeSdkMessage({ ...base, task_type: 'local_agent', skip_transcript: true })).toEqual([])
+    expect(normalizeSdkMessage({ ...base, task_type: 'local_bash' })).toEqual([])
+  })
+  it('task_notification/task_updated: 종료 상태만 ended로, 알 수 없는 상태는 무시', () => {
+    const n = { type: 'system', subtype: 'task_notification', task_id: 't1' }
+    expect(normalizeSdkMessage({ ...n, status: 'failed' })).toEqual([{ kind: 'subagent', phase: 'ended', id: 't1', status: 'failed' }])
+    expect(normalizeSdkMessage({ ...n, status: 'weird' })).toEqual([])
+    const u = { type: 'system', subtype: 'task_updated', task_id: 't1' }
+    expect(normalizeSdkMessage({ ...u, patch: { status: 'killed' } })).toEqual([{ kind: 'subagent', phase: 'ended', id: 't1', status: 'stopped' }])
+    expect(normalizeSdkMessage({ ...u, patch: { status: 'completed' } })).toEqual([{ kind: 'subagent', phase: 'ended', id: 't1', status: 'completed' }])
+    expect(normalizeSdkMessage({ ...u, patch: { status: 'running' } })).toEqual([])
+    expect(normalizeSdkMessage({ ...u, patch: { description: 'x' } })).toEqual([])
+  })
   it('다른 system 서브타입은 무시', () => {
     expect(normalizeSdkMessage({ type: 'system', subtype: 'hook_started', session_id: 's1' })).toEqual([])
   })

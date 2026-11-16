@@ -10,6 +10,8 @@ export type AgentEvent =
   | { kind: 'assistantError'; error: string }
   | { kind: 'rateLimit'; info: RawRateLimit }
   | { kind: 'result'; ok: boolean; text: string; sessionId?: string }
+  | { kind: 'subagent'; phase: 'started'; id: string; description: string; type?: string }
+  | { kind: 'subagent'; phase: 'ended'; id: string; status: 'completed' | 'failed' | 'stopped' }
 
 type Obj = Record<string, unknown>
 
@@ -34,6 +36,9 @@ export function summarizeToolInput(name: string, input: unknown): string {
   }
 }
 
+/** task_updated patch.status 중 종료를 뜻하는 값 */
+const TASK_END_STATUS: Record<string, 'completed' | 'failed' | 'stopped' | undefined> = { completed: 'completed', failed: 'failed', killed: 'stopped' }
+
 const RATE_STATUSES = ['allowed', 'allowed_warning', 'rejected']
 
 /** SDKMessage 하나를 앱 이벤트 0개 이상으로 변환. 알 수 없는 메시지는 무시. */
@@ -47,6 +52,20 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
         out.push({ kind: 'init', sessionId: msg.session_id, model: typeof msg.model === 'string' && msg.model ? msg.model : undefined })
       } else if (msg.subtype === 'session_title_changed' && typeof msg.title === 'string' && msg.title.trim()) {
         out.push({ kind: 'title', title: msg.title.trim() }) // /rename 등으로 세션 제목이 바뀜
+      } else if (typeof msg.task_id === 'string') {
+        const id = msg.task_id
+        if (msg.subtype === 'task_started') {
+          const type = typeof msg.subagent_type === 'string' && msg.subagent_type ? msg.subagent_type : undefined
+          const isAgent = msg.task_type === 'local_agent' || type !== undefined
+          if (isAgent && msg.ambient !== true && msg.skip_transcript !== true) {
+            out.push({ kind: 'subagent', phase: 'started', id, description: typeof msg.description === 'string' ? msg.description : '', type })
+          }
+        } else if (msg.subtype === 'task_notification') {
+          if (msg.status === 'completed' || msg.status === 'failed' || msg.status === 'stopped') out.push({ kind: 'subagent', phase: 'ended', id, status: msg.status })
+        } else if (msg.subtype === 'task_updated' && isObj(msg.patch)) {
+          const status = TASK_END_STATUS[String(msg.patch.status)]
+          if (status) out.push({ kind: 'subagent', phase: 'ended', id, status })
+        }
       }
       break
 

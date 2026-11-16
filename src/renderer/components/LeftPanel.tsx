@@ -1,6 +1,6 @@
-import { useMemo, useState, type MouseEvent } from 'react'
+import { Fragment, useMemo, useState, type MouseEvent } from 'react'
 import { AVATAR_PRESETS, EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
-import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, STATUS_LABEL, type LogFilter } from '../format'
+import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, STATUS_LABEL, SUBAGENT_LABEL, type LogFilter } from '../format'
 import { LogDialog } from './Dialogs'
 import { Icon } from './Icons'
 import { Popover } from './Popover'
@@ -77,7 +77,8 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
         </div>
         <ul className="agent-list">
           {snap.agents.map((a: AgentMeta) => (
-            <li key={a.id} className={a.id === selectedId ? 'agent selected' : 'agent'} onClick={() => onSelect(a.id)}>
+            <Fragment key={a.id}>
+            <li className={a.id === selectedId ? 'agent selected' : 'agent'} onClick={() => onSelect(a.id)}>
               <button className="agent-avatar" data-pop-trigger title="초상화 변경" aria-label="초상화 변경" onClick={(e) => open(e, 'avatar', a.id)}>
                 {a.avatar ? <span className="emoji">{a.avatar}</span> : <Icon name="bot" size={16} />}
               </button>
@@ -121,6 +122,15 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                 <Icon name="trash" size={13} />
               </button>
             </li>
+            {a.subagents.map((s) => (
+              <li key={s.id} className="subagent" title={s.description}>
+                <Icon name="bot" size={12} />
+                <span className="subagent-name">{s.description || s.type}</span>
+                {s.type && s.description && <span className="subagent-type">{s.type}</span>}
+                <span className={`status ${s.status === 'running' ? 'running' : s.status === 'failed' ? 'error' : ''}`}>{SUBAGENT_LABEL[s.status]}</span>
+              </li>
+            ))}
+            </Fragment>
           ))}
           {hasProject && snap.agents.length === 0 && <li className="empty-li"><Icon name="bot" size={22} /></li>}
           {!hasProject && <li className="empty-li"><Icon name="folder" size={22} /></li>}
