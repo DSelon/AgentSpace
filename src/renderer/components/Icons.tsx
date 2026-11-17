@@ -40,14 +40,6 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   moon: <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />,
-  palette: (
-    <>
-      <path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.6-2-.4-1 .2-2 1.4-2H17a4 4 0 0 0 4-4c0-5-4-10-9-10z" />
-      <circle cx="7.5" cy="11" r="1" />
-      <circle cx="10" cy="7" r="1" />
-      <circle cx="15" cy="7.5" r="1" />
-    </>
-  ),
   monitor: (
     <>
       <rect x="3" y="4" width="18" height="12" rx="2" />

@@ -1,8 +1,7 @@
 /*
  * 색상 팔레트. 화면의 모든 색은 여기 정의한 토큰만 쓴다(styles.css에는 색상 값이 없다).
  * 팔레트를 바꾸려면 이 파일의 :root(다크 기본)와 [data-theme='light'] 값만 교체하면 된다.
- * 테마는 <html data-theme="dark|light">로, 스타일은 <html data-style="...">로 선택된다.
- * 스타일별 팔레트는 아래 :root[data-style][data-theme] 블록(default는 위 기본값 그대로). 면·선·글자·강조·상태 토큰만 덮어쓰고 구문 강조 색은 공통이다.
+ * 테마는 <html data-theme="dark|light">로 선택된다.
  */
 
 :root,
@@ -35,7 +34,6 @@
   --accent: #6aa6ff;
   --accent-bg: #2b5fb8;
   --accent-bg-hover: #3a70ca;
-  --accent-fill: var(--accent-bg);
   --on-accent: #ffffff;
   --accent-tint: rgba(106, 166, 255, 0.08);
   --accent-ring: rgba(106, 166, 255, 0.2);
@@ -96,7 +94,6 @@
   --accent: #1a6ee0;
   --accent-bg: #2b6cd9;
   --accent-bg-hover: #1f5cc0;
-  --accent-fill: var(--accent-bg);
   --on-accent: #ffffff;
   --accent-tint: rgba(26, 110, 224, 0.08);
   --accent-ring: rgba(26, 110, 224, 0.2);
@@ -127,84 +124,4 @@
   --hl-attr: #0f7f91;
   --hl-add: #1a8a58;
   --hl-del: #cf3a33;
-}
-
-/* ===== 스타일별 팔레트 ===== */
-
-/* 심플: 무채색, 강조색은 흰/검 하나 */
-:root[data-style='simple'][data-theme='dark'] {
-  --bg: #121212; --panel: #171717; --panel2: #1f1f1f; --panel-sunken: #141414; --hover: #262626; --active: #2d2d2d; --select: #2b2b2b;
-  --bubble: #1f1f1f; --bubble-border: #2a2a2a; --border: #2a2a2a; --border-strong: #404040; --border-faint: #1f1f1f;
-  --text: #ececec; --muted: #8c8c8c; --faint: #666666;
-  --accent: #f2f2f2; --accent-bg: #ededed; --accent-bg-hover: #ffffff; --on-accent: #111111;
-  --accent-tint: rgba(255, 255, 255, 0.06); --accent-ring: rgba(255, 255, 255, 0.14); --accent-ring-strong: rgba(255, 255, 255, 0.3);
-  --scroll: #333333; --scroll-hover: #444444; --code-bg: #171717; --code-inline-bg: #222222;
-}
-:root[data-style='simple'][data-theme='light'] {
-  --bg: #fafafa; --panel: #ffffff; --panel2: #f3f3f3; --panel-sunken: #f7f7f7; --hover: #eeeeee; --active: #e6e6e6; --select: #ececec;
-  --bubble: #ffffff; --bubble-border: #e2e2e2; --border: #e5e5e5; --border-strong: #c8c8c8; --border-faint: #efefef;
-  --text: #111111; --muted: #6b6b6b; --faint: #9a9a9a;
-  --accent: #111111; --accent-bg: #1a1a1a; --accent-bg-hover: #333333; --on-accent: #ffffff;
-  --accent-tint: rgba(0, 0, 0, 0.04); --accent-ring: rgba(0, 0, 0, 0.12); --accent-ring-strong: rgba(0, 0, 0, 0.3);
-  --scroll: #d0d0d0; --scroll-hover: #b5b5b5; --code-bg: #f6f6f6; --code-inline-bg: #eeeeee; --shadow: rgba(0, 0, 0, 0.12);
-}
-
-/* 화려: 보라~분홍 그라데이션 */
-:root[data-style='fancy'][data-theme='dark'] {
-  --bg: #130f21; --panel: #1b1530; --panel2: #261d44; --panel-sunken: #160f29; --hover: #31265a; --active: #3b2d6a; --select: #3a2a70;
-  --bubble: #261d44; --bubble-border: #4a3a82; --border: #3d3066; --border-strong: #6a56b0; --border-faint: #2a2048;
-  --text: #f4eeff; --muted: #b3a4d6; --faint: #8474ae;
-  --accent: #d29bff; --accent-bg: #8b5cf6; --accent-bg-hover: #a070ff; --on-accent: #ffffff;
-  --accent-fill: linear-gradient(135deg, #8b5cf6, #ec4899);
-  --accent-tint: rgba(210, 155, 255, 0.12); --accent-ring: rgba(210, 155, 255, 0.28); --accent-ring-strong: rgba(236, 120, 200, 0.55);
-  --folder: #ffb86b; --scroll: #46397a; --scroll-hover: #5d4d9a; --code-bg: #160f29; --code-inline-bg: #2d2350; --shadow: rgba(10, 0, 40, 0.6);
-}
-:root[data-style='fancy'][data-theme='light'] {
-  --bg: #faf5ff; --panel: #ffffff; --panel2: #f3e8ff; --panel-sunken: #f6edff; --hover: #eddffd; --active: #e3d0fb; --select: #eadbff;
-  --bubble: #ffffff; --bubble-border: #dcc8f5; --border: #e4d5f7; --border-strong: #c4a6ec; --border-faint: #f0e6fb;
-  --text: #2a1745; --muted: #6f5a8c; --faint: #9b88b8;
-  --accent: #9333ea; --accent-bg: #9333ea; --accent-bg-hover: #7e22ce; --on-accent: #ffffff;
-  --accent-fill: linear-gradient(135deg, #8b5cf6, #ec4899);
-  --accent-tint: rgba(147, 51, 234, 0.08); --accent-ring: rgba(147, 51, 234, 0.22); --accent-ring-strong: rgba(236, 72, 153, 0.45);
-  --folder: #c2701a; --scroll: #d6c2f0; --scroll-hover: #bfa2e6; --code-bg: #f6edff; --code-inline-bg: #eddffd; --shadow: rgba(120, 60, 200, 0.22);
-}
-
-/* 게임: 네온 고채도 */
-:root[data-style='game'][data-theme='dark'] {
-  --bg: #090c18; --panel: #0f1329; --panel2: #181e3e; --panel-sunken: #0b0e20; --hover: #222a58; --active: #2b3568; --select: #12335c;
-  --bubble: #141a38; --bubble-border: #3a4aa0; --border: #2c3978; --border-strong: #5566d6; --border-faint: #1a2150;
-  --text: #e8f7ff; --muted: #93a8e0; --faint: #6c7fbe;
-  --accent: #00f0ff; --accent-bg: #00d4e6; --accent-bg-hover: #4df3ff; --on-accent: #03111a;
-  --accent-tint: rgba(0, 240, 255, 0.1); --accent-ring: rgba(0, 240, 255, 0.28); --accent-ring-strong: rgba(0, 240, 255, 0.6);
-  --warn: #ffd23f; --warn-tint: rgba(255, 210, 63, 0.16); --err: #ff4d6d; --err-tint: rgba(255, 77, 109, 0.18); --ok: #39ff88; --ok-tint: rgba(57, 255, 136, 0.14); --folder: #ffd23f;
-  --scroll: #34408a; --scroll-hover: #4658b8; --code-bg: #0b0e20; --code-inline-bg: #1a2148; --shadow: rgba(0, 240, 255, 0.28);
-}
-:root[data-style='game'][data-theme='light'] {
-  --bg: #eceeff; --panel: #ffffff; --panel2: #dfe4ff; --panel-sunken: #e5e8ff; --hover: #d3dbff; --active: #c3cdfb; --select: #cfd8ff;
-  --bubble: #ffffff; --bubble-border: #5b68c8; --border: #8b97d8; --border-strong: #3d4bb8; --border-faint: #d6dbf8;
-  --text: #12163a; --muted: #454e8c; --faint: #7580b8;
-  --accent: #3d2bff; --accent-bg: #3d2bff; --accent-bg-hover: #2a1be0; --on-accent: #ffffff;
-  --accent-tint: rgba(61, 43, 255, 0.08); --accent-ring: rgba(61, 43, 255, 0.22); --accent-ring-strong: rgba(61, 43, 255, 0.5);
-  --warn: #a85d00; --warn-tint: rgba(255, 166, 0, 0.2); --err: #d4143c; --err-tint: rgba(212, 20, 60, 0.12); --ok: #008a4b; --ok-tint: rgba(0, 170, 90, 0.14); --folder: #b57a00;
-  --scroll: #aab4ec; --scroll-hover: #8a97e0; --code-bg: #eef0ff; --code-inline-bg: #dfe4ff; --shadow: rgba(61, 43, 255, 0.28);
-}
-
-/* 투박: 높은 대비, 단색 굵은 선 */
-:root[data-style='rugged'][data-theme='dark'] {
-  --bg: #161616; --panel: #212121; --panel2: #2c2c2c; --panel-sunken: #1a1a1a; --hover: #3a3a3a; --active: #484848; --select: #4a4000;
-  --bubble: #2c2c2c; --bubble-border: #9a9a9a; --border: #8a8a8a; --border-strong: #e0e0e0; --border-faint: #3a3a3a;
-  --text: #ffffff; --muted: #c4c4c4; --faint: #9a9a9a;
-  --accent: #ffd400; --accent-bg: #ffd400; --accent-bg-hover: #ffe44d; --on-accent: #000000;
-  --accent-tint: rgba(255, 212, 0, 0.12); --accent-ring: rgba(255, 212, 0, 0.3); --accent-ring-strong: rgba(255, 212, 0, 0.7);
-  --warn: #ff9f1a; --err: #ff5a4d; --ok: #5fe08a; --folder: #ffd400;
-  --scroll: #6a6a6a; --scroll-hover: #8a8a8a; --code-bg: #101010; --code-inline-bg: #333333;
-}
-:root[data-style='rugged'][data-theme='light'] {
-  --bg: #dcd8cc; --panel: #f2efe6; --panel2: #e4dfd1; --panel-sunken: #e8e4d8; --hover: #d6d0be; --active: #c9c2ac; --select: #f3d58a;
-  --bubble: #f2efe6; --bubble-border: #1a1a1a; --border: #2a2a2a; --border-strong: #000000; --border-faint: #bdb8a6;
-  --text: #000000; --muted: #3a3a3a; --faint: #66625a;
-  --accent: #a82d00; --accent-bg: #a82d00; --accent-bg-hover: #8a2400; --on-accent: #ffffff;
-  --accent-tint: rgba(168, 45, 0, 0.1); --accent-ring: rgba(168, 45, 0, 0.25); --accent-ring-strong: rgba(168, 45, 0, 0.6);
-  --warn: #8a4a00; --err: #b00020; --ok: #0b6b3a; --folder: #8a5a00;
-  --scroll: #8a8470; --scroll-hover: #6e6856; --code-bg: #ebe7da; --code-inline-bg: #d9d3c0;
 }

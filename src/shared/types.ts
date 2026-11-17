@@ -11,8 +11,6 @@ export interface Settings {
   theme: ThemeSetting
   /** 가로: 좌·중·우 3열, 세로: 상·중·하, 자동: 창 가로세로 비율로 전환 */
   layout: LayoutSetting
-  /** 화면 스타일(모양). 라이트/다크와 별개로 조합된다 */
-  style: StyleSetting
   /** 사용자가 끌어서 정한 영역 크기(px). 없는 값은 기본 크기 */
   panelSizes: PanelSizes
 }
@@ -26,7 +24,6 @@ export interface PanelSizes {
 }
 
 export type ThemeSetting = 'system' | 'light' | 'dark'
-export type StyleSetting = 'default' | 'simple' | 'fancy' | 'game' | 'rugged'
 export type LayoutSetting = 'horizontal' | 'vertical' | 'auto'
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -35,7 +32,6 @@ export const DEFAULT_SETTINGS: Settings = {
   resumeMessage: '사용량 한도 때문에 작업이 중단되었습니다. 이어서 계속 진행해 주세요.',
   theme: 'system',
   layout: 'horizontal',
-  style: 'default',
   panelSizes: {}
 }
 

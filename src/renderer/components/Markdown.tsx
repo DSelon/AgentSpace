@@ -6,13 +6,12 @@ interface Props {
   /** 이미지 상대 경로의 기준이 되는 마크다운 파일 경로 */
   mdRel: string
   dark: boolean
-  look: string
 }
 
 let mermaidSeq = 0
 
 /** 마크다운 미리보기. 렌더된 HTML은 sanitize를 거치며, 링크는 외부 브라우저로, 이미지는 프로젝트 안의 파일만 연결한다. */
-export function Markdown({ source, mdRel, dark, look }: Props) {
+export function Markdown({ source, mdRel, dark }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const html = useMemo(() => renderMarkdown(source), [source])
 
@@ -81,7 +80,7 @@ export function Markdown({ source, mdRel, dark, look }: Props) {
     return () => {
       alive = false
     }
-  }, [html, mdRel, dark, look])
+  }, [html, mdRel, dark])
 
   const onClick = (e: MouseEvent<HTMLDivElement>): void => {
     const a = (e.target as HTMLElement).closest('a')
@@ -91,5 +90,5 @@ export function Markdown({ source, mdRel, dark, look }: Props) {
     if (isExternalLink(href)) void window.api.openExternal(href)
   }
 
-  return <div key={`${look}-${dark ? 'dark' : 'light'}`} ref={ref} className="md" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+  return <div key={dark ? 'dark' : 'light'} ref={ref} className="md" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
 }

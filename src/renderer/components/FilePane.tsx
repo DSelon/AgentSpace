@@ -9,13 +9,11 @@ interface Props {
   /** 파일 변경 알림 횟수. 편집 중이 아니면 바뀔 때 다시 읽는다. */
   version: number
   dark: boolean
-  /** 화면 스타일. 바뀌면 mermaid를 새 팔레트로 다시 그린다 */
-  look: string
   /** 저장하지 않은 변경 여부 알림(탭 표시, 닫기 경고용) */
   onDirtyChange(rel: string, dirty: boolean): void
 }
 
-export function FilePane({ rel, version, dark, look, onDirtyChange }: Props) {
+export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
   const api = window.api
   const [original, setOriginal] = useState('')
   const [text, setText] = useState('')
@@ -76,7 +74,7 @@ export function FilePane({ rel, version, dark, look, onDirtyChange }: Props) {
       {!isMd ? (
         <CodeView rel={rel} text={text} onChange={setText} onSave={save} />
       ) : mode === 'view' ? (
-        <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} look={look} /></div>
+        <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} /></div>
       ) : (
         <textarea
           className="editor"

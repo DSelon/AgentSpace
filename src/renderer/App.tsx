@@ -9,7 +9,7 @@ import { Icon } from './components/Icons'
 import { LeftPanel } from './components/LeftPanel'
 import { TabBar, type Row } from './components/TabBar'
 import { TopBar } from './components/TopBar'
-import { useStyle, useTheme } from './theme'
+import { useTheme } from './theme'
 
 type DialogKind = 'settings' | 'accounts' | null
 
@@ -34,8 +34,6 @@ export default function App() {
   const [now, setNow] = useState(Date.now())
   const [refreshing, setRefreshing] = useState<string[]>([])
   const theme = useTheme(snap?.settings.theme ?? 'system')
-  const style = snap?.settings.style ?? 'default'
-  useStyle(style)
   // 레이아웃: 자동이면 창 가로세로 비율로 가로/세로 결정. 영역 크기는 끌어서 조정(live)하고 놓으면 설정에 저장한다.
   const bodyRef = useRef<HTMLDivElement>(null)
   const [win, setWin] = useState({ w: window.innerWidth, h: window.innerHeight })
@@ -242,7 +240,7 @@ export default function App() {
             })}
             {openFiles.map((rel) => (
               <div key={`${project}:${rel}`} className={shown === 'file' && rel === activeFile ? 'layer' : 'layer off'}>
-                <FilePane rel={rel} version={filesVersion} dark={dark} look={style} onDirtyChange={onDirtyChange} />
+                <FilePane rel={rel} version={filesVersion} dark={dark} onDirtyChange={onDirtyChange} />
               </div>
             ))}
             {!shown && <div className="empty"><Icon name={project ? 'chat' : 'folder'} size={30} /></div>}

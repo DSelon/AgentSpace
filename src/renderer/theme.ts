@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
-import type { StyleSetting, ThemeSetting } from '../shared/types'
+import { useEffect, useState } from 'react'
+import type { ThemeSetting } from '../shared/types'
 
 export type ResolvedTheme = 'dark' | 'light'
 
@@ -24,11 +24,4 @@ export function useTheme(setting: ThemeSetting): ResolvedTheme {
     return () => mq.removeEventListener('change', apply)
   }, [setting])
   return resolved
-}
-
-/** 설정의 스타일을 <html data-style>에 적용한다(하위 컴포넌트 이펙트보다 먼저 반영되도록 layout effect) */
-export function useStyle(setting: StyleSetting): void {
-  useLayoutEffect(() => {
-    document.documentElement.dataset.style = setting
-  }, [setting])
 }
