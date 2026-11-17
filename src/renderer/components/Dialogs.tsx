@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import type { Account, ActivityEntry, LayoutSetting, Settings, Snapshot, ThemeSetting } from '../../shared/types'
+import type { Account, ActivityEntry, LayoutSetting, Settings, Snapshot, StyleSetting, ThemeSetting } from '../../shared/types'
 import { accountLabel, LOG_KINDS, usageView } from '../format'
 import { Icon, type IconName } from './Icons'
 
@@ -39,6 +39,14 @@ const THEMES: { value: ThemeSetting; label: string; icon: 'monitor' | 'sun' | 'm
   { value: 'dark', label: '다크', icon: 'moon' }
 ]
 
+const STYLES: { value: StyleSetting; label: string }[] = [
+  { value: 'default', label: '기본' },
+  { value: 'simple', label: '심플' },
+  { value: 'fancy', label: '화려' },
+  { value: 'game', label: '게임' },
+  { value: 'rugged', label: '투박' }
+]
+
 const LAYOUTS: { value: LayoutSetting; label: string; icon: IconName }[] = [
   { value: 'auto', label: '자동', icon: 'swap' },
   { value: 'horizontal', label: '가로', icon: 'columns' },
@@ -67,6 +75,14 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
       <div className="setting">
         <span><Icon name="sun" />테마</span>
         <Segmented items={THEMES} value={settings.theme} onChange={(theme) => set({ theme })} />
+      </div>
+      <div className="setting">
+        <span><Icon name="palette" />스타일</span>
+        <div className="seg fixed five">
+          {STYLES.map((s) => (
+            <button key={s.value} className={s.value === settings.style ? 'on' : ''} onClick={() => set({ style: s.value })}>{s.label}</button>
+          ))}
+        </div>
       </div>
       <div className="setting">
         <span><Icon name="columns" />레이아웃</span>
