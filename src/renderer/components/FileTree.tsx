@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { AgentMeta, FileMark, FileNode } from '../../shared/types'
+import { EXTERNAL_ACTOR } from '../../core/actor'
 import { formatAgo, formatWhen } from '../format'
 import { lastMarkRows } from '../treeMarks'
 import { Icon } from './Icons'
+import { Tip, type TipLine } from './Tooltip'
 
 interface Props {
   agents: AgentMeta[]
@@ -35,16 +37,14 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
     })
 
   const lastRows = lastMarkRows(tree, expanded, marks)
-  const renderLasts = (rel: string): { avatars: ReactNode; title: string | undefined } => {
+  const renderLasts = (rel: string): { avatars: ReactNode; tip: TipLine[] } => {
     const entries = lastRows.get(rel) ?? []
     const avatars = entries.map((e) => {
       const av = agents.find((a) => a.name === e.agentName)?.avatar
       return <span key={e.agentName} className="worker-avatar last">{av ? <span className="emoji">{av}</span> : <Icon name="bot" size={13} />}</span>
     })
-    const title = entries.length
-      ? entries.map((e) => `마지막 작업: ${e.agentName} (${formatWhen(e.at)})${e.rel === rel ? '' : ` ${e.rel}`}`).join('\n')
-      : undefined
-    return { avatars, title }
+    const tip = entries.map((e) => ({ title: e.agentName, sub: `마지막 작업 · ${formatWhen(e.at)}${e.rel === rel ? '' : ` · ${e.rel}`}` }))
+    return { avatars, tip }
   }
 
   let rowNo = 0 // 보이는 행 순서(줄무늬용)
@@ -65,7 +65,7 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
                 <span className="name-text">{n.name}</span>
               </span>
               <span className="tree-right" />
-              <span className="tree-last" title={dirLasts.title}>{dirLasts.avatars}</span>
+              <Tip className="tree-last" lines={dirLasts.tip}>{dirLasts.avatars}</Tip>
             </div>
             {open && renderNodes(n.children ?? [], depth + 1)}
           </div>
@@ -87,15 +87,18 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
             <Icon name="file" size={13} />
             <span className="name-text">{n.name}</span>
           </span>
-          <span className="tree-right" title={hasLast ? `${mark.lastBy}가 ${formatWhen(mark.lastAt!)}에 수정` : undefined}>
+          <Tip
+            className="tree-right"
+            lines={hasLast ? [{ title: mark.lastBy === EXTERNAL_ACTOR ? '에이전트 밖에서 수정됨' : mark.lastBy!, sub: `수정 · ${formatWhen(mark.lastAt!)}` }] : []}
+          >
             {hasLast && (
               <>
-                <span className="ellipsis">{mark.lastBy}</span>
+                {mark.lastBy === EXTERNAL_ACTOR ? <Icon name="user" size={12} /> : <span className="ellipsis">{mark.lastBy}</span>}
                 <span className="ago">{formatAgo(mark.lastAt!, now)}</span>
               </>
             )}
-          </span>
-          <span className="tree-last" title={fileLasts.title}>{fileLasts.avatars}</span>
+          </Tip>
+          <Tip className="tree-last" lines={fileLasts.tip}>{fileLasts.avatars}</Tip>
         </div>
       )
     })
@@ -111,8 +114,6 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
       </div>
       <div className="tree">
         {renderNodes(tree, 0)}
-        {hasProject && tree.length === 0 && <div className="muted pad">—</div>}
-        {!hasProject && <div className="muted pad">—</div>}
       </div>
     </aside>
   )

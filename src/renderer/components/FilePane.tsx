@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { isMarkdownFile } from '../markdown'
 import { CodeView } from './CodeView'
+import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 import { Markdown } from './Markdown'
 
@@ -15,6 +16,7 @@ interface Props {
 
 export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
   const api = window.api
+  const { notify } = useDialogs()
   const [original, setOriginal] = useState('')
   const [text, setText] = useState('')
   const [error, setError] = useState<string>()
@@ -52,7 +54,7 @@ export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
     void api
       .writeFile(rel, text)
       .then(() => setOriginal(text))
-      .catch((e: Error) => alert(e.message))
+      .catch((e: Error) => notify(e.message))
       .finally(() => setSaving(false))
   }
 

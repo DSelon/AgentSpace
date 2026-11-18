@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState, type MouseEvent } from 'react'
 import { AVATAR_PRESETS, EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
 import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, modelLabel, STATUS_LABEL, subagentTree, SUBAGENT_LABEL, type LogFilter } from '../format'
-import { LogDialog } from './Dialogs'
+import { LogDialog, useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 import { Popover } from './Popover'
 
@@ -11,7 +11,8 @@ interface Props {
   onSelect(id: string): void
 }
 
-type Pop = { kind: 'avatar' | 'model' | 'effort' | 'filter'; id: string; rect: DOMRect }
+type LogCol = 'time' | 'kind' | 'agent'
+type Pop = { kind: 'avatar' | 'model' | 'effort' | 'filter'; id: string; rect: DOMRect } // filter의 id는 LogCol
 
 /** datetime-local 입력값(로컬 시각) <-> ms epoch */
 const toMs = (v: string): number | undefined => (v ? new Date(v).getTime() : undefined)
@@ -31,7 +32,8 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
   const [pop, setPop] = useState<Pop>()
   const [filter, setFilter] = useState<LogFilter>(EMPTY_LOG_FILTER) // 비어 있는 조건은 전체 표시
   const [detail, setDetail] = useState<ActivityEntry>()
-  const run = (p: Promise<unknown>): void => void p.catch((e: Error) => alert(e.message))
+  const { notify } = useDialogs()
+  const run = (p: Promise<unknown>): void => void p.catch((e: Error) => notify(e.message))
   const hasProject = !!snap.currentProject
   const popAgent = pop && pop.kind !== 'filter' ? snap.agents.find((a) => a.id === pop.id) : undefined
 
@@ -39,7 +41,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
     void api
       .createAgent('')
       .then(onSelect)
-      .catch((e: Error) => alert(e.message))
+      .catch((e: Error) => notify(e.message))
   }
 
   const commitRename = (id: string): void => {
@@ -60,6 +62,22 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
   const logs = useMemo(() => filterLogs([...snap.logs].reverse(), filter), [snap.logs, filter])
   const logAgents = useMemo(() => snap.agents.map((a) => a.name), [snap.agents])
   const filterCount = activeFilterCount(filter)
+  const colActive: Record<LogCol, boolean> = { time: filter.from !== undefined || filter.to !== undefined, kind: filter.kinds.length > 0, agent: filter.agents.length > 0 }
+  const colHead = (col: LogCol, label: string, cls: string) => (
+    <span className={`log-col ${cls}`}>
+      {label}
+      <button
+        className={colActive[col] ? 'icon-btn kind on' : 'icon-btn kind'}
+        data-pop-trigger
+        title={`${label} 필터`}
+        aria-label={`${label} 필터`}
+        aria-pressed={pop?.kind === 'filter' && pop.id === col}
+        onClick={(e) => open(e, 'filter', col)}
+      >
+        <Icon name="filter" size={11} />
+      </button>
+    </span>
+  )
 
   const option = (on: boolean, label: string, onPick: () => void) => (
     <button key={label} className={on ? 'opt on' : 'opt'} onClick={onPick}>
@@ -138,30 +156,23 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
             ))}
             </Fragment>
           ))}
-          {hasProject && snap.agents.length === 0 && <li className="empty-li"><Icon name="bot" size={22} /></li>}
-          {!hasProject && <li className="empty-li"><Icon name="folder" size={22} /></li>}
+          {snap.agents.length === 0 && <li className="empty-li"><Icon name="bot" size={22} /></li>}
         </ul>
       </section>
       <section className="log">
         <h3>
           로그
-          <span className="log-filter">
-            {filterCount > 0 && (
+          {filterCount > 0 && (
+            <span className="log-filter">
               <button className="icon-btn kind" title="필터 해제" aria-label="필터 해제" onClick={() => setFilter(EMPTY_LOG_FILTER)}><Icon name="close" size={12} /></button>
-            )}
-            <button
-              className={filterCount > 0 ? 'icon-btn kind on' : 'icon-btn kind'}
-              data-pop-trigger
-              title="필터"
-              aria-label="필터"
-              aria-pressed={pop?.kind === 'filter'}
-              onClick={(e) => open(e, 'filter', '')}
-            >
-              <Icon name="filter" size={12} />
-              {filterCount > 0 && <b className="filter-count">{filterCount}</b>}
-            </button>
-          </span>
+            </span>
+          )}
         </h3>
+        <div className="log-head">
+          {colHead('time', '시각', 'c-time')}
+          {colHead('kind', '내용', 'c-kind')}
+          {colHead('agent', '에이전트', 'c-agent')}
+        </div>
         <ul className="log-list">
           {logs.map((l) => (
             <li key={l.id} className="log-item" onClick={() => setDetail(l)}>
@@ -171,41 +182,46 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
               <span className="log-agent">{l.agentName}</span>
             </li>
           ))}
-          {logs.length === 0 && <li className="empty-li">—</li>}
         </ul>
       </section>
 
       {pop?.kind === 'filter' && (
         <Popover anchor={pop.rect} onClose={() => setPop(undefined)} className="filter-pop">
-          <div className="filter-sec">
-            <span className="filter-title"><Icon name="clock" size={12} />시각</span>
-            <div className="filter-range">
-              <input type="datetime-local" aria-label="시작" title="시작" value={toInput(filter.from)} max={toInput(filter.to)} onChange={(e) => setFilter((f) => ({ ...f, from: toMs(e.target.value) }))} />
-              <span>~</span>
-              <input type="datetime-local" aria-label="종료" title="종료" value={toInput(filter.to)} min={toInput(filter.from)} onChange={(e) => setFilter((f) => ({ ...f, to: toMs(e.target.value) }))} />
+          {pop.id === 'time' && (
+            <div className="filter-sec">
+              <span className="filter-title"><Icon name="clock" size={12} />시각</span>
+              <div className="filter-range">
+                <input type="datetime-local" aria-label="시작" title="시작" value={toInput(filter.from)} max={toInput(filter.to)} onChange={(e) => setFilter((f) => ({ ...f, from: toMs(e.target.value) }))} />
+                <span>~</span>
+                <input type="datetime-local" aria-label="종료" title="종료" value={toInput(filter.to)} min={toInput(filter.from)} onChange={(e) => setFilter((f) => ({ ...f, to: toMs(e.target.value) }))} />
+              </div>
             </div>
-          </div>
-          <div className="filter-sec">
-            <span className="filter-title"><Icon name="alert" size={12} />내용</span>
-            <div className="filter-grid">
-              {LOG_KINDS.map((k) => (
-                <button key={k.kind} className={filter.kinds.includes(k.kind) ? 'filter-opt on' : 'filter-opt'} aria-pressed={filter.kinds.includes(k.kind)} onClick={() => setFilter((f) => ({ ...f, kinds: toggle(f.kinds, k.kind) }))}>
-                  <span className={k.kind}><Icon name={k.icon} size={12} /></span>{k.label}
-                </button>
-              ))}
+          )}
+          {pop.id === 'kind' && (
+            <div className="filter-sec">
+              <span className="filter-title"><Icon name="alert" size={12} />내용</span>
+              <div className="filter-grid">
+                {LOG_KINDS.map((k) => (
+                  <button key={k.kind} className={filter.kinds.includes(k.kind) ? 'filter-opt on' : 'filter-opt'} aria-pressed={filter.kinds.includes(k.kind)} onClick={() => setFilter((f) => ({ ...f, kinds: toggle(f.kinds, k.kind) }))}>
+                    <span className={k.kind}><Icon name={k.icon} size={12} /></span>{k.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-          <div className="filter-sec">
-            <span className="filter-title"><Icon name="bot" size={12} />에이전트</span>
-            <div className="filter-grid">
-              {logAgents.map((n) => (
-                <button key={n} className={filter.agents.includes(n) ? 'filter-opt on' : 'filter-opt'} aria-pressed={filter.agents.includes(n)} title={n} onClick={() => setFilter((f) => ({ ...f, agents: toggle(f.agents, n) }))}>
-                  <span className="ellipsis">{n}</span>
-                </button>
-              ))}
-              {logAgents.length === 0 && <span className="filter-empty">—</span>}
+          )}
+          {pop.id === 'agent' && (
+            <div className="filter-sec">
+              <span className="filter-title"><Icon name="bot" size={12} />에이전트</span>
+              <div className="filter-grid">
+                {logAgents.map((n) => (
+                  <button key={n} className={filter.agents.includes(n) ? 'filter-opt on' : 'filter-opt'} aria-pressed={filter.agents.includes(n)} title={n} onClick={() => setFilter((f) => ({ ...f, agents: toggle(f.agents, n) }))}>
+                    <span className="ellipsis">{n}</span>
+                  </button>
+                ))}
+                {logAgents.length === 0 && <span className="filter-empty">—</span>}
+              </div>
             </div>
-          </div>
+          )}
         </Popover>
       )}
       {pop && popAgent && (

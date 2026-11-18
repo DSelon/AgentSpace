@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
 import type { AgentMeta, Attachment, ChatItem, CommandInfo } from '../../shared/types'
 import { formatWhen, matchCommands, slashQuery, STATUS_LABEL } from '../format'
+import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 
 /** 이미지 한 장의 최대 크기(Claude API 제한) */
@@ -42,6 +43,7 @@ const readBase64 = (file: File): Promise<string> =>
 /** readOnly: 서브에이전트 대화처럼 보기만 하는 창(중단·입력 없음) */
 export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOnly?: boolean }) {
   const api = window.api
+  const { notify } = useDialogs()
   const [items, setItems] = useState<ChatItem[]>([])
   const [streaming, setStreaming] = useState('')
   const [text, setText] = useState('')
@@ -109,11 +111,11 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
       const path = api.pathForFile(f) || undefined
       const isImage = /^image\/(png|jpeg|gif|webp)$/.test(f.type)
       if (isImage && f.size > MAX_IMAGE_BYTES) {
-        alert(`이미지는 5MB 이하만 첨부할 수 있습니다: ${f.name}`)
+        void notify(`이미지는 5MB 이하만 첨부할 수 있습니다: ${f.name}`)
         continue
       }
       if (!isImage && !path) {
-        alert(`디스크에 있는 파일만 첨부할 수 있습니다: ${f.name}`)
+        void notify(`디스크에 있는 파일만 첨부할 수 있습니다: ${f.name}`)
         continue
       }
       const key = path ?? `${f.name}:${f.size}:${f.lastModified}:${Math.random()}`
@@ -141,7 +143,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
     const attachments = pending.map(({ name, mime, path, data, thumb }) => ({ name, mime, path, data, thumb }))
     setText('')
     setPending([])
-    void api.sendMessage(agent.id, value, attachments).catch((e: Error) => alert(e.message))
+    void api.sendMessage(agent.id, value, attachments).catch((e: Error) => notify(e.message))
   }
 
   return (

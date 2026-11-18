@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { CENTER_MIN, EDGE_DEFAULT, EDGE_MIN, clampEdge, fitSizes, resolveLayout, type PanelEdge } from '../core/panelSizes'
 import type { AgentMeta, PanelSizes, Snapshot } from '../shared/types'
-import { AccountDialog, SettingsDialog } from './components/Dialogs'
+import { AccountDialog, SettingsDialog, useDialogs } from './components/Dialogs'
 import { ChatPane } from './components/ChatPane'
 import { FilePane } from './components/FilePane'
 import { FileTree } from './components/FileTree'
@@ -33,6 +33,7 @@ export default function App() {
   const [filesVersion, setFilesVersion] = useState(0)
   const [now, setNow] = useState(Date.now())
   const [refreshing, setRefreshing] = useState<string[]>([])
+  const { notify, ask } = useDialogs()
   const theme = useTheme(snap?.settings.theme ?? 'system')
   // 레이아웃: 자동이면 창 가로세로 비율로 가로/세로 결정. 영역 크기는 끌어서 조정(live)하고 놓으면 설정에 저장한다.
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -139,7 +140,11 @@ export default function App() {
     setOpenAgents((l) => l.filter((x) => x !== id))
   }
   const closeFile = (rel: string): void => {
-    if (dirty[rel] && !confirm(`'${rel}'에 저장하지 않은 변경이 있습니다. 버리고 닫을까요?`)) return
+    if (dirty[rel]) {
+      void ask(`'${rel}'에 저장하지 않은 변경이 있습니다. 버리고 닫을까요?`, { title: '파일 닫기', confirmLabel: '버리고 닫기', danger: true }).then((ok) => ok && removeFile(rel))
+    } else removeFile(rel)
+  }
+  const removeFile = (rel: string): void => {
     if (rel === activeFile) setActiveFile(neighborAfterClose(openFiles, rel))
     setOpenFiles((l) => l.filter((x) => x !== rel))
     setDirty((d) => {
@@ -154,7 +159,7 @@ export default function App() {
     setRefreshing((l) => (l.includes(id) ? l : [...l, id]))
     void window.api
       .refreshAccount(id)
-      .catch((e: Error) => alert(e.message))
+      .catch((e: Error) => notify(e.message))
       .finally(() => setRefreshing((l) => l.filter((x) => x !== id)))
   }
 
@@ -243,7 +248,7 @@ export default function App() {
                 <FilePane rel={rel} version={filesVersion} dark={dark} onDirtyChange={onDirtyChange} />
               </div>
             ))}
-            {!shown && <div className="empty"><Icon name={project ? 'chat' : 'folder'} size={30} /></div>}
+            {!shown && <div className="empty"><Icon name="chat" size={30} /></div>}
           </div>
         </main>
         <FileTree

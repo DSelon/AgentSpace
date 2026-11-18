@@ -1,5 +1,6 @@
 import type { Account, Snapshot, UsageWindowKey } from '../../shared/types'
 import { accountLabel, formatWhen, usageView } from '../format'
+import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 
 interface Props {
@@ -47,7 +48,12 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
   const api = window.api
   const current = snap.currentProject
   const active = snap.accounts.find((a) => a.id === snap.activeAccountId)
-  const run = (p: Promise<unknown>): void => void p.catch((e: Error) => alert(e.message))
+  const { notify, ask } = useDialogs()
+  const run = (p: Promise<unknown>): void => void p.catch((e: Error) => notify(e.message))
+  const removeProject = (): void => {
+    if (!current) return
+    void ask('프로젝트 목록에서 제거할까요? 폴더와 파일은 삭제되지 않습니다.', { title: '프로젝트 제거', confirmLabel: '제거', danger: true }).then((ok) => ok && run(api.removeProject(current)))
+  }
 
   return (
     <header className="topbar">
@@ -68,7 +74,7 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
               title="목록에서 제거"
               aria-label="목록에서 제거"
               disabled={!current}
-              onClick={() => current && confirm('프로젝트 목록에서 제거할까요? (폴더와 파일은 삭제되지 않습니다)') && run(api.removeProject(current))}
+              onClick={removeProject}
             >
               <Icon name="close" />
             </button>
