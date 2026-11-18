@@ -166,7 +166,10 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .tab .icon { color: var(--faint); }
 .tab.current .icon { color: var(--accent); }
 .tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
-.tab-live { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+.tab-status { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.tab-status.rest { background: var(--err); }
+.tab-status.work { background: var(--ok); }
+.tab-status.wait { background: var(--warn); }
 .tab-close { padding: 2px; border-color: transparent; background: transparent; color: var(--faint); border-radius: 4px; }
 .tab-close:hover:not(:disabled) { background: var(--active); border-color: transparent; color: var(--text); }
 .pane { flex: 1; min-height: 0; background: var(--bg); position: relative; }
@@ -297,7 +300,8 @@ button.danger.solid:hover:not(:disabled) { filter: brightness(1.1); }
 .account-name small.warn { color: var(--warn); font-size: 11px; flex: none; }
 .account-usage { display: flex; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
 .usage-chip { display: inline-flex; gap: 5px; align-items: center; width: 128px; box-sizing: border-box; padding: 2px 8px; border-radius: 8px; background: var(--accent-tint); }
-.usage-chip b { margin-left: auto; }
+.usage-chip b { margin-left: auto; width: 32px; text-align: center; }
+.usage-chip b.none { position: relative; top: -2px; }
 .chip-reset { flex: none; display: inline-flex; align-items: center; gap: 2px; width: 40px; justify-content: flex-start; }
 .usage-chip b { color: var(--text); font-size: 12px; }
 .drag-handle { user-select: none; display: flex; align-items: center; justify-content: center; width: 20px; height: 26px; color: var(--faint); cursor: grab; touch-action: none; border-radius: 4px; flex: none; }
