@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import type { Account, Snapshot, UsageWindowKey } from '../../shared/types'
 import { accountLabel, formatWhen, usageView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
+import { Popover } from './Popover'
 
 interface Props {
   snap: Snapshot
@@ -11,6 +13,13 @@ interface Props {
   /** 사용량 새로고침 중인 계정 id */
   refreshing: string[]
   onRefresh(id: string): void
+}
+
+/** 경로의 마지막 폴더 이름과 그 위 경로 */
+function splitPath(p: string): { name: string; parent: string } {
+  const parts = p.split(/[\\/]/).filter(Boolean)
+  const name = parts.pop() ?? p
+  return { name, parent: parts.join('\\') }
 }
 
 const WINDOWS: { key: UsageWindowKey; label: string }[] = [
@@ -49,6 +58,7 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
   const current = snap.currentProject
   const active = snap.accounts.find((a) => a.id === snap.activeAccountId)
   const { notify, ask } = useDialogs()
+  const [projectPop, setProjectPop] = useState<DOMRect>()
   const run = (p: Promise<unknown>): void => void p.catch((e: Error) => notify(e.message))
   const removeProject = (): void => {
     if (!current) return
@@ -63,11 +73,20 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
         ) : (
           <>
             <Icon name="folder" />
-            <select value={current ?? ''} onChange={(e) => run(api.selectProject(e.target.value))} title={current}>
-              {snap.projects.map((p) => (
-                <option key={p} value={p}>{p}</option>
-              ))}
-            </select>
+            <button
+              className={projectPop ? 'project-btn open' : 'project-btn'}
+              data-pop-trigger
+              title={current}
+              aria-haspopup="listbox"
+              aria-expanded={projectPop !== undefined}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect()
+                setProjectPop((p) => (p ? undefined : rect))
+              }}
+            >
+              <span className="ellipsis">{current ? splitPath(current).name : ''}</span>
+              <Icon name="down" size={12} className="project-caret" />
+            </button>
             <button className="icon-btn" title="폴더 추가" aria-label="폴더 추가" onClick={() => run(api.addProject())}><Icon name="plus" /></button>
             <button
               className="icon-btn"
@@ -100,6 +119,33 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
           </button>
         )}
       </section>
+      {projectPop && (
+        <Popover anchor={projectPop} onClose={() => setProjectPop(undefined)} className="project-pop">
+          {snap.projects.map((p) => {
+            const { name, parent } = splitPath(p)
+            return (
+              <button
+                key={p}
+                role="option"
+                aria-selected={p === current}
+                className={p === current ? 'opt project-opt on' : 'opt project-opt'}
+                title={p}
+                onClick={() => {
+                  setProjectPop(undefined)
+                  if (p !== current) run(api.selectProject(p))
+                }}
+              >
+                <Icon name="folder" size={14} />
+                <span className="project-text">
+                  <b className="ellipsis">{name}</b>
+                  <span className="ellipsis">{parent}</span>
+                </span>
+                {p === current && <Icon name="check" size={13} />}
+              </button>
+            )
+          })}
+        </Popover>
+      )}
     </header>
   )
 }

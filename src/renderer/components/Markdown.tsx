@@ -59,9 +59,9 @@ export function Markdown({ source, mdRel, dark }: Props) {
         // 앱 테마 토큰에서 색을 읽어 다이어그램을 같은 팔레트로 그린다.
         const css = getComputedStyle(document.documentElement)
         const tok = (name: string): string => css.getPropertyValue(name).trim()
-        mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', darkMode: dark, suppressErrorRendering: true,
+        mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', layout: 'dagre', look: 'classic', theme: 'base', darkMode: dark, suppressErrorRendering: true,
           themeVariables: {
-            background: tok('--panel'), fontFamily: css.fontFamily, fontSize: '14px',
+            background: tok('--panel'), fontFamily: css.fontFamily, fontSize: '12px',
             primaryColor: tok('--panel2'), primaryTextColor: tok('--text'), primaryBorderColor: tok('--accent'),
             secondaryColor: tok('--hover'), secondaryTextColor: tok('--text'), secondaryBorderColor: tok('--border-strong'),
             tertiaryColor: tok('--panel-sunken'), tertiaryTextColor: tok('--text'), tertiaryBorderColor: tok('--border'),
@@ -74,7 +74,7 @@ export function Markdown({ source, mdRel, dark }: Props) {
           },
           // HTML 라벨(foreignObject)은 sanitize에서 지워지므로 SVG 글자로 그린다.
           htmlLabels: false,
-          flowchart: { htmlLabels: false, wrappingWidth: 360, padding: 14, subGraphTitleMargin: { top: 10, bottom: 6 } }
+          flowchart: { htmlLabels: false, rankSpacing: 38, nodeSpacing: 34, padding: 12, wrappingWidth: 400, minNodeWidth: 0 }
         })
         for (const pre of blocks) {
           if (!alive) return

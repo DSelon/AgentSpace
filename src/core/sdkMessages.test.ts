@@ -42,6 +42,13 @@ describe('normalizeSdkMessage', () => {
     expect(normalizeSdkMessage({ ...base, parent_tool_use_id: 'x' })).toEqual([{ kind: 'delta', text: '안', sub: 'x' }])
     expect(normalizeSdkMessage({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start' } })).toEqual([])
   })
+  it('thinking_delta 스트림 이벤트는 thinking으로, 서브에이전트 것은 sub 표시', () => {
+    const base = { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: '먼저 파일을' } } }
+    expect(normalizeSdkMessage({ ...base, parent_tool_use_id: null })).toEqual([{ kind: 'thinking', text: '먼저 파일을' }])
+    expect(normalizeSdkMessage({ ...base, parent_tool_use_id: 'x' })).toEqual([{ kind: 'thinking', text: '먼저 파일을', sub: 'x' }])
+    const empty = { type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: '' } } }
+    expect(normalizeSdkMessage(empty)).toEqual([])
+  })
   it('assistant: 텍스트와 도구 호출을 순서대로', () => {
     const events = normalizeSdkMessage({
       type: 'assistant',

@@ -207,6 +207,8 @@ export type PushEvent =
   | { type: 'snapshot'; snapshot: Snapshot }
   | { type: 'item'; agentId: string; item: ChatItem }
   | { type: 'delta'; agentId: string; text: string }
+  /** 모델이 생각 중인 내용의 조각(실행 중에만 보여 준다) */
+  | { type: 'thinking'; agentId: string; text: string }
   | { type: 'cleared'; agentId: string }
   | { type: 'files' }
 

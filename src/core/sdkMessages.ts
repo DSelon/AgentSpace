@@ -6,6 +6,8 @@ export type AgentEvent =
   | { kind: 'title'; title: string }
   /** sub: 서브에이전트 안의 메시지면 그것을 띄운 도구 호출 id(task_started.tool_use_id) */
   | { kind: 'delta'; text: string; sub?: string }
+  /** 모델이 생각 중인 내용(요약)의 조각 */
+  | { kind: 'thinking'; text: string; sub?: string }
   | { kind: 'text'; text: string; sub?: string }
   | { kind: 'tool'; name: string; summary: string; sub?: string }
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
@@ -91,6 +93,8 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
       const ev = msg.event
       if (isObj(ev) && ev.type === 'content_block_delta' && isObj(ev.delta) && ev.delta.type === 'text_delta' && typeof ev.delta.text === 'string') {
         out.push(sub ? { kind: 'delta', text: ev.delta.text, sub } : { kind: 'delta', text: ev.delta.text })
+      } else if (isObj(ev) && ev.type === 'content_block_delta' && isObj(ev.delta) && ev.delta.type === 'thinking_delta' && typeof ev.delta.thinking === 'string' && ev.delta.thinking !== '') {
+        out.push(sub ? { kind: 'thinking', text: ev.delta.thinking, sub } : { kind: 'thinking', text: ev.delta.thinking })
       }
       break
     }

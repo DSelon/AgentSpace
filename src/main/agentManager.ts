@@ -291,6 +291,7 @@ export class AgentManager {
       model: agent.modelSetting ?? DEFAULT_MODEL,
       effort: (agent.effortSetting ?? DEFAULT_EFFORT) as EffortLevel,
       includePartialMessages: true,
+      thinking: { type: 'adaptive', display: 'summarized' }, // 생각 내용을 받아 입력란 위에 보여 주기 위해 요약본을 요청한다
       permissionMode: 'acceptEdits', // 설정 UI 없이 고정(파일 편집 자동 승인)
       allowedTools: ['Read', 'Glob', 'Grep'],
       systemPrompt: { type: 'preset', preset: 'claude_code' },
@@ -317,6 +318,11 @@ export class AgentManager {
             case 'delta': {
               const target = ev.sub ? this.subByTool.get(ev.sub) : agent.id
               if (target) this.notify.push({ type: 'delta', agentId: target, text: ev.text })
+              break
+            }
+            case 'thinking': {
+              const target = ev.sub ? this.subByTool.get(ev.sub) : agent.id
+              if (target) this.notify.push({ type: 'thinking', agentId: target, text: ev.text })
               break
             }
             case 'text':

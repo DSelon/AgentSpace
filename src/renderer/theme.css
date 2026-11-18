@@ -17,6 +17,7 @@
   --active: #343840;
   --select: #26364f;
   --stripe: rgba(255, 255, 255, 0.035);
+  --stripe-code: rgba(255, 255, 255, 0.022);
   --bubble: #282b30;
   --bubble-border: #33363d;
 
@@ -82,6 +83,7 @@
   --active: #dde1e7;
   --select: #dce9fd;
   --stripe: rgba(20, 30, 50, 0.04);
+  --stripe-code: rgba(20, 30, 50, 0.025);
   --bubble: #ffffff;
   --bubble-border: #c9d0db;
 

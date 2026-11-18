@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { normalizeEol, restoreEol } from '../fold'
 import { isMarkdownFile } from '../markdown'
 import { CodeView } from './CodeView'
 import { useDialogs } from './Dialogs'
@@ -12,9 +13,12 @@ interface Props {
   dark: boolean
   /** 저장하지 않은 변경 여부 알림(탭 표시, 닫기 경고용) */
   onDirtyChange(rel: string, dirty: boolean): void
+  /** 코드 파일을 새로 열 때 괄호 구간을 접어 둘지(모든 탭이 같은 값) */
+  foldDefault: boolean
+  onToggleFold(): void
 }
 
-export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
+export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onToggleFold }: Props) {
   const api = window.api
   const { notify } = useDialogs()
   const [original, setOriginal] = useState('')
@@ -23,6 +27,9 @@ export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
   const [saving, setSaving] = useState(false)
   const isMd = isMarkdownFile(rel)
   const [mode, setMode] = useState<'view' | 'edit'>('view')
+  const [loaded, setLoaded] = useState(false)
+  // 편집 버퍼는 LF로 맞추고, 저장할 때 원래 줄바꿈(CRLF 등)으로 되돌린다.
+  const eol = useRef('\n')
   const dirty = text !== original
 
   useEffect(() => {
@@ -33,9 +40,12 @@ export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
   const load = useCallback(() => {
     void api.readFile(rel).then((r) => {
       if (r.ok) {
+        const n = normalizeEol(r.content)
+        eol.current = n.eol
         setError(undefined)
-        setOriginal(r.content)
-        setText(r.content)
+        setOriginal(n.text)
+        setText(n.text)
+        setLoaded(true)
       } else {
         setError(r.message)
       }
@@ -52,7 +62,7 @@ export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
     if (!dirty || saving) return
     setSaving(true)
     void api
-      .writeFile(rel, text)
+      .writeFile(rel, restoreEol(text, eol.current))
       .then(() => setOriginal(text))
       .catch((e: Error) => notify(e.message))
       .finally(() => setSaving(false))
@@ -70,11 +80,16 @@ export function FilePane({ rel, version, dark, onDirtyChange }: Props) {
             <button className={mode === 'edit' ? 'on' : ''} title="편집" aria-label="편집" onClick={() => setMode('edit')}><Icon name="pencil" /></button>
           </div>
         )}
+        {!isMd && (
+          <button className={foldDefault ? 'icon-btn fold-toggle on' : 'icon-btn fold-toggle'} title={foldDefault ? '새로 여는 파일: 접어 둠' : '새로 여는 파일: 펼쳐 둠'} aria-label="접기 기본값" aria-pressed={foldDefault} onClick={onToggleFold}>
+            <Icon name={foldDefault ? 'fold' : 'unfold'} />
+          </button>
+        )}
         <button className="icon-btn" title="되돌리기" aria-label="되돌리기" disabled={!dirty} onClick={() => setText(original)}><Icon name="undo" /></button>
         <button className="primary" title="저장 (Ctrl+S)" disabled={!dirty || saving} onClick={save}><Icon name="save" />저장</button>
       </div>
       {!isMd ? (
-        <CodeView rel={rel} text={text} onChange={setText} onSave={save} />
+        <CodeView rel={rel} text={text} onChange={setText} onSave={save} foldDefault={foldDefault} loaded={loaded} />
       ) : mode === 'view' ? (
         <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} /></div>
       ) : (

@@ -13,6 +13,8 @@ import { useTheme } from './theme'
 
 type DialogKind = 'settings' | 'accounts' | null
 
+const FOLD_KEY = 'agentspace.foldDefault'
+
 /** 닫은 탭 다음에 활성화할 탭: 오른쪽 이웃, 없으면 왼쪽 이웃 */
 function neighborAfterClose(list: string[], closed: string): string | undefined {
   const i = list.indexOf(closed)
@@ -34,6 +36,24 @@ export default function App() {
   const [now, setNow] = useState(Date.now())
   const [refreshing, setRefreshing] = useState<string[]>([])
   const { notify, ask } = useDialogs()
+  // 코드 파일을 새로 열 때 괄호 구간을 접어 둘지. 모든 파일 탭이 같은 값을 보고, 다음 실행에도 유지한다.
+  const [foldDefault, setFoldDefault] = useState(() => {
+    try {
+      return localStorage.getItem(FOLD_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const toggleFold = useCallback((): void => {
+    setFoldDefault((prev) => {
+      try {
+        localStorage.setItem(FOLD_KEY, prev ? '0' : '1')
+      } catch {
+        /* 저장 실패는 무시: 이번 실행에서만 적용 */
+      }
+      return !prev
+    })
+  }, [])
   const theme = useTheme(snap?.settings.theme ?? 'system')
   // 레이아웃: 자동이면 창 가로세로 비율로 가로/세로 결정. 영역 크기는 끌어서 조정(live)하고 놓으면 설정에 저장한다.
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -245,7 +265,7 @@ export default function App() {
             })}
             {openFiles.map((rel) => (
               <div key={`${project}:${rel}`} className={shown === 'file' && rel === activeFile ? 'layer' : 'layer off'}>
-                <FilePane rel={rel} version={filesVersion} dark={dark} onDirtyChange={onDirtyChange} />
+                <FilePane rel={rel} version={filesVersion} dark={dark} onDirtyChange={onDirtyChange} foldDefault={foldDefault} onToggleFold={toggleFold} />
               </div>
             ))}
             {!shown && <div className="empty"><Icon name="chat" size={30} /></div>}

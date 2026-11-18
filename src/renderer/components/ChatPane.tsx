@@ -46,6 +46,8 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
   const { notify } = useDialogs()
   const [items, setItems] = useState<ChatItem[]>([])
   const [streaming, setStreaming] = useState('')
+  const [thinking, setThinking] = useState('') // 생각 중인 내용(실행 중에만)
+  const [thinkOpen, setThinkOpen] = useState(false)
   const [text, setText] = useState('')
   const [pending, setPending] = useState<Pending[]>([])
   const [dragging, setDragging] = useState(false)
@@ -69,12 +71,19 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
     const off = api.onEvent((e) => {
       if (e.type === 'item' && e.agentId === agent.id) {
         setItems((prev) => (prev.some((i) => i.id === e.item.id) ? prev : [...prev, e.item]))
-        if (e.item.kind !== 'user') setStreaming('')
+        if (e.item.kind !== 'user') {
+          setStreaming('')
+          setThinking('')
+        }
       } else if (e.type === 'cleared' && e.agentId === agent.id) {
         setItems([])
         setStreaming('')
+        setThinking('')
       } else if (e.type === 'delta' && e.agentId === agent.id) {
         setStreaming((s) => s + e.text)
+        setThinking('') // 답이 나오기 시작하면 생각 표시는 끝
+      } else if (e.type === 'thinking' && e.agentId === agent.id) {
+        setThinking((s) => s + e.text)
       }
     })
     return () => {
@@ -84,12 +93,20 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
   }, [agent.id, api])
 
   useEffect(() => {
-    if (!busy) setStreaming('')
+    if (!busy) {
+      setStreaming('')
+      setThinking('')
+    }
   }, [busy])
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })
   }, [items, streaming])
+  const thinkBody = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (thinkBody.current) thinkBody.current.scrollTop = thinkBody.current.scrollHeight
+  }, [thinking, thinkOpen])
+  const thinkLine = thinking.trim().split('\n').pop() ?? ''
 
   const query = slashQuery(text)
   const matches = useMemo(() => (query === undefined || !commands ? [] : matchCommands(commands, query)), [commands, query])
@@ -186,6 +203,17 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
         <div ref={bottom} />
       </div>
       {!readOnly && <div className={dragging ? 'composer-box drop' : 'composer-box'} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }} onDrop={onDrop}>
+        {busy && thinking.trim() !== '' && (
+          <div className={thinkOpen ? 'thinking open' : 'thinking'}>
+            <button className="think-head" aria-expanded={thinkOpen} title={thinkOpen ? '접기' : '펼치기'} onClick={() => setThinkOpen((o) => !o)}>
+              <Icon name="sparkle" size={13} className="think-ico" />
+              <span className="think-label">생각 중</span>
+              {!thinkOpen && <span className="think-line ellipsis">{thinkLine}</span>}
+              <Icon name="chevron" size={12} className="think-caret" />
+            </button>
+            {thinkOpen && <div ref={thinkBody} className="think-body">{thinking.trim()}</div>}
+          </div>
+        )}
         {menuOpen && (
           <ul className="slash-menu" role="listbox">
             {matches.map((c, i) => (
