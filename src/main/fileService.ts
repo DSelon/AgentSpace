@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { attributeActor } from '../core/actor'
 import { extractToolTarget } from '../core/fileTools'
-import { isIgnoredRel, isInside, resolveImageRel, resolveInside, toProjectRel } from '../core/paths'
+import { fileLinkCandidates, isIgnoredRel, isInside, resolveImageRel, resolveInside, toProjectRel } from '../core/paths'
 import type { ActivityKind, FileMark, FileNode, FileReadResult } from '../shared/types'
 import { normalizeMarks, setLastWork } from './marks'
 import type { Store } from './store'
@@ -10,6 +10,8 @@ import type { Store } from './store'
 const MAX_READ_BYTES = 2 * 1024 * 1024
 const MAX_TREE_ENTRIES = 5000
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
+const MAX_LINK_TARGETS = 500
+const MAX_LINK_LENGTH = 1024
 const IMAGE_MIME: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -162,6 +164,30 @@ export class FileService {
     } catch {
       return undefined
     }
+  }
+
+  /**
+   * 마크다운 본문의 경로들 중 프로젝트 안에 실제로 있는 파일을 프로젝트 상대 경로('/' 구분)로. 아니면 undefined.
+   * 앞의 MAX_LINK_TARGETS개만 확인하고, MAX_LINK_LENGTH자를 넘는 경로는 확인하지 않는다.
+   */
+  async resolveFileLinks(project: string, mdRel: string, targets: string[]): Promise<(string | undefined)[]> {
+    const realRoot = await fs.promises.realpath(project)
+    const resolveOne = async (target: string): Promise<string | undefined> => {
+      if (typeof target !== 'string' || target.length > MAX_LINK_LENGTH) return undefined
+      for (const rel of fileLinkCandidates(mdRel, target)) {
+        try {
+          const abs = resolveInside(project, rel)
+          await this.assertRealInside(project, abs)
+          if (!(await fs.promises.stat(abs)).isFile()) continue
+          // 대소문자만 다른 표기도 파일 트리와 같은 키(실제 표기)로 맞춘다.
+          return toProjectRel(realRoot, await fs.promises.realpath(abs)) ?? rel
+        } catch {
+          /* 다음 후보 */
+        }
+      }
+      return undefined
+    }
+    return Promise.all(targets.slice(0, MAX_LINK_TARGETS).map(resolveOne))
   }
 
   /** 앱 편집기에서 저장. 활동 로그에는 에이전트 대신 '사용자'로 기록한다. */

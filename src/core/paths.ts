@@ -60,3 +60,12 @@ export function resolveImageRel(mdRel: string, src: string): string | undefined 
   const base = clean.startsWith('/') ? '' : path.posix.dirname(mdRel.split('\\').join('/'))
   return path.posix.normalize(path.posix.join(base, clean.replace(/^\/+/, '')))
 }
+
+/**
+ * 마크다운 본문의 파일 경로(인라인 코드, 링크 href)가 가리킬 수 있는 프로젝트 상대 경로 후보. md 파일 폴더 기준 → 프로젝트 루트 기준 순서.
+ * 해석 규칙은 resolveImageRel과 같고, 프로젝트 밖으로 나가는 후보는 뺀다.
+ */
+export function fileLinkCandidates(mdRel: string, target: string): string[] {
+  const list = [resolveImageRel(mdRel, target), resolveImageRel('', target)]
+  return [...new Set(list)].filter((r): r is string => r !== undefined && r !== '..' && !r.startsWith('../'))
+}

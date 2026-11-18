@@ -6,6 +6,8 @@ interface Props {
   /** 이미지 상대 경로의 기준이 되는 마크다운 파일 경로 */
   mdRel: string
   dark: boolean
+  /** 본문 속 프로젝트 파일 링크를 눌렀을 때(프로젝트 상대 경로) */
+  onOpenFile(rel: string): void
 }
 
 let mermaidSeq = 0
@@ -15,7 +17,7 @@ const ZOOM_ICON = `<svg ${ICON_ATTRS}><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 2
 const CODE_ICON = `<svg ${ICON_ATTRS}><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>`
 
 /** 마크다운 미리보기. 렌더된 HTML은 sanitize를 거치며, 링크는 외부 브라우저로, 이미지는 프로젝트 안의 파일만 연결한다. */
-export function Markdown({ source, mdRel, dark }: Props) {
+export function Markdown({ source, mdRel, dark, onOpenFile }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const html = useMemo(() => renderMarkdown(source), [source])
   const [zoom, setZoom] = useState<string>()
@@ -50,6 +52,34 @@ export function Markdown({ source, mdRel, dark }: Props) {
         if (!alive) return
         if (url) img.src = url
         else blocked(img, src)
+      })
+    }
+
+    // 본문 속 파일 경로(코드 블록 밖 인라인 코드, 외부·#앵커가 아닌 링크) 중 프로젝트에 있는 파일만 앱 안 탭으로 여는 링크로 바꾼다.
+    const codes = [...root.querySelectorAll('code')].filter((c) => !c.closest('pre, a') && /^\S+$/.test(c.textContent ?? ''))
+    const links = [...root.querySelectorAll<HTMLAnchorElement>('a[href]')].filter((a) => {
+      const href = a.getAttribute('href') ?? ''
+      return href !== '' && !href.startsWith('#') && !isExternalLink(href)
+    })
+    const targets = [...new Set([...codes.map((c) => c.textContent ?? ''), ...links.map((a) => a.getAttribute('href') ?? '')])]
+    if (targets.length > 0) {
+      void window.api.resolveFileLinks(mdRel, targets).then((rels) => {
+        if (!alive) return
+        const found = new Map(targets.map((t, i) => [t, rels[i]]))
+        for (const code of codes) {
+          const rel = found.get(code.textContent ?? '')
+          if (!rel) continue
+          const a = document.createElement('a')
+          a.className = 'md-file-link'
+          a.href = '#'
+          a.dataset.rel = rel
+          a.textContent = code.textContent
+          code.replaceWith(a)
+        }
+        for (const a of links) {
+          const rel = found.get(a.getAttribute('href') ?? '')
+          if (rel) a.dataset.rel = rel
+        }
       })
     }
 
@@ -111,6 +141,10 @@ export function Markdown({ source, mdRel, dark }: Props) {
     const a = (e.target as HTMLElement).closest('a')
     if (!a) return
     e.preventDefault()
+    if (a.dataset.rel) {
+      onOpenFile(a.dataset.rel)
+      return
+    }
     const href = a.getAttribute('href') ?? ''
     if (isExternalLink(href)) void window.api.openExternal(href)
   }

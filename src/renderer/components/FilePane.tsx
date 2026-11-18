@@ -16,9 +16,11 @@ interface Props {
   /** 코드 파일을 새로 열 때 괄호 구간을 접어 둘지(모든 탭이 같은 값) */
   foldDefault: boolean
   onToggleFold(): void
+  /** md 본문의 파일 링크로 파일 탭 열기 */
+  onOpenFile(rel: string): void
 }
 
-export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onToggleFold }: Props) {
+export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onToggleFold, onOpenFile }: Props) {
   const api = window.api
   const { notify } = useDialogs()
   const [original, setOriginal] = useState('')
@@ -91,7 +93,7 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
       {!isMd ? (
         <CodeView rel={rel} text={text} onChange={setText} onSave={save} foldDefault={foldDefault} loaded={loaded} />
       ) : mode === 'view' ? (
-        <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} /></div>
+        <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} onOpenFile={onOpenFile} /></div>
       ) : (
         <textarea
           className="editor"

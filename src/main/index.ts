@@ -196,6 +196,10 @@ const impl: InvokeApi = {
     return files.readImage(requireProject(), mdRel, src)
   },
 
+  async resolveFileLinks(mdRel, targets) {
+    return files.resolveFileLinks(requireProject(), mdRel, targets)
+  },
+
   async openExternal(url) {
     // 링크는 앱 안에서 열지 않고 기본 브라우저로. 안전한 스킴만 허용한다.
     if (/^(https?|mailto):/i.test(url)) await shell.openExternal(url)

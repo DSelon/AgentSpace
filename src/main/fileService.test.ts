@@ -190,3 +190,57 @@ describe('FileService.readImage', () => {
     expect(await service.readImage(project, 'docs/a.md', rel)).toBeUndefined()
   })
 })
+
+describe('FileService.resolveFileLinks', () => {
+  let project: string
+  let outside: string
+  let service: FileService
+
+  beforeEach(() => {
+    project = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-link-'))
+    outside = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-out-'))
+    fs.mkdirSync(path.join(project, 'docs'))
+    fs.mkdirSync(path.join(project, 'src'))
+    fs.writeFileSync(path.join(project, 'docs', 'a.md'), '#')
+    fs.writeFileSync(path.join(project, 'docs', 'b.md'), '#')
+    fs.writeFileSync(path.join(project, 'src', 'x.ts'), '')
+    fs.writeFileSync(path.join(outside, 'secret.md'), 's')
+    service = new FileService({ data: { marks: {} } } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+  })
+
+  afterEach(() => {
+    fs.rmSync(project, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  })
+
+  const resolve = (targets: string[]) => service.resolveFileLinks(project, 'docs/a.md', targets)
+
+  it('md 폴더 기준, 루트 기준, 백슬래시, #·? 접미사, 프로젝트 안에서 끝나는 ..', async () => {
+    expect(await resolve(['b.md', 'src/x.ts', 'src\\x.ts', 'b.md#sec', 'b.md?x=1', '../src/x.ts', '/src/x.ts'])).toEqual([
+      'docs/b.md', 'src/x.ts', 'src/x.ts', 'docs/b.md', 'docs/b.md', 'src/x.ts', 'src/x.ts'
+    ])
+  })
+  it('없는 파일, 디렉터리는 undefined', async () => {
+    expect(await resolve(['none.md', 'src', 'src/'])).toEqual([undefined, undefined, undefined])
+  })
+  it('프로젝트 밖(.. 탈출, 절대 경로, 스킴, //)은 undefined', async () => {
+    const up = path.relative(path.join(project, 'docs'), path.join(outside, 'secret.md')).split(path.sep).join('/')
+    const abs = path.join(outside, 'secret.md')
+    expect(await resolve([up, abs, abs.split(path.sep).join('/'), 'file:///' + abs, '//server/x.md'])).toEqual([undefined, undefined, undefined, undefined, undefined])
+  })
+  it('심볼릭 링크로 프로젝트 밖을 가리키면 undefined', async () => {
+    try {
+      fs.symlinkSync(outside, path.join(project, 'link'), 'junction')
+    } catch {
+      return // 링크를 만들 수 없는 환경
+    }
+    expect(await resolve(['/link/secret.md'])).toEqual([undefined])
+  })
+  it('개수·길이 상한을 넘는 것은 확인하지 않는다', async () => {
+    const many = Array.from({ length: 600 }, () => 'b.md')
+    const result = await resolve(many)
+    expect(result).toHaveLength(500)
+    expect(result.every((r) => r === 'docs/b.md')).toBe(true)
+    expect(await resolve(['./'.repeat(600) + 'b.md'])).toEqual([undefined])
+  })
+})

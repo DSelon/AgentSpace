@@ -243,6 +243,8 @@ export interface InvokeApi {
   writeFile(rel: string, content: string): Promise<void>
   /** 마크다운 미리보기용: mdRel 파일 기준 상대 경로의 프로젝트 내 이미지를 data URL로. 허용되지 않거나 없으면 undefined */
   readImage(mdRel: string, src: string): Promise<string | undefined>
+  /** 마크다운 미리보기용: 각 경로(mdRel 폴더 → 프로젝트 루트 순으로 해석)가 프로젝트 안의 파일이면 프로젝트 상대 경로, 아니면 undefined */
+  resolveFileLinks(mdRel: string, targets: string[]): Promise<(string | undefined)[]>
   /** http/https/mailto 링크를 기본 브라우저로 연다 */
   openExternal(url: string): Promise<void>
 }
@@ -278,6 +280,7 @@ export const API_METHODS = [
   'readFile',
   'writeFile',
   'readImage',
+  'resolveFileLinks',
   'openExternal'
 ] as const
 

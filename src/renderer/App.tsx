@@ -265,7 +265,7 @@ export default function App() {
             })}
             {openFiles.map((rel) => (
               <div key={`${project}:${rel}`} className={shown === 'file' && rel === activeFile ? 'layer' : 'layer off'}>
-                <FilePane rel={rel} version={filesVersion} dark={dark} onDirtyChange={onDirtyChange} foldDefault={foldDefault} onToggleFold={toggleFold} />
+                <FilePane rel={rel} version={filesVersion} dark={dark} onDirtyChange={onDirtyChange} foldDefault={foldDefault} onToggleFold={toggleFold} onOpenFile={pickFile} />
               </div>
             ))}
             {!shown && <div className="empty"><Icon name="chat" size={30} /></div>}

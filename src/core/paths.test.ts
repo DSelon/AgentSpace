@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { encodeCwd, isIgnoredRel, isInside, matchesProjectDirName, resolveInside, toProjectRel, resolveImageRel } from './paths'
+import { encodeCwd, fileLinkCandidates, isIgnoredRel, isInside, matchesProjectDirName, resolveInside, toProjectRel, resolveImageRel } from './paths'
 
 const root = path.resolve('proj-root')
 
@@ -75,5 +75,26 @@ describe('resolveImageRel', () => {
     expect(resolveImageRel('a.md', 'data:image/png;base64,AAAA')).toBeUndefined()
     expect(resolveImageRel('a.md', 'file:///C:/x.png')).toBeUndefined()
     expect(resolveImageRel('a.md', '')).toBeUndefined()
+  })
+})
+
+describe('fileLinkCandidates', () => {
+  it('md 파일 폴더 기준 → 프로젝트 루트 기준 순서, 같으면 하나', () => {
+    expect(fileLinkCandidates('docs/a.md', 'src/x.ts')).toEqual(['docs/src/x.ts', 'src/x.ts'])
+    expect(fileLinkCandidates('README.md', 'src/x.ts')).toEqual(['src/x.ts'])
+    expect(fileLinkCandidates('docs/a.md', '/src/x.ts')).toEqual(['src/x.ts'])
+  })
+  it('백슬래시, #·? 접미사, 프로젝트 안에서 끝나는 ..', () => {
+    expect(fileLinkCandidates('docs/a.md', 'src\\x.ts')).toEqual(['docs/src/x.ts', 'src/x.ts'])
+    expect(fileLinkCandidates('docs/a.md', '../b.md#sec')).toEqual(['b.md'])
+    expect(fileLinkCandidates('docs/a.md', 'b.md?x=1')).toEqual(['docs/b.md', 'b.md'])
+  })
+  it('프로젝트 밖(.. 탈출), 드라이브 절대 경로, 스킴, // 는 후보 없음', () => {
+    expect(fileLinkCandidates('docs/a.md', '../../x.md')).toEqual([])
+    expect(fileLinkCandidates('a.md', 'C:/Windows/win.ini')).toEqual([])
+    expect(fileLinkCandidates('a.md', 'C:\\Windows\\win.ini')).toEqual([])
+    expect(fileLinkCandidates('a.md', 'https://e.com/x.md')).toEqual([])
+    expect(fileLinkCandidates('a.md', '//server/share/x.md')).toEqual([])
+    expect(fileLinkCandidates('a.md', '#top')).toEqual([])
   })
 })
