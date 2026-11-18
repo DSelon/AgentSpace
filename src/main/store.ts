@@ -15,6 +15,9 @@ export interface AgentRecord {
   model?: string
   effort?: string
   avatar?: string
+  /** 마지막으로 안 컨텍스트 사용률(%)과 윈도우 크기(실행 중 근사용). /clear 하면 지운다 */
+  contextPercent?: number
+  contextMax?: number
   /** 사용자가 고른 모델 별칭/추론 강도(다음 실행부터 적용) */
   modelSetting?: string
   effortSetting?: string

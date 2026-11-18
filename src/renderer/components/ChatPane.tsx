@@ -1,11 +1,33 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent } from 'react'
 import type { AgentMeta, Attachment, ChatItem, CommandInfo } from '../../shared/types'
 import { formatWhen, matchCommands, slashQuery, statusView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
+import { splitTables } from '../chatTable'
+import { ctxTip, toolPhase } from '../toolPhase'
+import { isExternalLink, renderMarkdown } from '../markdown'
 
 /** 이미지 한 장의 최대 크기(Claude API 제한) */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+
+/** assistant 본문: 표 구간만 표로, 나머지는 평문 그대로 */
+function AssistantText({ text }: { text: string }) {
+  const segs = useMemo(() => splitTables(text).map((s) => (s.type === 'table' ? { ...s, html: renderMarkdown(s.text) } : s)), [text])
+  const onClick = (e: MouseEvent<HTMLDivElement>): void => {
+    const a = (e.target as HTMLElement).closest('a')
+    if (!a) return
+    e.preventDefault()
+    const href = a.getAttribute('href') ?? ''
+    if (isExternalLink(href)) void window.api.openExternal(href)
+  }
+  return (
+    <>
+      {segs.map((s, k) => 'html' in s
+        ? <div key={k} className="md msg-table" onClick={onClick} dangerouslySetInnerHTML={{ __html: s.html }} />
+        : <span key={k}>{s.text}</span>)}
+    </>
+  )
+}
 
 /** 말풍선에 보여 줄 축소본의 긴 변(px) */
 const THUMB_SIZE = 480
@@ -49,13 +71,22 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
   const [thinking, setThinking] = useState('') // 생각 중인 내용(실행 중에만)
   const [thinkOpen, setThinkOpen] = useState(false)
   const [text, setText] = useState('')
+  const area = useRef<HTMLTextAreaElement>(null)
+  // 입력 내용에 맞춰 높이를 늘린다(최대 160px, 넘으면 내부 스크롤)
+  useEffect(() => {
+    const el = area.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(Math.max(el.scrollHeight + 2, 34), 160)}px`
+  }, [text])
   const [pending, setPending] = useState<Pending[]>([])
   const [dragging, setDragging] = useState(false)
   const [commands, setCommands] = useState<CommandInfo[]>()
   const [pick, setPick] = useState(0)
   const [closedFor, setClosedFor] = useState<string>() // Esc로 닫은 입력값(그 값이 바뀌면 다시 열린다)
   const fileInput = useRef<HTMLInputElement>(null)
-  const bottom = useRef<HTMLDivElement>(null)
+  const messagesEl = useRef<HTMLDivElement>(null)
+  const stick = useRef(true) // 맨 아래를 보고 있을 때만 새 내용을 따라간다
   const busy = agent.status === 'running'
 
   useEffect(() => {
@@ -76,6 +107,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
           setThinking('')
         }
       } else if (e.type === 'cleared' && e.agentId === agent.id) {
+        stick.current = true
         setItems([])
         setStreaming('')
         setThinking('')
@@ -99,14 +131,31 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
     }
   }, [busy])
 
+  const toBottom = (): void => {
+    const el = messagesEl.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  }
+  const onScroll = (): void => {
+    const el = messagesEl.current
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 40
+  }
+  useEffect(toBottom, [items, streaming])
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: 'end' })
-  }, [items, streaming])
+    const el = messagesEl.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => { if (el.clientHeight > 0) toBottom() })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const thinkBody = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (thinkBody.current) thinkBody.current.scrollTop = thinkBody.current.scrollHeight
   }, [thinking, thinkOpen])
   const thinkLine = thinking.trim().split('\n').pop() ?? ''
+  const hasThinking = thinking.trim() !== ''
+  // 생각 텍스트가 없을 때(도구 실행 중 등) 보여 줄 현재 단계: 마지막 항목이 도구 호출이면 그것
+  const last = items[items.length - 1]
+  const lastTool = last?.kind === 'tool' ? last : undefined
 
   const query = slashQuery(text)
   const matches = useMemo(() => (query === undefined || !commands ? [] : matchCommands(commands, query)), [commands, query])
@@ -158,6 +207,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
     const value = text.trim()
     if (!value && pending.length === 0) return
     const attachments = pending.map(({ name, mime, path, data, thumb }) => ({ name, mime, path, data, thumb }))
+    stick.current = true
     setText('')
     setPending([])
     void api.sendMessage(agent.id, value, attachments).catch((e: Error) => notify(e.message))
@@ -171,8 +221,12 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
         {agent.waitUntil !== undefined && <span className="muted">재개 예정 {formatWhen(agent.waitUntil)}</span>}
         {!readOnly && busy && <button onClick={() => void api.stopAgent(agent.id)}>중단</button>}
         {!readOnly && !busy && agent.status !== 'idle' && <button onClick={() => void api.stopAgent(agent.id)}>대기 취소</button>}
+        <span className="spacer" />
+        {agent.contextPercent !== undefined && (
+          <span className={`ctx-chip${agent.contextPercent >= 90 ? ' err' : agent.contextPercent >= 80 ? ' warn' : ''}`} title={ctxTip(agent.contextPercent, agent.contextMax)}>컨텍스트 {agent.contextPercent}%</span>
+        )}
       </div>
-      <div className="messages">
+      <div className="messages" ref={messagesEl} onScroll={onScroll}>
         {items.map((i) => (
           <div key={i.id} className={`msg ${i.kind}`}>
             {i.kind === 'tool' ? (
@@ -183,10 +237,10 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
               <>
                 {i.images && (
                   <span className="msg-images">
-                    {i.images.map((src, k) => <img key={k} src={src} alt="첨부 이미지" />)}
+                    {i.images.map((src, k) => <img key={k} src={src} alt="첨부 이미지" onLoad={toBottom} />)}
                   </span>
                 )}
-                {i.text}
+                {i.kind === 'assistant' ? <AssistantText text={i.text} /> : i.text}
                 {i.files && (
                   <span className="msg-files">
                     {i.files.map((n, k) => (
@@ -199,19 +253,18 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
             )}
           </div>
         ))}
-        {streaming && <div className="msg assistant streaming">{streaming}</div>}
-        <div ref={bottom} />
+        {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} /></div>}
       </div>
       {!readOnly && <div className={dragging ? 'composer-box drop' : 'composer-box'} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }} onDrop={onDrop}>
-        {busy && thinking.trim() !== '' && (
-          <div className={thinkOpen ? 'thinking open' : 'thinking'}>
-            <button className="think-head" aria-expanded={thinkOpen} title={thinkOpen ? '접기' : '펼치기'} onClick={() => setThinkOpen((o) => !o)}>
+        {busy && (
+          <div className={hasThinking && thinkOpen ? 'thinking open' : 'thinking'}>
+            <button className="think-head" disabled={!hasThinking} aria-expanded={hasThinking && thinkOpen} title={hasThinking ? (thinkOpen ? '접기' : '펼치기') : undefined} onClick={() => setThinkOpen((o) => !o)}>
               <Icon name="sparkle" size={13} className="think-ico" />
-              <span className="think-label">생각 중</span>
-              {!thinkOpen && <span className="think-line ellipsis">{thinkLine}</span>}
-              <Icon name="chevron" size={12} className="think-caret" />
+              <span className="think-label">{hasThinking ? '생각 중' : toolPhase(lastTool?.tool)}</span>
+              {hasThinking && !thinkOpen && <span className="think-line ellipsis">{thinkLine}</span>}
+              {hasThinking && <Icon name="chevron" size={12} className="think-caret" />}
             </button>
-            {thinkOpen && <div ref={thinkBody} className="think-body">{thinking.trim()}</div>}
+            {hasThinking && thinkOpen && <div ref={thinkBody} className="think-body">{thinking.trim()}</div>}
           </div>
         )}
         {menuOpen && (
@@ -239,6 +292,8 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
           <input ref={fileInput} type="file" multiple hidden data-attach onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <button className="icon-btn" title="파일·사진 첨부" aria-label="파일·사진 첨부" onClick={() => fileInput.current?.click()}><Icon name="paperclip" size={15} /></button>
           <textarea
+            ref={area}
+            rows={1}
             value={text}
             placeholder="메시지"
             onChange={(e) => setText(e.target.value)}

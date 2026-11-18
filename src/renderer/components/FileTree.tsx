@@ -93,7 +93,18 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
           >
             {hasLast && (
               <>
-                {mark.lastBy === EXTERNAL_ACTOR ? <Icon name="user" size={12} /> : <span className="ellipsis">{mark.lastBy}</span>}
+                {mark.lastBy === EXTERNAL_ACTOR ? (
+                  <span className="worker-avatar solid"><Icon name="user" size={12} /></span>
+                ) : (
+                  (() => {
+                    const found = agents.find((a) => a.name === mark.lastBy)
+                    return (
+                      <span className={found ? 'worker-avatar solid' : 'worker-avatar solid gone'}>
+                        {found?.avatar ? <span className="emoji">{found.avatar}</span> : <Icon name="bot" size={13} />}
+                      </span>
+                    )
+                  })()
+                )}
                 <span className="ago">{formatAgo(mark.lastAt!, now)}</span>
               </>
             )}

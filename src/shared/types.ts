@@ -128,6 +128,10 @@ export interface AgentMeta {
   effort?: string
   /** 초상화 프리셋(AVATAR_PRESETS 중 하나). 없으면 기본 아이콘 */
   avatar?: string
+  /** 컨텍스트 사용률(0~100). SDK getContextUsage의 percentage를 실행 뒤 저장하고, 실행 중에는 usage로 근사. 모르면 없음 */
+  contextPercent?: number
+  /** 컨텍스트 최대 토큰. 모르면 없음 */
+  contextMax?: number
   /** 선택된 모델 별칭(MODEL_CHOICES). 고른 적이 없으면 DEFAULT_MODEL. 다음 실행부터 적용 */
   modelSetting: string
   /** 선택된 추론 강도(EFFORT_LEVELS). 고른 적이 없으면 DEFAULT_EFFORT. 다음 실행부터 적용 */

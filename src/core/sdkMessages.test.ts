@@ -10,6 +10,12 @@ describe('normalizeSdkMessage', () => {
       { kind: 'init', sessionId: 's1', model: 'claude-opus-4-1' }
     ])
   })
+  it('최상위 assistant의 usage는 입력 토큰 합으로, 서브에이전트 메시지는 제외', () => {
+    const message = { content: [], usage: { input_tokens: 10, cache_read_input_tokens: 200, cache_creation_input_tokens: 5, output_tokens: 99 } }
+    expect(normalizeSdkMessage({ type: 'assistant', message })).toEqual([{ kind: 'usage', tokens: 215 }])
+    expect(normalizeSdkMessage({ type: 'assistant', message, parent_tool_use_id: 'tu1' }).some((e) => e.kind === 'usage')).toBe(false)
+    expect(normalizeSdkMessage({ type: 'assistant', message: { content: [], usage: {} } })).toEqual([])
+  })
   it('session_title_changed는 title 이벤트로', () => {
     expect(normalizeSdkMessage({ type: 'system', subtype: 'session_title_changed', title: ' 하하 ', session_id: 's1' })).toEqual([{ kind: 'title', title: '하하' }])
     expect(normalizeSdkMessage({ type: 'system', subtype: 'session_title_changed', title: '  ', session_id: 's1' })).toEqual([])

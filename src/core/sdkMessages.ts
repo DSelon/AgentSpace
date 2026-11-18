@@ -16,6 +16,8 @@ export type AgentEvent =
   | { kind: 'assistantError'; error: string }
   | { kind: 'rateLimit'; info: RawRateLimit }
   | { kind: 'result'; ok: boolean; text: string; sessionId?: string }
+  /** 최상위 assistant 메시지의 입력 토큰 합(input + cache_read + cache_creation) = 지금 컨텍스트가 차지하는 양 */
+  | { kind: 'usage'; tokens: number }
   | { kind: 'subagent'; phase: 'started'; id: string; description: string; type?: string; toolUseId?: string; parentId?: string }
   | { kind: 'subagent'; phase: 'ended'; id: string; status: 'completed' | 'failed' | 'stopped' }
 
@@ -119,6 +121,12 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
           const ev: AgentEvent = { kind: 'tool', name: block.name, summary: summarizeToolInput(block.name, block.input) }
           out.push(sub ? { ...ev, sub } : ev)
         }
+      }
+      if (!sub && isObj(message) && isObj(message.usage)) {
+        const u = message.usage
+        const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+        const tokens = n(u.input_tokens) + n(u.cache_read_input_tokens) + n(u.cache_creation_input_tokens)
+        if (tokens > 0) out.push({ kind: 'usage', tokens })
       }
       if (typeof msg.error === 'string' && !sub) out.push({ kind: 'assistantError', error: msg.error })
       break

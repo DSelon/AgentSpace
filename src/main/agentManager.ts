@@ -58,7 +58,7 @@ export class AgentManager {
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatar: a.avatar, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT }
+      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatar: a.avatar, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT }
     })
   }
 
@@ -190,6 +190,7 @@ export class AgentManager {
     agent.items = []
     delete agent.sessionId
     delete agent.lastAccountId
+    delete agent.contextPercent
     this.store.save()
     this.setStatus(agent.id, 'idle')
     this.notify.push({ type: 'cleared', agentId: agent.id })
@@ -355,9 +356,20 @@ export class AgentManager {
               if (ev.error === 'rate_limit') limit ??= { resetsAt: lastRejectedResetsAt }
               else this.item(loc, 'system', `오류(${ev.error})`)
               break
+            case 'usage':
+              // 실행 중 근사: 마지막으로 아는 윈도우 크기로 나눈다(모르면 이전 값 유지)
+              if (agent.contextMax) this.setContext(agent, Math.min(100, (ev.tokens / agent.contextMax) * 100), agent.contextMax)
+              break
             case 'result':
               if (ev.sessionId) this.setSession(agent, ev.sessionId)
               if (!ev.ok && !limit) this.item(loc, 'system', `실행 실패: ${ev.text || '알 수 없는 오류'}`)
+              try {
+                // 세션이 열려 있는 지금만 조회할 수 있다. 실패하면 근사값을 그대로 둔다.
+                const u = await q.getContextUsage({ detail: 'summary' })
+                if (typeof u.percentage === 'number') this.setContext(agent, u.percentage, u.maxTokens)
+              } catch {
+                /* 무시 */
+              }
               break
           }
         }
@@ -579,6 +591,16 @@ export class AgentManager {
   private setModel(agent: AgentRecord, model: string | undefined): void {
     if (!model || agent.model === model) return
     agent.model = model
+    this.store.save()
+    this.notify.snapshot()
+  }
+
+  private setContext(agent: AgentRecord, percent: number, max: number | undefined): void {
+    const p = Math.round(percent)
+    const m = typeof max === 'number' && max > 0 ? max : agent.contextMax
+    if (agent.contextPercent === p && agent.contextMax === m) return
+    agent.contextPercent = p
+    agent.contextMax = m
     this.store.save()
     this.notify.snapshot()
   }
