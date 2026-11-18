@@ -161,7 +161,6 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .tab { display: flex; align-items: center; gap: 6px; flex: none; max-width: 220px; padding: 0 6px 0 12px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; border-right: 1px solid var(--border-faint); user-select: none; }
 .tab.dragging { opacity: 0.55; }
 .tab:hover { background: var(--hover); color: var(--text); }
-.tab.selected { color: var(--text); border-bottom-color: var(--border-strong); background: var(--panel2); }
 .tab.current, .tab.current:hover { color: var(--text); background: var(--bg); border-bottom-color: var(--accent); font-weight: 600; }
 .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab .icon { color: var(--faint); }

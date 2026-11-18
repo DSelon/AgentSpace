@@ -75,7 +75,7 @@ export function TabBar(p: Props) {
       <div className="tab-row">
         <span className="tab-kind" title="에이전트 대화"><Icon name="chat" /></span>
         {agentTabs.map((a) => {
-          const cls = (a.id === p.activeAgent ? (p.shown === 'chat' ? 'tab current' : 'tab selected') : 'tab') + (dragKey === a.id ? ' dragging' : '')
+          const cls = (a.id === p.activeAgent ? (p.shown === 'chat' ? 'tab current' : 'tab') : 'tab') + (dragKey === a.id ? ' dragging' : '')
           return (
             <div key={a.id} data-tab={a.id} className={cls} title={a.name} onPointerDown={(e) => startDrag(e, a.id, p.openAgents, p.onReorderAgents)} onClick={() => p.onPickAgent(a.id)} onAuxClick={(e) => e.button === 1 && p.onCloseAgent(a.id)}>
               {a.status === 'running' && !a.awaiting ? <span className="tab-live" /> : <Icon name="bot" />}
@@ -88,7 +88,7 @@ export function TabBar(p: Props) {
       <div className="tab-row">
         <span className="tab-kind" title="파일"><Icon name="file" /></span>
         {p.openFiles.map((rel) => {
-          const cls = (rel === p.activeFile ? (p.shown === 'file' ? 'tab current' : 'tab selected') : 'tab') + (dragKey === rel ? ' dragging' : '')
+          const cls = (rel === p.activeFile ? (p.shown === 'file' ? 'tab current' : 'tab') : 'tab') + (dragKey === rel ? ' dragging' : '')
           return (
             <div key={rel} data-tab={rel} className={cls} title={rel} onPointerDown={(e) => startDrag(e, rel, p.openFiles, p.onReorderFiles)} onClick={() => p.onPickFile(rel)} onAuxClick={(e) => e.button === 1 && p.onCloseFile(rel)}>
               <Icon name="file" />
