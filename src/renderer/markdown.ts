@@ -19,14 +19,15 @@ import sql from 'highlight.js/lib/languages/sql'
 import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
-import { Marked } from 'marked'
+import { Marked, Renderer } from 'marked'
+import { frontmatterHtml, splitFrontmatter } from './frontmatter'
+import { escapeHtml } from './html'
+import { isKeyColumn } from './table'
+
+export { escapeHtml }
 
 const LANGUAGES = { bash, cpp, csharp, css, diff, go, ini, java, javascript, json, kotlin, markdown, powershell, python, rust, sql, typescript, xml, yaml }
 for (const [name, def] of Object.entries(LANGUAGES)) hljs.registerLanguage(name, def)
-
-export function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
 
 const marked = new Marked({
   gfm: true,
@@ -38,6 +39,11 @@ const marked = new Marked({
       const known = language !== '' && hljs.getLanguage(language) !== undefined
       const body = known ? hljs.highlight(text, { language, ignoreIllegals: true }).value : escapeHtml(text)
       return `<pre><code class="hljs${known ? ` language-${escapeHtml(language)}` : ''}">${body}</code></pre>\n`
+    },
+    // 넓은 표는 문서 전체가 아니라 표 안에서만 가로 스크롤되도록 감싼다. 첫 열이 모두 짧은 표만 첫 열을 한 줄로 둔다.
+    table(token) {
+      const key = isKeyColumn([token.header, ...token.rows].map((row) => row[0]?.text ?? ''))
+      return `<div class="md-table${key ? ' md-table-key' : ''}">${Renderer.prototype.table.call(this, token)}</div>\n`
     },
     // 원본 HTML은 실행하지 않고 글자 그대로 보여준다.
     html({ text }) {
@@ -64,9 +70,11 @@ purify.addHook('afterSanitizeAttributes', (node) => {
   }
 })
 
-/** 마크다운을 안전한 HTML 문자열로 변환(원본 HTML은 이스케이프 + 최종 sanitize) */
+/** 마크다운을 안전한 HTML 문자열로 변환(원본 HTML은 이스케이프 + 최종 sanitize). 맨 앞 frontmatter는 라벨/값 표로 표시 */
 export function renderMarkdown(source: string): string {
-  const html = marked.parse(source, { async: false })
+  const fm = splitFrontmatter(source)
+  const body = marked.parse(fm ? fm.body : source, { async: false })
+  const html = (fm ? frontmatterHtml(fm.fields) : '') + body
   return purify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'iframe', 'object', 'embed'], FORBID_ATTR: ['style'] })
 }
 

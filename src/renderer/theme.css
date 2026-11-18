@@ -59,7 +59,6 @@
 
   /* 마크다운/코드 구문 강조 */
   --code-bg: #1b1d20;
-  --code-inline-bg: #2a2d33;
   --hl-text: #d7dae0;
   --hl-comment: #7a8290;
   --hl-keyword: #c792ea;
@@ -70,6 +69,17 @@
   --hl-attr: #56c2d6;
   --hl-add: #4fc08a;
   --hl-del: #ec6a62;
+
+  /* 마크다운 보기 */
+  --md-bg: #1f2125;
+  --md-text: #e3e5e8;
+  --md-label: #9097a1;
+  --md-line: #33363d;
+  --md-th-bg: #282b30;
+  --md-th-line: #41454d;
+  --md-code-bg: #2c2f35;
+  --md-link: #79acf2;
+  --md-link-line: rgba(121, 172, 242, 0.4);
 }
 
 :root[data-theme='light'] {
@@ -119,7 +129,6 @@
   --shadow: rgba(20, 30, 50, 0.2);
 
   --code-bg: #f3f5f8;
-  --code-inline-bg: #e9ecf1;
   --hl-text: #2b3038;
   --hl-comment: #7c8594;
   --hl-keyword: #8a3fc4;
@@ -130,4 +139,15 @@
   --hl-attr: #0f7f91;
   --hl-add: #1a8a58;
   --hl-del: #cf3a33;
+
+  /* 마크다운 보기: 참조(Claude 앱) 화면에서 측정한 값 */
+  --md-bg: #ffffff;
+  --md-text: #191919;
+  --md-label: #666666;
+  --md-line: #ebebeb;
+  --md-th-bg: #f2f2f2;
+  --md-th-line: #e0e0e0;
+  --md-code-bg: #f2f2f2;
+  --md-link: #1757ac;
+  --md-link-line: rgba(23, 87, 172, 0.4);
 }

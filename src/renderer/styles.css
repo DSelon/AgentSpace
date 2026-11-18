@@ -356,17 +356,21 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .code-input:focus { box-shadow: none; }
 .code-input::selection { background: var(--accent-ring-strong); }
 
-/* 마크다운 미리보기(Claude 데스크톱 앱 스타일: 넉넉한 여백, 가벼운 제목, 둥근 카드) */
-.md-scroll { flex: 1; overflow: auto; background: var(--bg); }
-.md { max-width: 760px; margin: 0 auto; padding: 36px 32px 72px; line-height: 1.75; font-size: 15px; color: var(--text); overflow-wrap: anywhere; }
+/* 마크다운 미리보기: 참조 스크린샷(Claude 데스크톱 앱, 같은 파일)에서 측정한 크기·여백·색 */
+.md-scroll { flex: 1; overflow: auto; background: var(--md-bg); }
+.md { max-width: 760px; margin: 0 auto; padding: 37px 22px 72px 23px; font-family: 'Malgun Gothic', sans-serif; line-height: 1.5; font-size: 14px; color: var(--md-text); overflow-wrap: anywhere; }
+.md .md-frontmatter { display: grid; grid-template-columns: 102px minmax(0, 1fr); row-gap: 7px; align-items: baseline; margin: 0 48px 26px 0; padding-bottom: 13px; border-bottom: 1px solid var(--md-line); }
+.md .md-frontmatter dt { padding-right: 8px; font-size: 12px; color: var(--md-label); }
+.md .md-frontmatter dd { margin: 0; }
 .md > :first-child { margin-top: 0; }
-.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { display: block; padding: 0; letter-spacing: -0.01em; color: var(--text); line-height: 1.35; margin: 1.9em 0 0.6em; font-weight: 600; }
-.md h1 { font-size: 1.75em; margin-top: 0.4em; font-weight: 500; }
-.md h2 { font-size: 1.38em; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { display: block; padding: 0; color: var(--md-text); line-height: 1.35; margin: 1.9em 0 0.6em; font-weight: 600; }
+.md h1 { font-size: 26px; margin: 0 0 14px; font-weight: 400; }
+.md h2 { font-size: 20px; margin: 36px 0 10px; font-weight: 400; }
+.md h1 + h2 { margin-top: 0; }
 .md h3 { font-size: 1.16em; }
 .md h4 { font-size: 1em; }
 .md h5, .md h6 { font-size: 0.92em; color: var(--muted); }
-.md p, .md ul, .md ol, .md blockquote, .md pre, .md table, .md details { margin: 0 0 1.1em; }
+.md p, .md ul, .md ol, .md blockquote, .md pre, .md .md-table, .md details { margin: 0 0 1.1em; }
 .md ul, .md ol { padding-left: 1.5em; }
 .md li { margin: 0.3em 0; padding-left: 0.2em; }
 .md li::marker { color: var(--faint); }
@@ -374,18 +378,24 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .md li:has(> input[type='checkbox']) { list-style: none; margin-left: -1.4em; }
 .md input[type='checkbox'] { margin: 0 0.5em 0 0; width: 14px; height: 14px; vertical-align: -2px; accent-color: var(--accent-bg); }
 .md strong { font-weight: 650; }
-.md a { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent-ring-strong); text-underline-offset: 3px; cursor: pointer; }
-.md a:hover { text-decoration-color: var(--accent); }
+.md a { color: var(--md-link); text-decoration: underline; text-decoration-color: var(--md-link-line); text-underline-offset: 3px; cursor: pointer; }
+.md a:hover { text-decoration-color: var(--md-link); }
 .md blockquote { padding: 0.1em 0 0.1em 1.1em; border-left: 3px solid var(--border-strong); color: var(--muted); }
 .md blockquote > :last-child { margin-bottom: 0; }
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 2.2em 0; }
-.md code { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 0.86em; background: var(--code-inline-bg); border: 1px solid var(--border-faint); padding: 0.1em 0.4em; border-radius: 6px; }
+.md code { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 0.9em; background: var(--md-code-bg); padding: 2px 5px; border-radius: 4px; }
 .md pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; overflow: auto; line-height: 1.6; }
 .md pre code { background: transparent; border: 0; padding: 0; font-size: 13px; color: var(--hl-text); }
-.md table { border-collapse: separate; border-spacing: 0; display: block; overflow-x: auto; width: max-content; max-width: 100%; border: 1px solid var(--border); border-radius: 10px; font-size: 0.93em; }
-.md th, .md td { padding: 8px 14px; border-bottom: 1px solid var(--border-faint); }
+.md .md-table { overflow-x: auto; }
+.md table { border-collapse: separate; border-spacing: 0; width: 100%; border: 1px solid var(--md-line); border-radius: 8px; }
+.md th, .md td { padding: 7px 14px 7px 12px; vertical-align: top; min-width: 8em; overflow-wrap: anywhere; border-bottom: 1px solid var(--md-line); }
 .md tr:last-child td { border-bottom: 0; }
-.md th { background: var(--panel2); font-weight: 600; text-align: left; border-bottom: 1px solid var(--border); }
+.md th { padding-top: 5px; padding-bottom: 5px; background: var(--md-th-bg); font-weight: 600; border-bottom: 2px solid var(--md-th-line); }
+.md th:not([align]) { text-align: left; }
+.md :is(th, td):first-child { word-break: keep-all; }
+.md .md-table-key :is(th, td):first-child { min-width: 0; white-space: nowrap; }
+.md th:first-child { border-top-left-radius: 7px; }
+.md th:last-child { border-top-right-radius: 7px; }
 .md img { max-width: 100%; border-radius: 10px; }
 .md .img-blocked { display: inline-flex; align-items: center; gap: 6px; color: var(--faint); border: 1px dashed var(--border); border-radius: 8px; padding: 2px 8px; font-size: 12px; }
 .md .mermaid-card { margin: 0 0 1.4em; }
