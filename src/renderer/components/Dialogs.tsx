@@ -156,7 +156,7 @@ const UsageChips = ({ account, now }: { account: Account; now: number }) => (
       return (
         <span key={k} className="usage-chip" title={`${k === 'five_hour' ? '5시간' : '주간'} · ${v.updated}`}>
           <span>{k === 'five_hour' ? '5시간' : '주간'}</span><b>{v.percent}</b>
-          <span className="chip-reset"><Icon name="clock" size={10} />{v.reset}</span>
+          <span className="chip-reset"><Icon name="clock" size={10} /><span className={v.reset === '--' ? 'reset-time none' : 'reset-time'}>{v.reset}</span></span>
         </span>
       )
     })}
