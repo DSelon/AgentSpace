@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, subagentTree } from './format'
+import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentTree } from './format'
 import type { ActivityEntry, ActivityKind } from '../shared/types'
 
 describe('formatReset', () => {
@@ -67,5 +67,13 @@ describe('modelLabel', () => {
     expect(modelLabel('claude-opus-4-5-20251101', ['opus', 'sonnet'])).toBe('Opus')
     expect(modelLabel('foo-1', ['opus'])).toBe('foo-1')
     expect(modelLabel(undefined, ['opus'])).toBe('—')
+  })
+})
+
+describe('statusView', () => {
+  it('running 중 승인·질문 대기만 대기 중, 그 밖의 비실행 상태는 모두 휴식 중', () => {
+    expect(statusView('running').tone).toBe('work')
+    expect(statusView('running', true).tone).toBe('wait')
+    for (const s of ['idle', 'waiting_limit', 'limited', 'error'] as const) expect(statusView(s, true).tone).toBe('rest')
   })
 })

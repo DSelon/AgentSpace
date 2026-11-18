@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { escapeHtml, isExternalLink, renderMarkdown, sanitizeSvg } from '../markdown'
 
 interface Props {
@@ -10,10 +10,24 @@ interface Props {
 
 let mermaidSeq = 0
 
+const ICON_ATTRS = 'width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"'
+const ZOOM_ICON = `<svg ${ICON_ATTRS}><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`
+const CODE_ICON = `<svg ${ICON_ATTRS}><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>`
+
 /** 마크다운 미리보기. 렌더된 HTML은 sanitize를 거치며, 링크는 외부 브라우저로, 이미지는 프로젝트 안의 파일만 연결한다. */
 export function Markdown({ source, mdRel, dark }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const html = useMemo(() => renderMarkdown(source), [source])
+  const [zoom, setZoom] = useState<string>()
+
+  useEffect(() => {
+    if (zoom === undefined) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setZoom(undefined)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [zoom])
 
   useEffect(() => {
     const root = ref.current
@@ -51,8 +65,8 @@ export function Markdown({ source, mdRel, dark }: Props) {
             primaryColor: tok('--panel2'), primaryTextColor: tok('--text'), primaryBorderColor: tok('--accent'),
             secondaryColor: tok('--hover'), secondaryTextColor: tok('--text'), secondaryBorderColor: tok('--border-strong'),
             tertiaryColor: tok('--panel-sunken'), tertiaryTextColor: tok('--text'), tertiaryBorderColor: tok('--border'),
-            lineColor: tok('--muted'), textColor: tok('--text'), mainBkg: tok('--panel2'), nodeBorder: tok('--accent'),
-            clusterBkg: tok('--panel-sunken'), clusterBorder: tok('--border-strong'), edgeLabelBackground: tok('--panel'),
+            lineColor: tok('--faint'), textColor: tok('--text'), mainBkg: tok('--panel2'), nodeBorder: tok('--accent'),
+            clusterBkg: tok('--panel'), clusterBorder: tok('--border-strong'), titleColor: tok('--md-teal'), edgeLabelBackground: tok('--md-edge-label'),
             noteBkgColor: tok('--select'), noteTextColor: tok('--text'), noteBorderColor: tok('--accent'),
             actorBkg: tok('--panel2'), actorBorder: tok('--accent'), actorTextColor: tok('--text'), actorLineColor: tok('--border-strong'),
             signalColor: tok('--muted'), signalTextColor: tok('--text'), labelBoxBkgColor: tok('--panel2'), labelBoxBorderColor: tok('--border-strong'),
@@ -60,17 +74,21 @@ export function Markdown({ source, mdRel, dark }: Props) {
           },
           // HTML 라벨(foreignObject)은 sanitize에서 지워지므로 SVG 글자로 그린다.
           htmlLabels: false,
-          flowchart: { htmlLabels: false }
+          flowchart: { htmlLabels: false, wrappingWidth: 360, padding: 14, subGraphTitleMargin: { top: 10, bottom: 6 } }
         })
         for (const pre of blocks) {
           if (!alive) return
           const code = pre.textContent ?? ''
           const holder = document.createElement('div')
-          holder.className = 'mermaid-block'
           try {
             const { svg } = await mermaid.render(`mmd-${++mermaidSeq}`, code)
-            holder.innerHTML = sanitizeSvg(svg)
+            holder.className = 'mermaid-card'
+            holder.innerHTML =
+              `<div class="mermaid-tools"><button type="button" data-act="zoom" title="크게 보기" aria-label="크게 보기">${ZOOM_ICON}</button>` +
+              `<button type="button" data-act="code" title="코드 보기" aria-label="코드 보기">${CODE_ICON}</button></div>` +
+              `<div class="mermaid-block">${sanitizeSvg(svg)}</div><pre class="mermaid-code"><code>${escapeHtml(code)}</code></pre>`
           } catch (e) {
+            holder.className = 'mermaid-block'
             holder.innerHTML = `<div><div class="mermaid-error">${escapeHtml((e as Error).message.split('\n')[0])}</div><pre><code>${escapeHtml(code)}</code></pre></div>`
           }
           if (alive) pre.replaceWith(holder)
@@ -83,6 +101,13 @@ export function Markdown({ source, mdRel, dark }: Props) {
   }, [html, mdRel, dark])
 
   const onClick = (e: MouseEvent<HTMLDivElement>): void => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('button[data-act]')
+    const card = btn?.closest<HTMLElement>('.mermaid-card')
+    if (btn && card) {
+      if (btn.dataset.act === 'code') card.classList.toggle('show-code')
+      else setZoom(card.querySelector('.mermaid-block')?.innerHTML)
+      return
+    }
     const a = (e.target as HTMLElement).closest('a')
     if (!a) return
     e.preventDefault()
@@ -90,5 +115,14 @@ export function Markdown({ source, mdRel, dark }: Props) {
     if (isExternalLink(href)) void window.api.openExternal(href)
   }
 
-  return <div key={dark ? 'dark' : 'light'} ref={ref} className="md" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+  return (
+    <>
+      <div key={dark ? 'dark' : 'light'} ref={ref} className="md" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+      {zoom !== undefined && (
+        <div className="backdrop" onClick={() => setZoom(undefined)}>
+          <div className="mermaid-zoom" onClick={(e) => e.stopPropagation()} dangerouslySetInnerHTML={{ __html: zoom }} />
+        </div>
+      )}
+    </>
+  )
 }

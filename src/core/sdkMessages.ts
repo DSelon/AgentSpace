@@ -8,6 +8,8 @@ export type AgentEvent =
   | { kind: 'delta'; text: string; sub?: string }
   | { kind: 'text'; text: string; sub?: string }
   | { kind: 'tool'; name: string; summary: string; sub?: string }
+  /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
+  | { kind: 'toolResult'; id: string }
   | { kind: 'subModel'; sub: string; model: string }
   | { kind: 'assistantError'; error: string }
   | { kind: 'rateLimit'; info: RawRateLimit }
@@ -90,6 +92,13 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
       if (isObj(ev) && ev.type === 'content_block_delta' && isObj(ev.delta) && ev.delta.type === 'text_delta' && typeof ev.delta.text === 'string') {
         out.push(sub ? { kind: 'delta', text: ev.delta.text, sub } : { kind: 'delta', text: ev.delta.text })
       }
+      break
+    }
+
+    case 'user': {
+      const message = msg.message
+      const content = isObj(message) && Array.isArray(message.content) ? message.content : []
+      for (const block of content) if (isObj(block) && block.type === 'tool_result' && typeof block.tool_use_id === 'string') out.push({ kind: 'toolResult', id: block.tool_use_id })
       break
     }
 

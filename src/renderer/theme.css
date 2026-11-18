@@ -47,6 +47,8 @@
   --ok: #4fc08a;
   --ok-tint: rgba(79, 192, 138, 0.14);
   --folder: #c9a352;
+  --md-teal: #4fb3bf;
+  --md-edge-label: #3a352c;
 
   /* 기타 */
   --scroll: #3a3e46;
@@ -106,6 +108,8 @@
   --ok: #1a8a58;
   --ok-tint: rgba(26, 138, 88, 0.12);
   --folder: #b0801a;
+  --md-teal: #1c7f8c;
+  --md-edge-label: #f3ede2;
 
   --scroll: #c3c8d0;
   --scroll-hover: #a9afb9;

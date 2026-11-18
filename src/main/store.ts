@@ -48,7 +48,7 @@ const MAX_ITEMS = 1000
 export class Store {
   data: PersistedState
   /** 실행 중에만 의미 있는 에이전트 상태(저장하지 않음) */
-  runtime = new Map<string, { status: AgentStatus; waitUntil?: number }>()
+  runtime = new Map<string, { status: AgentStatus; waitUntil?: number; awaiting?: boolean }>()
   private timer: NodeJS.Timeout | undefined
 
   constructor(private file: string) {

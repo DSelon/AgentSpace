@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState, type MouseEvent } from 'react'
 import { AVATAR_PRESETS, EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
-import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, modelLabel, STATUS_LABEL, subagentTree, SUBAGENT_LABEL, type LogFilter } from '../format'
+import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, modelLabel, statusView, subagentTree, SUBAGENT_LABEL, type LogFilter } from '../format'
 import { LogDialog, useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 import { Popover } from './Popover'
@@ -127,7 +127,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                   </button>
                 </span>
               </span>
-              <span className={`status ${a.status}`}>{STATUS_LABEL[a.status]}</span>
+              <span className={`status ${statusView(a.status, a.awaiting).tone}`}>{statusView(a.status, a.awaiting).label}</span>
               <button
                 className="icon-btn ghost"
                 title="에이전트 삭제"

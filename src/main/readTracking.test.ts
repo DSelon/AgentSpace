@@ -6,7 +6,7 @@ import { coalesce } from '../core/coalesce'
 import type { FileMark } from '../shared/types'
 import { FileService } from './fileService'
 import type { Store } from './store'
-import { buildToolHooks } from './toolHooks'
+import { AwaitingTracker, buildToolHooks } from './toolHooks'
 
 /**
  * 사용자 재현: 에이전트가 상대경로 'HANDOFF.md'를 Read했는데 파일 디렉토리 '작업 중' 열에 안 뜬다.
@@ -72,6 +72,35 @@ describe('Read가 파일 디렉토리 작업 중 열에 표시된다', () => {
     await hooks.PreToolUse![0].hooks[0]({ ...base, tool_use_id: 'toolu_02', agent_id: 'sub', effort: { level: 'low' } } as never, 'toolu_02', { signal })
     expect(seen).toEqual(['high'])
     expect(subSeen).toEqual(['sub:low'])
+  })
+
+  it('대기 표시는 도구별로 관리: 병렬 도구가 서로 풀지 않고, 훅 없이 tool_result(is_error)만 와도 해제', async () => {
+    const seen: boolean[] = []
+    const awaiting = new AwaitingTracker((w) => seen.push(w))
+    const hooks = buildToolHooks(service, project, agent, undefined, undefined, awaiting)
+    const signal = new AbortController().signal
+    // PermissionRequest 입력에는 tool_use_id가 없고 두 번째 인자가 실제 id
+    const call = (event: 'PreToolUse' | 'PermissionRequest' | 'PostToolUse' | 'PostToolUseFailure' | 'PermissionDenied', id: string) => {
+      const { tool_use_id: _omit, ...input } = hookInput('PreToolUse', 'a.txt')
+      void _omit
+      return hooks[event]![0].hooks[0](({ ...input, ...(event === 'PermissionRequest' ? {} : { tool_use_id: id }) }) as never, id, { signal })
+    }
+    // Bash 2개(승인 필요)+Read 1개 병렬: Bash는 Pre→Request 뒤 즉시 거부(tool_result is_error만 도착)
+    await call('PreToolUse', 'b1'); await call('PreToolUse', 'b2'); await call('PreToolUse', 'r1')
+    await call('PermissionRequest', 'b1'); await call('PermissionRequest', 'b2')
+    await call('PostToolUse', 'r1') // Read 종료는 대기를 풀지 않는다
+    expect(seen).toEqual([true])
+    awaiting.remove('b1') // tool_result(b1, is_error)
+    expect(seen).toEqual([true])
+    awaiting.remove('b2')
+    expect(seen).toEqual([true, false])
+    // 없는/중복 id 제거와 id 없는 요청은 무시
+    awaiting.remove('b2'); awaiting.add(undefined); awaiting.remove(undefined)
+    expect(seen).toEqual([true, false])
+    // 훅 경로(Failure·Denied)도 해제
+    await call('PermissionRequest', 'x1'); await call('PostToolUseFailure', 'x1')
+    await call('PermissionRequest', 'x2'); await call('PermissionDenied', 'x2')
+    expect(seen).toEqual([true, false, true, false, true, false])
   })
 
   it('절대 경로(Windows 역슬래시)도 같은 키로 표시', async () => {

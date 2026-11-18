@@ -78,7 +78,7 @@ export function TabBar(p: Props) {
           const cls = (a.id === p.activeAgent ? (p.shown === 'chat' ? 'tab current' : 'tab selected') : 'tab') + (dragKey === a.id ? ' dragging' : '')
           return (
             <div key={a.id} data-tab={a.id} className={cls} title={a.name} onPointerDown={(e) => startDrag(e, a.id, p.openAgents, p.onReorderAgents)} onClick={() => p.onPickAgent(a.id)} onAuxClick={(e) => e.button === 1 && p.onCloseAgent(a.id)}>
-              {a.status === 'running' ? <span className="tab-live" /> : <Icon name="bot" />}
+              {a.status === 'running' && !a.awaiting ? <span className="tab-live" /> : <Icon name="bot" />}
               <span className="tab-label">{a.name}</span>
               <button className="icon-btn tab-close" title="닫기" aria-label="닫기" onClick={(e) => { e.stopPropagation(); p.onCloseAgent(a.id) }}><Icon name="close" size={12} /></button>
             </div>

@@ -58,6 +58,14 @@ describe('normalizeSdkMessage', () => {
       { kind: 'tool', name: 'Write', summary: 'a.ts' }
     ])
   })
+  it('user 메시지의 tool_result(is_error 포함)는 toolResult로', () => {
+    const events = normalizeSdkMessage({
+      type: 'user',
+      parent_tool_use_id: null,
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b1', is_error: true, content: 'requires approval' }, { type: 'text', text: 'x' }] }
+    })
+    expect(events).toEqual([{ kind: 'toolResult', id: 'b1' }])
+  })
   it('assistant error 필드는 assistantError로', () => {
     const events = normalizeSdkMessage({ type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', message: { content: [] } })
     expect(events).toEqual([{ kind: 'assistantError', error: 'rate_limit' }])

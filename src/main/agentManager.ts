@@ -10,7 +10,7 @@ import { normalizeSdkMessage, type AgentEvent } from '../core/sdkMessages'
 import { AVATAR_PRESETS, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, MODEL_CHOICES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ChatItem, type PushEvent, type SubagentMeta } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
-import { buildToolHooks } from './toolHooks'
+import { AwaitingTracker, buildToolHooks } from './toolHooks'
 import { hasSession, transferSession } from './sessionTransfer'
 import type { AgentRecord, Store } from './store'
 
@@ -58,7 +58,7 @@ export class AgentManager {
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, model: a.model, effort: a.effort, avatar: a.avatar, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT }
+      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatar: a.avatar, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT }
     })
   }
 
@@ -281,6 +281,7 @@ export class AgentManager {
       })()
     }
 
+    const awaiting = new AwaitingTracker((waiting) => this.setAwaiting(agent.id, waiting))
     const options: Options = {
       cwd: project,
       additionalDirectories: dirs.length > 0 ? dirs : undefined,
@@ -294,7 +295,7 @@ export class AgentManager {
       allowedTools: ['Read', 'Glob', 'Grep'],
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       abortController: abort,
-      hooks: buildToolHooks(this.files, project, agent, (level) => this.setEffort(agent, level), (subId, level) => this.setSubEffort(agent.id, subId, level))
+      hooks: buildToolHooks(this.files, project, agent, (level) => this.setEffort(agent, level), (subId, level) => this.setSubEffort(agent.id, subId, level), awaiting)
     }
 
     const q = query({ prompt, options })
@@ -327,6 +328,9 @@ export class AgentManager {
               else this.subItem(ev.sub, kind, text, tool)
               break
             }
+            case 'toolResult':
+              awaiting.remove(ev.id)
+              break
             case 'subModel':
               this.setSubagent(agent.id, this.subByTool.get(ev.sub), (s) => (s.model === ev.model ? false : ((s.model = ev.model), true)))
               break
@@ -485,6 +489,14 @@ export class AgentManager {
     const t = this.timers.get(agentId)
     if (t) clearTimeout(t)
     this.timers.delete(agentId)
+  }
+
+  /** 권한 승인·질문 대기 표시. 실행 중일 때만 반영하며, setStatus가 runtime을 덮어쓰므로 중단·오류·종료 시 자동으로 해제된다. */
+  private setAwaiting(agentId: string, awaiting: boolean): void {
+    const rt = this.store.runtime.get(agentId)
+    if (!rt || rt.status !== 'running' || !!rt.awaiting === awaiting) return
+    this.store.runtime.set(agentId, { ...rt, awaiting })
+    this.notify.snapshot()
   }
 
   private setStatus(agentId: string, status: AgentStatus, waitUntil?: number): void {

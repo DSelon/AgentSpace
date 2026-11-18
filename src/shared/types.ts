@@ -120,6 +120,8 @@ export interface AgentMeta {
   status: AgentStatus
   /** 대기 중일 때 재개 예정 시각 */
   waitUntil?: number
+  /** 실행 중(running) 권한 승인·사용자 질문 응답을 기다리는 중. 표시만 '대기 중'으로 바뀌고 status는 running 그대로 */
+  awaiting?: boolean
   /** 실행에서 확인한 모델 이름(SDK init 메시지). 아직 실행 전이면 없음 */
   model?: string
   /** 실행에서 확인한 추론 강도(훅 입력의 effort.level). 모델이 지원하지 않거나 아직 도구를 쓰지 않았으면 없음 */

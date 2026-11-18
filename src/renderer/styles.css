@@ -67,7 +67,7 @@ h3 { margin: 0; padding: 12px 14px 8px; font-size: 11px; font-weight: 600; lette
 .usage-refresh { padding: 3px; color: var(--muted); border-color: transparent; background: transparent; }
 .meter-reset { display: flex; align-items: center; justify-content: flex-start; gap: 3px; font-size: 11px; color: var(--muted); margin-left: auto; width: 46px; flex: none; }
 .reset-time { flex: 1; min-width: 0; }
-.reset-time.none { text-align: center; }
+.reset-time.none { text-align: center; position: relative; top: -2px; }
 .limit-badge { font-size: 11px; padding: 1px 8px; border-radius: 9px; color: var(--warn); background: var(--warn-tint); }
 
 .body { flex: 1; display: grid; min-height: 0; position: relative; }
@@ -120,7 +120,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .agent:hover .icon-btn, .agent.selected .icon-btn { opacity: 1; }
 .status { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
 .status.running { color: var(--ok); background: var(--ok-tint); }
-.status.waiting_limit, .status.limited { color: var(--warn); background: var(--warn-tint); }
+.status.rest { color: var(--err); background: var(--err-tint); }
+.status.work { color: var(--ok); background: var(--ok-tint); }
+.status.wait { color: var(--warn); background: var(--warn-tint); }
 .status.error { color: var(--err); background: var(--err-tint); }
 .log-list { scrollbar-gutter: stable; }
 .log-list li.log-item { display: grid; grid-template-columns: 50px 14px minmax(0, 1fr) 74px; align-items: center; gap: 6px; height: 24px; padding: 0 14px; font-size: 11px; white-space: nowrap; border-bottom: 1px solid var(--border-faint); cursor: pointer; }
@@ -323,7 +325,7 @@ select option { background: var(--panel); color: var(--text); }
 .md { max-width: 760px; margin: 0 auto; padding: 36px 32px 72px; line-height: 1.75; font-size: 15px; color: var(--text); overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { display: block; padding: 0; letter-spacing: -0.01em; color: var(--text); line-height: 1.35; margin: 1.9em 0 0.6em; font-weight: 600; }
-.md h1 { font-size: 1.75em; margin-top: 0.4em; }
+.md h1 { font-size: 1.75em; margin-top: 0.4em; font-weight: 500; }
 .md h2 { font-size: 1.38em; }
 .md h3 { font-size: 1.16em; }
 .md h4 { font-size: 1em; }
@@ -350,8 +352,22 @@ select option { background: var(--panel); color: var(--text); }
 .md th { background: var(--panel2); font-weight: 600; text-align: left; border-bottom: 1px solid var(--border); }
 .md img { max-width: 100%; border-radius: 10px; }
 .md .img-blocked { display: inline-flex; align-items: center; gap: 6px; color: var(--faint); border: 1px dashed var(--border); border-radius: 8px; padding: 2px 8px; font-size: 12px; }
-.md .mermaid-block { display: flex; justify-content: center; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 24px 20px; margin: 0 0 1.4em; overflow: auto; }
+.md .mermaid-card { margin: 0 0 1.4em; }
+.md .mermaid-tools { display: flex; justify-content: flex-end; gap: 4px; margin-bottom: 4px; }
+.md .mermaid-tools button { padding: 3px; border-color: transparent; background: transparent; color: var(--muted); display: inline-flex; }
+.md .mermaid-tools button:hover { background: var(--hover); color: var(--text); }
+.md .mermaid-block { display: flex; justify-content: center; background: var(--panel); border: 1px solid var(--border-faint); border-radius: 16px; padding: 24px 20px; overflow: auto; }
 .md .mermaid-block svg { max-width: 100%; height: auto; }
+:is(.md .mermaid-block, .mermaid-zoom) .cluster rect { filter: none !important; fill: none !important; stroke: var(--border-strong) !important; stroke-width: 1px !important; }
+:is(.md .mermaid-block, .mermaid-zoom) .node rect, :is(.md .mermaid-block, .mermaid-zoom) .node polygon, :is(.md .mermaid-block, .mermaid-zoom) .node path { stroke-width: 1px !important; filter: none !important; }
+:is(.md .mermaid-block, .mermaid-zoom) .flowchart-link { stroke: var(--faint) !important; stroke-width: 1.2px !important; }
+:is(.md .mermaid-block, .mermaid-zoom) marker path { fill: var(--faint) !important; stroke: var(--faint) !important; }
+:is(.md .mermaid-block, .mermaid-zoom) .edgeLabel rect { fill: var(--md-edge-label) !important; opacity: 1 !important; }
+.md .mermaid-code { display: none; margin: 0; }
+.md .mermaid-card.show-code .mermaid-block { display: none; }
+.md .mermaid-card.show-code .mermaid-code { display: block; }
+.mermaid-zoom { width: min(1100px, 94vw); max-height: 90vh; overflow: auto; background: var(--panel); border: 1px solid var(--border-faint); border-radius: 16px; padding: 28px; box-shadow: 0 16px 48px var(--shadow); }
+.mermaid-zoom svg { display: block; margin: 0 auto; width: min(100%, 760px); max-width: none; height: auto; }
 .md pre.mermaid-src { color: var(--muted); }
 .md .mermaid-error { color: var(--err); font-size: 12px; margin-bottom: 6px; }
 .hljs { color: var(--hl-text); }
@@ -367,3 +383,7 @@ select option { background: var(--panel); color: var(--text); }
 .hljs-addition { color: var(--hl-add); }
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: 700; }
+.suggest { position: absolute; z-index: 3; min-width: 160px; max-width: 360px; padding: 4px; background: var(--panel); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow); font-family: Consolas, 'Cascadia Mono', monospace; font-size: 13px; line-height: 20px; }
+.suggest-item { padding: 1px 8px; border-radius: 5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.suggest-item b { color: var(--accent); font-weight: 700; }
+.suggest-item.on { background: var(--select); color: var(--text); }

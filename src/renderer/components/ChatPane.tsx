@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
 import type { AgentMeta, Attachment, ChatItem, CommandInfo } from '../../shared/types'
-import { formatWhen, matchCommands, slashQuery, STATUS_LABEL } from '../format'
+import { formatWhen, matchCommands, slashQuery, statusView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 
@@ -150,7 +150,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
     <div className="chat">
       <div className="chat-head">
         <strong>{agent.name}</strong>
-        <span className={`status ${agent.status}`}>{STATUS_LABEL[agent.status]}</span>
+        <span className={`status ${statusView(agent.status, agent.awaiting).tone}`}>{statusView(agent.status, agent.awaiting).label}</span>
         {agent.waitUntil !== undefined && <span className="muted">재개 예정 {formatWhen(agent.waitUntil)}</span>}
         {!readOnly && busy && <button onClick={() => void api.stopAgent(agent.id)}>중단</button>}
         {!readOnly && !busy && agent.status !== 'idle' && <button onClick={() => void api.stopAgent(agent.id)}>대기 취소</button>}

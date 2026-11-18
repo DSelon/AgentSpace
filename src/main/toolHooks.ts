@@ -15,19 +15,40 @@ interface ToolHookInput {
   agent_id?: string
 }
 
+/**
+ * 승인·질문 응답을 기다리는 도구 id 집합. 비어 있지 않으면 대기 중이며, 상태가 바뀔 때만 onChange를 부른다.
+ * 앱에 canUseTool이 없어 승인이 필요한 도구는 즉시 거부되고 PostToolUseFailure·PermissionDenied가 오지 않을 수 있으므로,
+ * agentManager가 스트림의 tool_result(is_error 포함)로도 remove한다. 실행마다 새로 만든다.
+ */
+export class AwaitingTracker {
+  private ids = new Set<string>()
+  constructor(private onChange: (waiting: boolean) => void) {}
+  add(id: string | undefined): void {
+    if (id === undefined || id === '') return
+    const before = this.ids.size > 0
+    this.ids.add(id)
+    if (!before) this.onChange(true)
+  }
+  remove(id: string | undefined): void {
+    if (id === undefined || !this.ids.delete(id)) return
+    if (this.ids.size === 0) this.onChange(false)
+  }
+}
+
 /** Agent SDK 훅 입력(PreToolUse/PostToolUse/PostToolUseFailure)을 파일 추적기 호출로 연결한다. 훅 오류가 에이전트를 막지 않도록 삼킨다. */
 export function buildToolHooks(
   tracker: ToolTracker,
   project: string,
   agent: { id: string; name: string },
   onEffort?: (level: string) => void,
-  onSubEffort?: (subagentId: string, level: string) => void
+  onSubEffort?: (subagentId: string, level: string) => void,
+  awaiting?: AwaitingTracker
 ): NonNullable<Options['hooks']> {
   const hook =
-    (fn: (input: ToolHookInput) => void): HookCallback =>
-    async (input) => {
+    (fn: (input: ToolHookInput, toolUseId?: string) => void): HookCallback =>
+    async (input, toolUseId) => {
       try {
-        fn(input as unknown as ToolHookInput)
+        fn(input as unknown as ToolHookInput, toolUseId)
       } catch (e) {
         console.error('hook 처리 오류', e)
       }
@@ -48,7 +69,11 @@ export function buildToolHooks(
         ]
       }
     ],
-    PostToolUse: [{ hooks: [hook((i) => i.tool_use_id !== undefined && tracker.onToolEnd(i.tool_use_id, true))] }],
-    PostToolUseFailure: [{ hooks: [hook((i) => i.tool_use_id !== undefined && tracker.onToolEnd(i.tool_use_id, false))] }]
+    PostToolUse: [{ hooks: [hook((i) => { awaiting?.remove(i.tool_use_id); if (i.tool_use_id !== undefined) tracker.onToolEnd(i.tool_use_id, true) })] }],
+    PostToolUseFailure: [{ hooks: [hook((i) => { awaiting?.remove(i.tool_use_id); if (i.tool_use_id !== undefined) tracker.onToolEnd(i.tool_use_id, false) })] }],
+    // 대기는 해당 도구의 PostToolUse·PostToolUseFailure·PermissionDenied·tool_result(agentManager)에서만 풀린다(병렬 도구의 PreToolUse로는 풀리지 않음).
+    // 권한 승인 요청·질문(AskUserQuestion 등) 대기 구간. 결정은 내리지 않고(continue) 표시만 바꾼다.
+    PermissionRequest: [{ hooks: [hook((i, id) => awaiting?.add(id ?? i.tool_use_id))] }],
+    PermissionDenied: [{ hooks: [hook((i, id) => awaiting?.remove(id ?? i.tool_use_id))] }]
   }
 }
