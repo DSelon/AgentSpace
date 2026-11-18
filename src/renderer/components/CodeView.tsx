@@ -159,7 +159,7 @@ export function CodeView({ rel, text, onChange, onSave }: Props) {
                   setSuggest({ ...suggest, index: (suggest.index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n })
                   return
                 }
-                if (e.key === 'Enter' || e.key === 'Tab') {
+                if (e.key === 'Tab') {
                   e.preventDefault()
                   accept(suggest.items[suggest.index])
                   return
