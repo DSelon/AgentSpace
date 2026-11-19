@@ -1,6 +1,10 @@
 import { accountLabel } from '../core/accountLabel'
 import { randomUUID } from 'node:crypto'
-import { query, type EffortLevel, type Options, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import fs from 'node:fs'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { query, type EffortLevel, type Options, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { InputStream } from '../core/inputStream'
+import { killTree, killTreeSync } from './processTree'
 import { buildContent } from '../core/attachments'
 import { decideOnLimit, decideOnWake } from '../core/limitFlow'
 import { nextResetAt } from '../core/resets'
@@ -25,13 +29,30 @@ interface Outgoing {
   attachments: Attachment[]
 }
 
-type RunOutcome = { kind: 'done' } | { kind: 'limit'; resetsAt?: number }
+/** 에이전트 1개당 상시 실행되는 claude 프로세스(스트리밍 입력 query 1개) */
+interface Session {
+  account: Account
+  q: Query
+  input: InputStream<SDKUserMessage>
+  proc: { child?: ChildProcess }
+  /** 한 턴(사용자 메시지 1개 → result)이 진행 중 */
+  busy: boolean
+  /** 중단(interrupt)을 요청했고 결과를 기다리는 중 */
+  interrupted: boolean
+  /** 우리가 닫는 중(정상 종료/재시작) */
+  closing: boolean
+  dirs: Set<string>
+}
 
 const MAX_SUB_ITEMS = 500
 const MAX_TIMER_MS = 2 ** 31 - 1
+const START_STAGGER_MS = 150
+const INTERRUPT_GRACE_MS = 8000
 
 export class AgentManager {
-  private runs = new Map<string, { abort: AbortController; close: () => void }>()
+  private sessions = new Map<string, Session>()
+  /** 예기치 않은 종료 후 자동 재시작 횟수(턴이 정상 끝나면 초기화) */
+  private crashes = new Map<string, number>()
   private timers = new Map<string, NodeJS.Timeout>()
   /** 한도 때문에 시작하지 못한 사용자 메시지. 자동 재개 때 재개 메시지 대신 보낸다. */
   private unsent = new Map<string, Outgoing>()
@@ -76,7 +97,118 @@ export class AgentManager {
     list.push(agent)
     this.store.save()
     this.notify.snapshot()
+    this.startSession({ project, agent })
     return agent.id
+  }
+
+  // ---------- 상시 프로세스 수명 ----------
+
+  /** 앱 시작 시: 모든 프로젝트의 모든 에이전트 프로세스를 시작한다(부하 분산을 위해 조금씩 간격을 둔다). */
+  async startAll(): Promise<void> {
+    for (const project of this.store.data.projects) {
+      for (const agent of [...this.store.agentsOf(project)]) {
+        if (this.startSession({ project, agent })) await new Promise((r) => setTimeout(r, START_STAGGER_MS))
+      }
+    }
+  }
+
+  /** 프로젝트를 추가했을 때: 그 프로젝트의 에이전트를 모두 시작 */
+  startProject(project: string): void {
+    for (const agent of this.store.agentsOf(project)) this.startSession({ project, agent })
+  }
+
+  /** 프로젝트를 제거할 때: 그 프로젝트의 에이전트 프로세스를 모두 종료 */
+  stopProject(project: string): void {
+    for (const a of this.store.agentsOf(project)) {
+      this.stop(a.id)
+      this.closeSession(a.id)
+    }
+  }
+
+  /** 계정 전환 시: 모든 에이전트를 새로 시작한다. 작업 중이던 에이전트는 중단된다(except는 호출자가 직접 처리). */
+  restartAll(exceptId?: string, onlyIdle = false): void {
+    for (const project of this.store.data.projects) {
+      for (const agent of this.store.agentsOf(project)) {
+        if (agent.id === exceptId || (onlyIdle && (this.sessions.get(agent.id)?.busy || this.unsent.has(agent.id) || this.timers.has(agent.id) || ['waiting_limit', 'limited'].includes(this.store.runtime.get(agent.id)?.status ?? '')))) continue
+        this.restartSession({ project, agent })
+      }
+    }
+  }
+
+  /** 세션을 닫고(작업 중이면 중단 표시) 현재 활성 계정으로 새로 연다. 대기·한도 상태는 해제한다. */
+  private restartSession(loc: Located, fresh = false): void {
+    const id = loc.agent.id
+    const s = this.sessions.get(id)
+    this.cancelTimer(id)
+    this.waitAccount.delete(id)
+    if (s?.busy) this.item(loc, 'system', '계정 전환으로 작업을 중단했습니다.')
+    this.closeSession(id)
+    if (fresh) delete loc.agent.sessionId
+    this.setStatus(id, 'idle')
+    this.startSession(loc)
+    // 중단 직후·한도 대기 중에 쌓인 메시지는 버리지 않고 새 프로세스로 보낸다
+    const pending = this.unsent.get(id) ?? this.queue.get(id)?.shift()
+    this.unsent.delete(id)
+    if (pending) void this.dispatch(loc, pending)
+  }
+
+  /** 프로세스를 시작한다. 이미 있거나, 활성 계정이 없거나, 프로젝트 폴더가 없으면 시작하지 않고 false. */
+  private startSession(loc: Located): boolean {
+    const { agent, project } = loc
+    if (this.sessions.has(agent.id)) return false
+    const account = this.accounts.active()
+    if (!account || !account.loggedIn || !fs.existsSync(project)) return false
+    this.prepareSession(loc, account)
+    agent.lastAccountId = account.id
+
+    const input = new InputStream<SDKUserMessage>()
+    const abort = new AbortController()
+    const holder: { child?: ChildProcess } = {}
+    const awaiting = new AwaitingTracker((waiting) => this.setAwaiting(agent.id, waiting))
+    const options: Options = {
+      cwd: project,
+      title: agent.sessionId ? undefined : agent.name,
+      // 내장 ListAgents에 이 이름으로 보이도록 프로세스에도 이름을 준다(같은 계정 폴더·같은 cwd일 때 서로 보인다)
+      extraArgs: { name: agent.name },
+      env: this.accounts.envFor(account),
+      resume: agent.sessionId,
+      model: agent.modelSetting ?? DEFAULT_MODEL,
+      effort: (agent.effortSetting ?? DEFAULT_EFFORT) as EffortLevel,
+      includePartialMessages: true,
+      thinking: { type: 'adaptive', display: 'summarized' }, // 생각 내용을 받아 입력란 위에 보여 주기 위해 요약본을 요청한다
+      permissionMode: 'acceptEdits', // 설정 UI 없이 고정(파일 편집 자동 승인)
+      allowedTools: ['Read', 'Glob', 'Grep'],
+      systemPrompt: { type: 'preset', preset: 'claude_code' },
+      abortController: abort,
+      // 프로세스를 직접 띄워 PID를 알아 둔다(종료 때 자식까지 확실히 정리하기 위해)
+      spawnClaudeCodeProcess: (o) => {
+        const child = spawn(o.command, o.args, { cwd: o.cwd, env: o.env as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, signal: o.signal })
+        holder.child = child
+        return child
+      },
+      hooks: buildToolHooks(this.files, project, agent, (level) => this.setEffort(agent, level), (subId, level) => this.setSubEffort(agent.id, subId, level), awaiting)
+    }
+    const session: Session = { account, q: query({ prompt: input, options }), input, proc: holder, busy: false, interrupted: false, closing: false, dirs: new Set() }
+    this.sessions.set(agent.id, session)
+    this.store.save()
+    void this.pump(loc, session, awaiting)
+    return true
+  }
+
+  /** 프로세스를 종료한다(입력 종료 → 잠시 뒤에도 살아 있으면 프로세스 트리 강제 종료). */
+  private closeSession(agentId: string): void {
+    const s = this.sessions.get(agentId)
+    if (!s) return
+    this.sessions.delete(agentId)
+    s.closing = true
+    s.input.end()
+    const child = s.proc.child
+    try {
+      s.q.close()
+    } catch {
+      /* 무시 */
+    }
+    if (child?.pid) setTimeout(() => child.exitCode === null && killTree(child.pid), 3000).unref()
   }
 
   rename(agentId: string, name: string): void {
@@ -105,6 +237,12 @@ export class AgentManager {
     apply('avatar', patch.avatar)
     apply('modelSetting', patch.model)
     apply('effortSetting', patch.effort)
+    const s = this.sessions.get(agentId)
+    if (s) {
+      // 상시 프로세스에는 바로 적용한다(진행 중인 턴이 있으면 다음 응답부터)
+      if (patch.model !== undefined) void s.q.setModel(loc.agent.modelSetting ?? DEFAULT_MODEL).catch(() => undefined)
+      if (patch.effort !== undefined) void s.q.applyFlagSettings({ effortLevel: (loc.agent.effortSetting ?? DEFAULT_EFFORT) as EffortLevel }).catch(() => undefined)
+    }
     this.store.save()
     this.notify.snapshot()
   }
@@ -113,6 +251,7 @@ export class AgentManager {
   delete(agentId: string): void {
     const loc = this.locate(agentId)
     this.stop(agentId)
+    this.closeSession(agentId)
     const list = this.store.agentsOf(loc.project)
     list.splice(list.indexOf(loc.agent), 1)
     this.store.runtime.delete(agentId)
@@ -128,7 +267,17 @@ export class AgentManager {
     clearTimeout(this.resetTimer)
     for (const t of this.timers.values()) clearTimeout(t)
     this.timers.clear()
-    for (const r of this.runs.values()) r.close()
+    for (const s of this.sessions.values()) {
+      s.closing = true
+      s.input.end()
+      try {
+        s.q.close()
+      } catch {
+        /* 무시 */
+      }
+      killTreeSync(s.proc.child?.pid) // 종료 중에는 기다릴 수 없으니 즉시 트리째 정리
+    }
+    this.sessions.clear()
   }
 
   // ---------- 계정 한도 초기화 기록 ----------
@@ -154,12 +303,12 @@ export class AgentManager {
 
   // ---------- 메시지 전송 / 중단 ----------
 
-  /** 실행을 시작하고 바로 반환한다(진행 상황은 이벤트로 전달). */
+  /** 메시지를 에이전트 프로세스에 보내고 바로 반환한다(진행 상황은 이벤트로 전달). */
   send(agentId: string, text: string, attachments: Attachment[] = []): void {
     const loc = this.locate(agentId)
     const prompt = text.trim()
     if (!prompt && attachments.length === 0) return
-    const busy = this.runs.has(agentId)
+    const busy = this.sessions.get(agentId)?.busy === true
     const isClear = prompt === '/clear' && attachments.length === 0
     if (busy && isClear) throw new Error('작업 중에는 /clear를 사용할 수 없습니다. 먼저 중단하세요.')
     this.cancelTimer(agentId)
@@ -172,141 +321,143 @@ export class AgentManager {
     const images = attachments.filter(isImage).map((a) => a.thumb as string)
     this.item(loc, 'user', prompt, undefined, files.length > 0 ? files : undefined, images.length > 0 ? images : undefined)
     const out = { text: prompt, attachments: attachments.map(({ thumb: _t, ...a }) => a) }
-    if (busy) {
+    if (busy || this.sessions.get(agentId)?.interrupted) {
       const q = this.queue.get(agentId) ?? []
       q.push(out)
       this.queue.set(agentId, q)
       return
     }
-    void this.execute(loc, out)
+    void this.dispatch(loc, out)
   }
 
-  /** /clear: 화면의 대화 내역을 비우고 SDK 세션도 끊는다(다음 메시지는 새 세션으로 시작). SDK에는 보내지 않는다. */
+  /** /clear: 화면의 대화 내역을 비우고 세션도 끊는다(프로세스를 새 세션으로 다시 연다). */
   private clear(loc: Located): void {
     const { agent } = loc
-    this.unsent.delete(agent.id)
-    this.queue.delete(agent.id)
-    this.waitAccount.delete(agent.id)
     agent.items = []
-    delete agent.sessionId
     delete agent.lastAccountId
     delete agent.contextPercent
     this.store.save()
-    this.setStatus(agent.id, 'idle')
+    this.restartSession(loc, true)
     this.notify.push({ type: 'cleared', agentId: agent.id })
   }
 
+  /** 진행 중인 작업만 중단한다(프로세스는 유지). */
   stop(agentId: string): void {
     this.cancelTimer(agentId)
     this.unsent.delete(agentId)
     this.queue.delete(agentId)
-    const run = this.runs.get(agentId)
-    if (run) {
-      run.abort.abort()
-      run.close()
-    } else if (this.store.runtime.get(agentId)?.status !== undefined) {
+    const s = this.sessions.get(agentId)
+    if (s?.busy && !s.interrupted) {
+      s.interrupted = true
+      void s.q.interrupt().catch(() => undefined)
+      // 중단 결과가 오지 않으면 프로세스를 새로 연다
+      setTimeout(() => {
+        const loc = this.store.findAgent(agentId)
+        if (loc && this.sessions.get(agentId) === s && s.interrupted) {
+          this.item(loc, 'system', '작업을 중단했습니다.')
+          s.busy = false
+          this.restartSession(loc)
+        }
+      }, INTERRUPT_GRACE_MS).unref()
+    } else if (!s && this.store.runtime.get(agentId)?.status !== undefined) {
       this.setStatus(agentId, 'idle')
     }
   }
 
-  // ---------- 실행 루프 ----------
+  // ---------- 전달 / 턴 처리 ----------
 
-  private async execute(loc: Located, first: Outgoing): Promise<void> {
-    let out = first
-    let account = this.accounts.active()
+  /** 활성 계정의 프로세스에 메시지를 한 턴으로 보낸다. 계정이 없거나 한도면 처리한다. */
+  private async dispatch(loc: Located, first: Outgoing): Promise<void> {
+    const id = loc.agent.id
+    const out = first
     try {
       for (;;) {
+        const account = this.accounts.active()
         if (!account) {
           this.item(loc, 'system', '등록된 계정이 없습니다. 상단의 계정 메뉴에서 계정을 등록하고 로그인하세요.')
-          this.queue.delete(loc.agent.id)
-          this.setStatus(loc.agent.id, 'error')
+          this.queue.delete(id)
+          this.setStatus(id, 'error')
           return
         }
         if (isLimited(account, Date.now())) {
           // 이미 한도인 계정이 활성 상태: 새 도달 기록 없이 후속 처리만
-          this.unsent.set(loc.agent.id, out)
+          this.unsent.set(id, out)
           const next = this.afterLimit(loc, account)
           if (!next) return
-          this.unsent.delete(loc.agent.id)
-          account = next
+          this.unsent.delete(id)
           continue
         }
-
-        const outcome = await this.runOnce(loc, account, out)
-        if (outcome.kind === 'done') break
-
-        const until = this.accounts.markLimited(account.id, outcome.resetsAt, Date.now())
-        this.store.addLog(loc.project, {
-          kind: 'limit_reached',
-          text: `사용량 한도 도달: ${accountLabel(account)} (초기화 예정 ${new Date(until).toLocaleString()})`,
-          agentName: loc.agent.name
-        })
-        this.sweepResets() // 다음 초기화 시각에 맞춰 타이머 설정
-        this.notify.snapshot()
-        const next = this.afterLimit(loc, account)
-        if (!next) return
-        account = next
-        out = { text: this.store.data.settings.resumeMessage, attachments: [] }
-        this.item(loc, 'system', `계정 전환 후 작업을 이어갑니다: ${out.text}`)
-      }
-      const next = this.queue.get(loc.agent.id)?.shift()
-      if (next) {
-        void this.execute(loc, next)
+        let s = this.sessions.get(id)
+        if (s && s.account.id !== account.id) {
+          this.closeSession(id)
+          s = undefined
+        }
+        if (!s) {
+          this.startSession(loc)
+          s = this.sessions.get(id)
+        }
+        if (!s) {
+          this.item(loc, 'system', '에이전트 프로세스를 시작하지 못했습니다. 프로젝트 폴더와 계정 로그인을 확인하세요.')
+          this.setStatus(id, 'error')
+          return
+        }
+        this.beginTurn(loc, s, out)
         return
       }
-      if (this.store.runtime.get(loc.agent.id)?.status === 'running') this.setStatus(loc.agent.id, 'idle')
     } catch (e) {
-      this.queue.delete(loc.agent.id)
+      this.queue.delete(id)
       this.item(loc, 'system', `오류: ${(e as Error).message}`)
-      this.setStatus(loc.agent.id, 'error')
+      this.setStatus(id, 'error')
     }
   }
 
-  private async runOnce(loc: Located, account: Account, out: Outgoing): Promise<RunOutcome> {
-    const { agent, project } = loc
-    const abort = new AbortController()
-    this.clearSubagents(agent.id) // 새 실행: 이전 서브에이전트 목록·대화 초기화
+  private beginTurn(loc: Located, s: Session, out: Outgoing): void {
+    const { agent } = loc
+    this.clearSubagents(agent.id) // 새 턴: 이전 서브에이전트 목록·대화 초기화
+    s.busy = true
+    s.interrupted = false
     this.setStatus(agent.id, 'running')
-    this.prepareSession(loc, account)
-    agent.lastAccountId = account.id
+    agent.lastAccountId = s.account.id
     this.store.save()
-
-    let prompt: string | AsyncIterable<SDKUserMessage> = out.text
-    let dirs: string[] = []
+    let content: string | ReturnType<typeof buildContent>['content'] = out.text
     if (out.attachments.length > 0) {
       const built = buildContent(out.text, out.attachments)
-      dirs = built.dirs
-      const message = { type: 'user', message: { role: 'user', content: built.content }, parent_tool_use_id: null } as SDKUserMessage
-      prompt = (async function* () {
-        yield message
-      })()
+      content = built.content
+      const fresh = built.dirs.filter((d) => !s.dirs.has(d))
+      if (fresh.length > 0) {
+        for (const d of fresh) s.dirs.add(d)
+        void s.q.applyFlagSettings({ permissions: { additionalDirectories: [...s.dirs] } }).catch(() => undefined)
+      }
     }
+    s.input.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null } as SDKUserMessage)
+  }
 
-    const awaiting = new AwaitingTracker((waiting) => this.setAwaiting(agent.id, waiting))
-    const options: Options = {
-      cwd: project,
-      additionalDirectories: dirs.length > 0 ? dirs : undefined,
-      title: agent.sessionId ? undefined : agent.name, // 새 세션의 제목 = 에이전트 이름(이후 /rename이 양쪽을 바꾼다)
-      env: this.accounts.envFor(account),
-      resume: agent.sessionId,
-      model: agent.modelSetting ?? DEFAULT_MODEL,
-      effort: (agent.effortSetting ?? DEFAULT_EFFORT) as EffortLevel,
-      includePartialMessages: true,
-      thinking: { type: 'adaptive', display: 'summarized' }, // 생각 내용을 받아 입력란 위에 보여 주기 위해 요약본을 요청한다
-      permissionMode: 'acceptEdits', // 설정 UI 없이 고정(파일 편집 자동 승인)
-      allowedTools: ['Read', 'Glob', 'Grep'],
-      systemPrompt: { type: 'preset', preset: 'claude_code' },
-      abortController: abort,
-      hooks: buildToolHooks(this.files, project, agent, (level) => this.setEffort(agent, level), (subId, level) => this.setSubEffort(agent.id, subId, level), awaiting)
+  /** 한 턴이 끝났을 때: 다음 대기 메시지가 있으면 보내고, 없으면 유휴로 */
+  private endTurn(loc: Located, s: Session): void {
+    const id = loc.agent.id
+    s.busy = false
+    this.files.clearAgent(id)
+    this.stopSubagents(id)
+    if (s.interrupted) {
+      s.interrupted = false
+      this.item(loc, 'system', '작업을 중단했습니다.')
+      this.setStatus(id, 'idle')
     }
+    this.crashes.delete(id)
+    const next = this.queue.get(id)?.shift()
+    if (next) this.beginTurn(loc, s, next)
+    else if (this.store.runtime.get(id)?.status === 'running') this.setStatus(id, 'idle')
+  }
 
-    const q = query({ prompt, options })
-    this.runs.set(agent.id, { abort, close: () => q.close() })
-
+  /** 프로세스의 출력 스트림을 끝까지 처리한다. 스트림이 끝나면 프로세스가 종료된 것이다. */
+  private async pump(loc: Located, s: Session, awaiting: AwaitingTracker): Promise<void> {
+    const { agent } = loc
+    const { account, q } = s
     let limit: { resetsAt?: number } | undefined
     let lastRejectedResetsAt: number | undefined
     try {
       for await (const raw of q) {
+        if (s.closing) break
         for (const ev of normalizeSdkMessage(raw)) {
           switch (ev.kind) {
             case 'init':
@@ -339,7 +490,7 @@ export class AgentManager {
               awaiting.remove(ev.id)
               break
             case 'subModel':
-              this.setSubagent(agent.id, this.subByTool.get(ev.sub), (s) => (s.model === ev.model ? false : ((s.model = ev.model), true)))
+              this.setSubagent(agent.id, this.subByTool.get(ev.sub), (x) => (x.model === ev.model ? false : ((x.model = ev.model), true)))
               break
             case 'subagent':
               this.onSubagent(agent.id, ev)
@@ -362,36 +513,70 @@ export class AgentManager {
               break
             case 'result':
               if (ev.sessionId) this.setSession(agent, ev.sessionId)
-              if (!ev.ok && !limit) this.item(loc, 'system', `실행 실패: ${ev.text || '알 수 없는 오류'}`)
+              if (!ev.ok && !limit && !s.interrupted) this.item(loc, 'system', `실행 실패: ${ev.text || '알 수 없는 오류'}`)
               try {
-                // 세션이 열려 있는 지금만 조회할 수 있다. 실패하면 근사값을 그대로 둔다.
+                // 프로세스가 살아 있는 지금 조회한다. 실패하면 근사값을 그대로 둔다.
                 const u = await q.getContextUsage({ detail: 'summary' })
                 if (typeof u.percentage === 'number') this.setContext(agent, u.percentage, u.maxTokens)
               } catch {
                 /* 무시 */
               }
+              if (!limit && !s.closing) this.endTurn(loc, s)
               break
           }
         }
-        if (limit) {
-          q.close()
-          break
-        }
+        if (limit) break
       }
     } catch (e) {
-      if (!limit && !abort.signal.aborted) throw e
+      if (!limit && !s.closing) {
+        this.item(loc, 'system', `오류: ${(e as Error).message}`)
+        this.setStatus(agent.id, 'error')
+      }
     } finally {
-      this.runs.delete(agent.id)
       this.files.clearAgent(agent.id)
       this.stopSubagents(agent.id)
+      this.setAwaiting(agent.id, false)
     }
 
-    if (limit) return { kind: 'limit', resetsAt: limit.resetsAt }
-    if (abort.signal.aborted) {
-      this.item(loc, 'system', '작업을 중단했습니다.')
-      this.setStatus(agent.id, 'idle')
+    if (this.sessions.get(agent.id) === s && !limit) {
+      // 우리가 닫지 않았는데 프로세스가 끝났다: 다음 메시지가 올 때 새로 연다
+      this.sessions.delete(agent.id)
+      this.queue.delete(agent.id)
+      if (!s.closing) {
+        if (this.store.runtime.get(agent.id)?.status !== 'error') this.item(loc, 'system', '에이전트 프로세스가 종료되었습니다. 다음 메시지를 보내면 다시 시작합니다.')
+        this.setStatus(agent.id, 'idle')
+        const n = (this.crashes.get(agent.id) ?? 0) + 1
+        this.crashes.set(agent.id, n)
+        if (n <= 2) {
+          // 짧은 지연 뒤 다시 시작(연속 2회까지만)
+          setTimeout(() => {
+            const cur = this.store.findAgent(agent.id)
+            if (cur) this.startSession(cur)
+          }, 3000).unref()
+        }
+      }
+      return
     }
-    return { kind: 'done' }
+    if (limit && this.sessions.get(agent.id) === s) await this.onLimit(loc, s, limit.resetsAt)
+  }
+
+  /** 한도 도달: 기록하고 계정 전환 또는 대기를 결정한다. 전환되면 새 계정의 프로세스로 작업을 이어간다. */
+  private async onLimit(loc: Located, s: Session, resetsAt: number | undefined): Promise<void> {
+    const { account } = s
+    const until = this.accounts.markLimited(account.id, resetsAt, Date.now())
+    this.store.addLog(loc.project, {
+      kind: 'limit_reached',
+      text: `사용량 한도 도달: ${accountLabel(account)} (초기화 예정 ${new Date(until).toLocaleString()})`,
+      agentName: loc.agent.name
+    })
+    this.sweepResets() // 다음 초기화 시각에 맞춰 타이머 설정
+    this.notify.snapshot()
+    const next = this.afterLimit(loc, account)
+    this.closeSession(loc.agent.id)
+    if (!next) return
+    const out = { text: this.store.data.settings.resumeMessage, attachments: [] }
+    this.item(loc, 'system', `계정 전환 후 작업을 이어갑니다: ${out.text}`)
+    await this.dispatch(loc, out)
   }
 
   // ---------- 한도 처리 ----------
@@ -448,7 +633,8 @@ export class AgentManager {
 
   private switchAccount(loc: Located, from: Account, to: Account): void {
     if (this.accounts.active()?.id === to.id) return
-    this.accounts.setActive(to.id) // transcript는 다음 runOnce의 prepareSession이 옮긴다
+    this.accounts.setActive(to.id) // transcript는 세션을 새로 열 때 prepareSession이 옮긴다
+    this.restartAll(loc.agent.id, true) // 한도에 걸리지 않은 다른 에이전트도 새 계정으로 옮긴다(작업 중인 것은 각자 처리)
     this.store.addLog(loc.project, { kind: 'account_switch', text: `계정 전환: ${accountLabel(from)} → ${accountLabel(to)}`, agentName: loc.agent.name })
     this.notify.snapshot()
   }
@@ -492,7 +678,7 @@ export class AgentManager {
     const out = this.unsent.get(id) ?? { text: settings.resumeMessage, attachments: [] }
     this.unsent.delete(id)
     this.item(loc, 'system', `한도가 초기화되어 작업을 재개합니다: ${out.text}`)
-    void this.execute(loc, out)
+    void this.dispatch(loc, out)
   }
 
   // ---------- 내부 유틸 ----------

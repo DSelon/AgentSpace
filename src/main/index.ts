@@ -79,7 +79,10 @@ const impl: InvokeApi = {
     const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     const chosen = result.filePaths[0]
     if (result.canceled || !chosen) return
-    if (!store.data.projects.includes(chosen)) store.data.projects.push(chosen)
+    if (!store.data.projects.includes(chosen)) {
+      store.data.projects.push(chosen)
+      agents.startProject(chosen)
+    }
     await activateProject(chosen)
   },
 
@@ -93,7 +96,7 @@ const impl: InvokeApi = {
     const list = store.data.projects
     const i = list.indexOf(project)
     if (i < 0) return
-    for (const a of store.agentsOf(project)) agents.stop(a.id)
+    agents.stopProject(project)
     list.splice(i, 1)
     if (store.data.currentProject === project) await activateProject(list[0])
     else pushSnapshot()
@@ -108,7 +111,9 @@ const impl: InvokeApi = {
   },
 
   async addAccount() {
+    const hadActive = !!accounts.active()
     const error = await accounts.addByLogin(pushSnapshot)
+    if (error === undefined && !hadActive) void agents.startAll() // 첫 계정이 활성화됐으니 에이전트 프로세스 시작
     if (error === undefined) void refreshUsage(store.data.accounts.at(-1)?.id)
     return error
   },
@@ -138,11 +143,14 @@ const impl: InvokeApi = {
       const project = store.data.currentProject
       if (project) store.addLog(project, { kind: 'account_switch', text: `계정 전환: ${accountLabel(from)} → ${accountLabel(to)}`, agentName: '사용자' })
     }
+    if (from?.id !== to?.id) agents.restartAll() // 전원 새로 시작(작업 중이면 중단)
     pushSnapshot()
   },
 
   async removeAccount(id) {
+    const before = accounts.active()?.id
     accounts.remove(id)
+    if (before !== accounts.active()?.id) agents.restartAll()
     pushSnapshot()
   },
 
@@ -247,6 +255,7 @@ void app.whenReady().then(async () => {
   Menu.setApplicationMenu(null) // 기본 메뉴 바 제거
   nativeTheme.themeSource = store.data.settings.theme
   createWindow()
+  void agents.startAll() // 모든 프로젝트의 모든 에이전트 프로세스 시작
   agents.sweepResets() // 앱이 꺼져 있는 동안 지난 한도 초기화를 즉시 기록
   const current = store.data.currentProject
   if (current && fs.existsSync(current)) await files.startWatch(current)
