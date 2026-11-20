@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { escapeHtml, isExternalLink, renderMarkdown, sanitizeSvg } from '../markdown'
+import { mermaidLoadError } from '../mermaidError'
 
 interface Props {
   source: string
@@ -85,6 +86,12 @@ export function Markdown({ source, mdRel, dark, onOpenFile }: Props) {
 
     const blocks = [...root.querySelectorAll<HTMLElement>('pre.mermaid-src')]
     if (blocks.length > 0) {
+      const showError = (pre: HTMLElement, message: string): void => {
+        const holder = document.createElement('div')
+        holder.className = 'mermaid-block'
+        holder.innerHTML = `<div><div class="mermaid-error">${escapeHtml(message)}</div><pre><code>${escapeHtml(pre.textContent ?? '')}</code></pre></div>`
+        pre.replaceWith(holder)
+      }
       void import('mermaid').then(async ({ default: mermaid }) => {
         // 앱 테마 토큰에서 색을 읽어 다이어그램을 같은 팔레트로 그린다.
         const css = getComputedStyle(document.documentElement)
@@ -123,6 +130,9 @@ export function Markdown({ source, mdRel, dark, onOpenFile }: Props) {
           }
           if (alive) pre.replaceWith(holder)
         }
+      }).catch((e: unknown) => {
+        // 모듈 로드 실패(예: 앱 실행 중 재빌드로 청크 파일이 사라짐)가 조용히 묻히지 않게 남은 블록에 오류를 표시한다.
+        if (alive) for (const pre of blocks) if (pre.isConnected) showError(pre, mermaidLoadError(e))
       })
     }
     return () => {
