@@ -12,6 +12,8 @@ export type AgentEvent =
   | { kind: 'tool'; name: string; summary: string; sub?: string }
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
   | { kind: 'toolResult'; id: string }
+  /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer') */
+  | { kind: 'peer'; from: string; text: string }
   | { kind: 'subModel'; sub: string; model: string }
   | { kind: 'assistantError'; error: string }
   | { kind: 'rateLimit'; info: RawRateLimit }
@@ -50,6 +52,31 @@ const TASK_END_STATUS: Record<string, 'completed' | 'failed' | 'stopped' | undef
 /** 서브에이전트 안에서 나온 메시지면 그것을 띄운 도구 호출 id */
 function subOf(msg: Obj): string | undefined {
   return typeof msg.parent_tool_use_id === 'string' && msg.parent_tool_use_id ? msg.parent_tool_use_id : undefined
+}
+
+/** user 메시지 본문(문자열 또는 text 블록들)을 하나의 문자열로 */
+function userText(msg: Obj): string {
+  const message = msg.message
+  const content = isObj(message) ? message.content : undefined
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.map((b) => (isObj(b) && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('')
+}
+
+/** <teammate-message ...>본문</teammate-message> 봉투를 벗긴다(없으면 그대로) */
+function stripEnvelope(text: string): string {
+  const m = /^\s*<teammate-message\b[^>]*>([\s\S]*?)<\/teammate-message>\s*$/.exec(text)
+  return (m ? m[1] : text).trim()
+}
+
+/** 다른 에이전트가 보낸 메시지면 peer 이벤트. 발신자 표시 이름(name) → 주소(from) 순으로 쓴다. */
+function peerOf(msg: Obj): AgentEvent | undefined {
+  const origin = msg.origin
+  if (!isObj(origin) || origin.kind !== 'peer' || msg.parent_tool_use_id) return undefined
+  const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+  const from = str(origin.name) || str(origin.from) || '알 수 없음'
+  const text = typeof origin.body === 'string' && origin.body.trim() ? origin.body.trim() : stripEnvelope(userText(msg))
+  return text ? { kind: 'peer', from, text } : undefined
 }
 
 const RATE_STATUSES = ['allowed', 'allowed_warning', 'rejected']
@@ -102,6 +129,11 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
     }
 
     case 'user': {
+      const peer = peerOf(msg)
+      if (peer) {
+        out.push(peer)
+        break
+      }
       const message = msg.message
       const content = isObj(message) && Array.isArray(message.content) ? message.content : []
       for (const block of content) if (isObj(block) && block.type === 'tool_result' && typeof block.tool_use_id === 'string') out.push({ kind: 'toolResult', id: block.tool_use_id })

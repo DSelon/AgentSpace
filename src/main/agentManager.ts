@@ -169,7 +169,8 @@ export class AgentManager {
       cwd: project,
       title: agent.sessionId ? undefined : agent.name,
       // 내장 ListAgents에 이 이름으로 보이도록 프로세스에도 이름을 준다(같은 계정 폴더·같은 cwd일 때 서로 보인다)
-      extraArgs: { name: agent.name },
+      // replay-user-messages: 다른 에이전트가 SendMessage로 보낸 메시지(origin.kind === 'peer')도 출력 스트림에 내보내게 한다
+      extraArgs: { name: agent.name, 'replay-user-messages': null },
       env: this.accounts.envFor(account),
       resume: agent.sessionId,
       model: agent.modelSetting ?? DEFAULT_MODEL,
@@ -486,6 +487,9 @@ export class AgentManager {
               else this.subItem(ev.sub, kind, text, tool)
               break
             }
+            case 'peer':
+              this.item(loc, 'peer', ev.text, undefined, undefined, undefined, ev.from)
+              break
             case 'toolResult':
               awaiting.remove(ev.id)
               break
@@ -798,8 +802,8 @@ export class AgentManager {
     this.notify.snapshot()
   }
 
-  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[]): void {
-    const item = this.store.addItem(loc.agent, kind, text, tool, files, images)
+  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[], from?: string): void {
+    const item = this.store.addItem(loc.agent, kind, text, tool, files, images, from)
     this.notify.push({ type: 'item', agentId: loc.agent.id, item })
   }
 }

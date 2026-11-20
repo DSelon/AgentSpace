@@ -141,6 +141,12 @@ describe('normalizeSdkMessage', () => {
       { kind: 'result', ok: false, text: 'a\nb', sessionId: 's' }
     ])
   })
+  it('다른 에이전트가 SendMessage로 보낸 user 메시지는 peer 이벤트', () => {
+    const base = { type: 'user', parent_tool_use_id: null }
+    expect(normalizeSdkMessage({ ...base, origin: { kind: 'peer', from: 'a1', name: 'planner', body: ' 안녕 ' }, message: { role: 'user', content: 'x' } })).toEqual([{ kind: 'peer', from: 'planner', text: '안녕' }])
+    expect(normalizeSdkMessage({ ...base, origin: { kind: 'peer', from: 'a1' }, message: { role: 'user', content: '<teammate-message teammate_id="a1">hi</teammate-message>' } })).toEqual([{ kind: 'peer', from: 'a1', text: 'hi' }])
+    expect(normalizeSdkMessage({ ...base, origin: { kind: 'human' }, message: { role: 'user', content: 'hi' } })).toEqual([])
+  })
   it('객체가 아닌 입력은 빈 배열', () => {
     expect(normalizeSdkMessage(null)).toEqual([])
     expect(normalizeSdkMessage('x')).toEqual([])

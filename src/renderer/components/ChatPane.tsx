@@ -235,12 +235,13 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
               </>
             ) : (
               <>
+                {i.kind === 'peer' && <span className="peer-from" title="SendMessage로 받은 메시지">{i.from ?? '알 수 없음'}</span>}
                 {i.images && (
                   <span className="msg-images">
                     {i.images.map((src, k) => <img key={k} src={src} alt="첨부 이미지" onLoad={toBottom} />)}
                   </span>
                 )}
-                {i.kind === 'assistant' ? <AssistantText text={i.text} /> : i.text}
+                {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} /> : i.text}
                 {i.files && (
                   <span className="msg-files">
                     {i.files.map((n, k) => (
@@ -248,7 +249,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
                     ))}
                   </span>
                 )}
-                {(i.kind === 'user' || i.kind === 'assistant') && <time className="msg-time" title={new Date(i.ts).toLocaleString()}>{formatWhen(i.ts)}</time>}
+                {(i.kind === 'user' || i.kind === 'assistant' || i.kind === 'peer') && <time className="msg-time" title={new Date(i.ts).toLocaleString()}>{formatWhen(i.ts)}</time>}
               </>
             )}
           </div>
