@@ -80,6 +80,12 @@
   --md-code-bg: #2c2f35;
   --md-link: #79acf2;
   --md-link-line: rgba(121, 172, 242, 0.4);
+
+  /* 말풍선 안 표 */
+  --msg-table-bg: #17191c;
+  --msg-table-head: #3b414b;
+  --msg-table-stripe: #212428;
+  --msg-table-line: #4a4f59;
 }
 
 :root[data-theme='light'] {
@@ -150,4 +156,10 @@
   --md-code-bg: #f2f2f2;
   --md-link: #1757ac;
   --md-link-line: rgba(23, 87, 172, 0.4);
+
+  /* 말풍선 안 표 */
+  --msg-table-bg: #ffffff;
+  --msg-table-head: #dde2ea;
+  --msg-table-stripe: #f0f3f7;
+  --msg-table-line: #9aa3b2;
 }

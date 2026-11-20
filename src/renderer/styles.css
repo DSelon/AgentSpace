@@ -209,7 +209,14 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .msg.assistant::before { left: -18px; border-right-color: var(--bubble-border); }
 .msg.assistant::after { left: -17px; border-right-color: var(--bubble); }
 .msg .msg-table { max-width: none; margin: 6px 0; padding: 0; font-size: 13px; line-height: 1.5; white-space: normal; }
-.msg .msg-table th, .msg .msg-table td { min-width: 4em; }
+.msg .msg-table table { background: var(--msg-table-bg); border: 1px solid var(--msg-table-line); }
+.msg .msg-table th, .msg .msg-table td { min-width: 4em; border-bottom: 1px solid var(--border-strong); border-right: 1px solid var(--border-strong); }
+.msg .msg-table :is(th, td):last-child { border-right: 0; }
+.msg .msg-table th { background: var(--msg-table-head); border-bottom: 2px solid var(--msg-table-line); }
+.msg .msg-table tbody tr:nth-child(even) td { background: var(--msg-table-stripe); }
+.msg .msg-table tr:last-child td { border-bottom: 0; }
+.msg .msg-table th:first-child { border-top-left-radius: 7px; }
+.msg .msg-table th:last-child { border-top-right-radius: 7px; }
 .msg .msg-table .md-table-key :is(th, td):first-child { min-width: 0; }
 .tool-name { color: var(--accent); font-weight: 600; }
 .msg.streaming { opacity: 0.85; }
