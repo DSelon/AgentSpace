@@ -189,13 +189,12 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .approval-detail { margin: 0; max-height: 120px; overflow: auto; padding: 6px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border-faint); color: var(--text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, Consolas, monospace); }
 .approval-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .mode-chip { flex: none; padding: 1px 6px; border-radius: 9px; }
-.mode-pop { width: 300px; max-width: calc(100vw - 8px); }
-.mode-title { padding: 4px 10px 6px; font-size: 11px; font-weight: 600; color: var(--muted); }
-.mode-opt { justify-content: flex-start; gap: 8px; text-align: left; align-items: center; }
-.mode-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.4; }
-.mode-text b { font-weight: 600; font-size: 13px; }
+.mode-pop { display: flex; flex-direction: column; gap: 2px; width: 300px; max-width: calc(100vw - 8px); }
+.mode-pop .mode-opt { justify-content: flex-start; gap: 10px; text-align: left; align-items: center; padding: 8px 10px; font-size: 13px; font-weight: 400; }
+.mode-pop .mode-opt > .icon:last-child:not(:first-child) { margin-left: auto; }
+.mode-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }
+.mode-text b { font-weight: 600; }
 .mode-text span { font-size: 11px; font-weight: 400; color: var(--muted); }
-.mode-check { flex: none; width: 12px; display: flex; }
 .ctx-chip.err { color: var(--err); background: var(--err-tint); }
 .messages { flex: 1; overflow: auto; overflow-x: hidden; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .msg { position: relative; white-space: pre-wrap; overflow-wrap: anywhere; padding: 9px 12px; border-radius: 10px; background: var(--bubble); border: 1px solid var(--bubble-border); max-width: 85%; line-height: 1.55; }

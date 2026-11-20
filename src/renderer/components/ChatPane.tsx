@@ -234,13 +234,12 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
         )}
         {modeRect && (
           <Popover anchor={modeRect} onClose={() => setModeRect(undefined)} className="mode-pop">
-            <div className="mode-title">모드</div>
             {PERMISSION_MODES.map((m) => {
               const on = m.id === (agent.permissionSetting || DEFAULT_PERMISSION)
               return (
                 <button key={m.id} className={on ? 'opt mode-opt on' : 'opt mode-opt'} onClick={() => { setModeRect(undefined); void api.updateAgent(agent.id, { permission: m.id }).catch((e: Error) => notify(e.message)) }}>
                   <span className="mode-text"><b>{m.label}</b><span>{m.desc}</span></span>
-                  <span className="mode-check">{on && <Icon name="check" size={12} />}</span>
+                  {on && <Icon name="check" size={13} />}
                 </button>
               )
             })}
