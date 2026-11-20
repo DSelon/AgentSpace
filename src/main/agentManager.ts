@@ -2,7 +2,7 @@ import { accountLabel } from '../core/accountLabel'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { query, type EffortLevel, type Options, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { query, type EffortLevel, type Options, type PermissionMode, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { InputStream } from '../core/inputStream'
 import { killTree, killTreeSync } from './processTree'
 import { buildContent } from '../core/attachments'
@@ -11,10 +11,11 @@ import { nextResetAt } from '../core/resets'
 import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
 import { normalizeSdkMessage, type AgentEvent } from '../core/sdkMessages'
-import { AVATAR_PRESETS, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, MODEL_CHOICES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ChatItem, type PushEvent, type SubagentMeta } from '../shared/types'
+import { AVATAR_PRESETS, DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION, EFFORT_LEVELS, MODEL_CHOICES, PERMISSION_MODES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type PushEvent, type SubagentMeta } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
 import { AwaitingTracker, buildToolHooks } from './toolHooks'
+import { ApprovalQueue } from './approvals'
 import { hasSession, transferSession } from './sessionTransfer'
 import type { AgentRecord, Store } from './store'
 
@@ -66,6 +67,11 @@ export class AgentManager {
   /** 서브에이전트를 띄운 도구 호출 id(task_started.tool_use_id) -> 서브에이전트 id. 메시지의 parent_tool_use_id로 귀속한다 */
   private subByTool = new Map<string, string>()
   private resetTimer: NodeJS.Timeout | undefined
+  /** 도구 사용 승인 요청 대기열(canUseTool). 대기 중이면 에이전트 표시를 '승인 대기'로 바꾼다 */
+  private approvals = new ApprovalQueue((id) => {
+    this.setAwaiting(id, this.approvals.list(id).length > 0)
+    this.notify.snapshot()
+  })
 
   constructor(
     private store: Store,
@@ -79,7 +85,7 @@ export class AgentManager {
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatar: a.avatar, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT }
+      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatar: a.avatar, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT, permissionSetting: a.permissionSetting ?? DEFAULT_PERMISSION, approvals: this.approvals.list(a.id) }
     })
   }
 
@@ -177,8 +183,14 @@ export class AgentManager {
       effort: (agent.effortSetting ?? DEFAULT_EFFORT) as EffortLevel,
       includePartialMessages: true,
       thinking: { type: 'adaptive', display: 'summarized' }, // 생각 내용을 받아 입력란 위에 보여 주기 위해 요약본을 요청한다
-      permissionMode: 'acceptEdits', // 설정 UI 없이 고정(파일 편집 자동 승인)
+      permissionMode: (agent.permissionSetting ?? DEFAULT_PERMISSION) as PermissionMode,
       allowedTools: ['Read', 'Glob', 'Grep'],
+      // 승인이 필요한 도구 호출은 대화 창에 승인 요청으로 올린다(수동=모든 변경, 편집 자동 수락=편집 외, 자동=분류기가 못 정한 것).
+      // 질문 도구(AskUserQuestion)는 응답 UI가 없어 거부한다. ExitPlanMode(계획 승인)는 일반 승인 요청으로 보인다.
+      canUseTool: async (tool, input, o) =>
+        tool === 'AskUserQuestion'
+          ? { behavior: 'deny', message: '이 앱은 질문 응답을 지원하지 않습니다. 필요한 내용은 대화 본문으로 물어보세요.' }
+          : this.approvals.request(agent.id, tool, input, { signal: o.signal, suggestions: o.suggestions }),
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       abortController: abort,
       // 프로세스를 직접 띄워 PID를 알아 둔다(종료 때 자식까지 확실히 정리하기 위해)
@@ -192,12 +204,38 @@ export class AgentManager {
     const session: Session = { account, q: query({ prompt: input, options }), input, proc: holder, busy: false, interrupted: false, closing: false, dirs: new Set() }
     this.sessions.set(agent.id, session)
     this.store.save()
+    this.fallbackAuto(loc, session)
     void this.pump(loc, session, awaiting)
     return true
   }
 
+  /**
+   * 자동 모드는 모델·계정에 따라 쓸 수 없을 수 있다(ModelInfo.supportsAutoMode). 저장값이 자동인데 이 모델이 지원하지 않는다고
+   * 확인되면 이번 프로세스만 수동(default)으로 바꾸고 알린다. 저장값은 그대로 둔다. 확인에 실패하면 아무것도 하지 않는다.
+   */
+  private fallbackAuto(loc: Located, s: Session): void {
+    if ((loc.agent.permissionSetting ?? DEFAULT_PERMISSION) !== 'auto') return
+    const alias = loc.agent.modelSetting ?? DEFAULT_MODEL
+    void s.q
+      .supportedModels()
+      .then((models) => {
+        const m = models.find((x) => x.value === alias)
+        if (m?.supportsAutoMode !== false || this.sessions.get(loc.agent.id) !== s || (loc.agent.permissionSetting ?? DEFAULT_PERMISSION) !== 'auto') return
+        void s.q.setPermissionMode('default').catch(() => undefined)
+        this.item(loc, 'system', '선택한 모델이 자동 모드를 지원하지 않아 수동 모드로 실행합니다.')
+      })
+      .catch(() => undefined)
+  }
+
+  /** 도구 승인 요청에 응답한다 */
+  answerApproval(agentId: string, requestId: string, decision: ApprovalDecision): void {
+    this.locate(agentId)
+    this.approvals.answer(agentId, requestId, decision)
+  }
+
   /** 프로세스를 종료한다(입력 종료 → 잠시 뒤에도 살아 있으면 프로세스 트리 강제 종료). */
   private closeSession(agentId: string): void {
+    this.approvals.clear(agentId)
     const s = this.sessions.get(agentId)
     if (!s) return
     this.sessions.delete(agentId)
@@ -230,7 +268,8 @@ export class AgentManager {
     check(patch.avatar, AVATAR_PRESETS, '초상화')
     check(patch.model, MODEL_CHOICES, '모델')
     check(patch.effort, EFFORT_LEVELS, '추론 강도')
-    const apply = (key: 'avatar' | 'modelSetting' | 'effortSetting', value: string | null | undefined): void => {
+    check(patch.permission, PERMISSION_MODES.map((p) => p.id), '권한 모드')
+    const apply = (key: 'avatar' | 'modelSetting' | 'effortSetting' | 'permissionSetting', value: string | null | undefined): void => {
       if (value === undefined) return
       if (value === null) delete loc.agent[key]
       else loc.agent[key] = value
@@ -238,10 +277,14 @@ export class AgentManager {
     apply('avatar', patch.avatar)
     apply('modelSetting', patch.model)
     apply('effortSetting', patch.effort)
+    apply('permissionSetting', patch.permission)
     const s = this.sessions.get(agentId)
     if (s) {
       // 상시 프로세스에는 바로 적용한다(진행 중인 턴이 있으면 다음 응답부터)
       if (patch.model !== undefined) void s.q.setModel(loc.agent.modelSetting ?? DEFAULT_MODEL).catch(() => undefined)
+      if (patch.permission !== undefined) {
+        void s.q.setPermissionMode((loc.agent.permissionSetting ?? DEFAULT_PERMISSION) as PermissionMode).catch(() => this.item(loc, 'system', '권한 모드를 바꾸지 못했습니다. 다음 실행부터 적용됩니다.'))
+      }
       if (patch.effort !== undefined) void s.q.applyFlagSettings({ effortLevel: (loc.agent.effortSetting ?? DEFAULT_EFFORT) as EffortLevel }).catch(() => undefined)
     }
     this.store.save()
@@ -268,6 +311,7 @@ export class AgentManager {
     clearTimeout(this.resetTimer)
     for (const t of this.timers.values()) clearTimeout(t)
     this.timers.clear()
+    for (const id of this.sessions.keys()) this.approvals.clear(id)
     for (const s of this.sessions.values()) {
       s.closing = true
       s.input.end()
@@ -347,6 +391,7 @@ export class AgentManager {
     this.cancelTimer(agentId)
     this.unsent.delete(agentId)
     this.queue.delete(agentId)
+    this.approvals.clear(agentId)
     const s = this.sessions.get(agentId)
     if (s?.busy && !s.interrupted) {
       s.interrupted = true
@@ -539,6 +584,7 @@ export class AgentManager {
     } finally {
       this.files.clearAgent(agent.id)
       this.stopSubagents(agent.id)
+      this.approvals.clear(agent.id)
       this.setAwaiting(agent.id, false)
     }
 

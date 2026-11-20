@@ -21,6 +21,8 @@ export interface AgentRecord {
   /** 사용자가 고른 모델 별칭/추론 강도(다음 실행부터 적용) */
   modelSetting?: string
   effortSetting?: string
+  /** 사용자가 고른 권한 모드(PERMISSION_MODES id) */
+  permissionSetting?: string
   items: ChatItem[]
 }
 

@@ -17,8 +17,8 @@ interface ToolHookInput {
 
 /**
  * 승인·질문 응답을 기다리는 도구 id 집합. 비어 있지 않으면 대기 중이며, 상태가 바뀔 때만 onChange를 부른다.
- * 앱에 canUseTool이 없어 승인이 필요한 도구는 즉시 거부되고 PostToolUseFailure·PermissionDenied가 오지 않을 수 있으므로,
- * agentManager가 스트림의 tool_result(is_error 포함)로도 remove한다. 실행마다 새로 만든다.
+ * 승인 요청 UI는 canUseTool(agentManager의 ApprovalQueue)이 맡고 이 추적기는 표시용 보조다. 거부·실패 때 PostToolUseFailure·PermissionDenied가
+ * 오지 않을 수 있으므로 agentManager가 스트림의 tool_result(is_error 포함)로도 remove한다. 실행마다 새로 만든다.
  */
 export class AwaitingTracker {
   private ids = new Set<string>()

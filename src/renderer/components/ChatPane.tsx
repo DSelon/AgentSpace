@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent } from 'react'
-import type { AgentMeta, Attachment, ChatItem, CommandInfo } from '../../shared/types'
+import { DEFAULT_PERMISSION, PERMISSION_MODES, type AgentMeta, type Attachment, type ChatItem, type CommandInfo } from '../../shared/types'
 import { formatWhen, matchCommands, slashQuery, statusView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
+import { Popover } from './Popover'
 import { splitTables } from '../chatTable'
 import { ctxTip, toolPhase } from '../toolPhase'
 import { isExternalLink, renderMarkdown } from '../markdown'
@@ -83,6 +84,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
   const [dragging, setDragging] = useState(false)
   const [commands, setCommands] = useState<CommandInfo[]>()
   const [pick, setPick] = useState(0)
+  const [modeRect, setModeRect] = useState<DOMRect>() // 권한 모드 드롭다운 기준 위치(열려 있을 때만)
   const [closedFor, setClosedFor] = useState<string>() // Esc로 닫은 입력값(그 값이 바뀌면 다시 열린다)
   const fileInput = useRef<HTMLInputElement>(null)
   const messagesEl = useRef<HTMLDivElement>(null)
@@ -225,6 +227,26 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
         {agent.contextPercent !== undefined && (
           <span className={`ctx-chip${agent.contextPercent >= 90 ? ' err' : agent.contextPercent >= 80 ? ' warn' : ''}`} title={ctxTip(agent.contextPercent, agent.contextMax)}>컨텍스트 {agent.contextPercent}%</span>
         )}
+        {!readOnly && (
+          <button className="chip mode-chip" data-pop-trigger title="권한 모드" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setModeRect((p) => (p ? undefined : r)) }}>
+            {(PERMISSION_MODES.find((p) => p.id === (agent.permissionSetting || DEFAULT_PERMISSION)) ?? PERMISSION_MODES[0]).label}<Icon name="down" size={10} />
+          </button>
+        )}
+        {modeRect && (
+          <Popover anchor={modeRect} onClose={() => setModeRect(undefined)} className="mode-pop">
+            <div className="mode-title">모드</div>
+            {PERMISSION_MODES.map((m, i) => {
+              const on = m.id === (agent.permissionSetting || DEFAULT_PERMISSION)
+              return (
+                <button key={m.id} className={on ? 'opt mode-opt on' : 'opt mode-opt'} onClick={() => { setModeRect(undefined); void api.updateAgent(agent.id, { permission: m.id }).catch((e: Error) => notify(e.message)) }}>
+                  <span className="mode-text"><b>{m.label}</b><span>{m.desc}</span></span>
+                  <span className="mode-check">{on && <Icon name="check" size={12} />}</span>
+                  <span className="mode-num">{i + 1}</span>
+                </button>
+              )
+            })}
+          </Popover>
+        )}
       </div>
       <div className="messages" ref={messagesEl} onScroll={onScroll}>
         {items.map((i) => (
@@ -257,6 +279,17 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
         {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} /></div>}
       </div>
       {!readOnly && <div className={dragging ? 'composer-box drop' : 'composer-box'} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }} onDrop={onDrop}>
+        {(agent.approvals ?? []).map((r) => (
+          <div key={r.id} className="approval">
+            <div className="approval-head"><Icon name="alert" size={13} /><b>{r.tool}</b><span>승인 요청</span></div>
+            {r.detail && <pre className="approval-detail">{r.detail}</pre>}
+            <div className="approval-actions">
+              <button className="primary" onClick={() => void api.answerApproval(agent.id, r.id, 'allow')}>이번만 허용</button>
+              {r.canAlways && <button onClick={() => void api.answerApproval(agent.id, r.id, 'always')}>항상 허용</button>}
+              <button className="danger" onClick={() => void api.answerApproval(agent.id, r.id, 'deny')}>거부</button>
+            </div>
+          </div>
+        ))}
         {busy && (
           <div className={hasThinking && thinkOpen ? 'thinking open' : 'thinking'}>
             <button className="think-head" disabled={!hasThinking} aria-expanded={hasThinking && thinkOpen} title={hasThinking ? (thinkOpen ? '접기' : '펼치기') : undefined} onClick={() => setThinkOpen((o) => !o)}>

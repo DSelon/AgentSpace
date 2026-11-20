@@ -111,7 +111,8 @@ export default function App() {
         subagents: [],
         status: s.status === 'running' ? ('running' as const) : s.status === 'failed' ? ('error' as const) : ('idle' as const),
         modelSetting: '',
-        effortSetting: ''
+        effortSetting: '',
+        permissionSetting: ''
       }))
     ) ?? []
   const subIds = new Set(subs.map((s) => s.id))

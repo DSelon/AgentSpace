@@ -138,7 +138,23 @@ export interface AgentMeta {
   modelSetting: string
   /** 선택된 추론 강도(EFFORT_LEVELS). 고른 적이 없으면 DEFAULT_EFFORT. 다음 실행부터 적용 */
   effortSetting: string
+  /** 선택된 권한 모드(PERMISSION_MODES의 id). 고른 적이 없으면 DEFAULT_PERMISSION. 실행 중이면 즉시 적용 */
+  permissionSetting: string
+  /** 사용자 승인을 기다리는 도구 호출 요청(오래된 순) */
+  approvals?: ApprovalRequest[]
 }
+
+/** 도구 사용 승인 요청(canUseTool) */
+export interface ApprovalRequest {
+  id: string
+  tool: string
+  /** 명령·경로 등 입력 요약 */
+  detail: string
+  /** SDK 권한 제안이 있어 '항상 허용'을 줄 수 있음 */
+  canAlways: boolean
+}
+
+export type ApprovalDecision = 'allow' | 'always' | 'deny'
 
 /** 에이전트 목록에서 고를 수 있는 초상화(이모지 프리셋). 코딩 에이전트의 역할에 어울리는 것만 둔다 */
 export const AVATAR_PRESETS = ['🤖', '🧑‍💻', '🧠', '🛠️', '🔍', '🧪', '📝', '🎨', '🛡️', '📊', '⚙️', '🧭', '📦', '🚀'] as const
@@ -156,11 +172,25 @@ export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export const DEFAULT_MODEL: (typeof MODEL_CHOICES)[number] = 'opus'
 export const DEFAULT_EFFORT: (typeof EFFORT_LEVELS)[number] = 'medium'
 
+/**
+ * 권한 모드 선택지(Agent SDK PermissionMode). 권한 무시(bypassPermissions)는 두지 않는다.
+ * 승인이 필요한 도구 호출은 대화 창의 승인 요청(canUseTool)으로 묻는다.
+ */
+export const PERMISSION_MODES = [
+  { id: 'auto', label: '자동', desc: 'Claude가 권한 결정을 처리합니다' },
+  { id: 'default', label: '수동', desc: '변경하기 전에 항상 확인합니다' },
+  { id: 'acceptEdits', label: '편집 자동 수락', desc: '모든 파일 편집을 자동으로 수락합니다' },
+  { id: 'plan', label: '계획', desc: '변경하기 전에 계획을 세웁니다' }
+] as const
+export type PermissionModeId = (typeof PERMISSION_MODES)[number]['id']
+export const DEFAULT_PERMISSION: PermissionModeId = 'auto'
+
 /** 에이전트 설정 변경. null은 기본값으로 되돌림, 생략한 키는 그대로 */
 export interface AgentPatch {
   avatar?: string | null
   model?: string | null
   effort?: string | null
+  permission?: string | null
 }
 
 export type ActivityKind =
@@ -239,6 +269,8 @@ export interface InvokeApi {
   renameAgent(id: string, name: string): Promise<void>
   deleteAgent(id: string): Promise<void>
   updateAgent(id: string, patch: AgentPatch): Promise<void>
+  /** 도구 승인 요청에 응답 */
+  answerApproval(agentId: string, requestId: string, decision: ApprovalDecision): Promise<void>
   sendMessage(id: string, text: string, attachments?: Attachment[]): Promise<void>
   /** 현재 프로젝트에서 쓸 수 있는 슬래시 명령 목록 */
   listCommands(): Promise<CommandInfo[]>
@@ -278,6 +310,7 @@ export const API_METHODS = [
   'renameAgent',
   'deleteAgent',
   'updateAgent',
+  'answerApproval',
   'sendMessage',
   'listCommands',
   'stopAgent',

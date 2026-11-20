@@ -183,6 +183,20 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .chat-head .spacer { flex: 1; }
 .ctx-chip { flex: none; font-size: 11px; padding: 1px 8px; border-radius: 9px; color: var(--muted); background: var(--accent-tint); font-variant-numeric: tabular-nums; }
 .ctx-chip.warn { color: var(--warn); background: var(--warn-tint); }
+.approval { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 6px; border: 1px solid var(--warn); border-radius: 10px; background: var(--warn-tint); }
+.approval-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--warn); }
+.approval-head b { color: var(--text); font-size: 13px; }
+.approval-detail { margin: 0; max-height: 120px; overflow: auto; padding: 6px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border-faint); color: var(--text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, Consolas, monospace); }
+.approval-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.mode-chip { flex: none; padding: 1px 6px; border-radius: 9px; }
+.mode-pop { width: 300px; max-width: calc(100vw - 8px); }
+.mode-title { padding: 4px 10px 6px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.mode-opt { justify-content: flex-start; gap: 8px; text-align: left; align-items: center; }
+.mode-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.4; }
+.mode-text b { font-weight: 600; font-size: 13px; }
+.mode-text span { font-size: 11px; font-weight: 400; color: var(--muted); }
+.mode-check { flex: none; width: 12px; display: flex; }
+.mode-num { flex: none; width: 14px; text-align: right; font-size: 11px; font-weight: 400; color: var(--faint); }
 .ctx-chip.err { color: var(--err); background: var(--err-tint); }
 .messages { flex: 1; overflow: auto; overflow-x: hidden; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .msg { position: relative; white-space: pre-wrap; overflow-wrap: anywhere; padding: 9px 12px; border-radius: 10px; background: var(--bubble); border: 1px solid var(--bubble-border); max-width: 85%; line-height: 1.55; }
