@@ -556,7 +556,7 @@ export class AgentManager {
               break
             }
             case 'peer':
-              if (ev.sub) this.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.from)
+              if (ev.sub) this.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.fromTool ? this.subagentLabel(agent.id, ev.fromTool) : ev.from)
               else this.item(loc, 'peer', ev.text, undefined, undefined, undefined, ev.from)
               break
             case 'toolResult':
@@ -806,6 +806,13 @@ export class AgentManager {
     for (const id of ids) this.subItems.delete(id)
     for (const [tool, id] of this.subByTool) if (ids.has(id)) this.subByTool.delete(tool)
     this.subagents.delete(agentId)
+  }
+
+  /** 서브에이전트 표시 이름(목록과 같은 규칙: type 우선, 없으면 설명). 못 찾으면 '서브에이전트' */
+  private subagentLabel(agentId: string, toolUseId: string): string {
+    const id = this.subByTool.get(toolUseId)
+    const meta = id ? (this.subagents.get(agentId) ?? []).find((s) => s.id === id) : undefined
+    return meta ? promptSender(meta, '서브에이전트') : '서브에이전트'
   }
 
   /** 서브에이전트 대화 한 줄을 만들어 알린다(귀속 못 하는 메시지는 버린다) */

@@ -14,7 +14,7 @@ export type AgentEvent =
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
   | { kind: 'toolResult'; id: string }
   /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer'). sub: 서브에이전트 안에서 받은 것이면 그것을 띄운 도구 호출 id */
-  | { kind: 'peer'; from: string; text: string; sub?: string }
+  | { kind: 'peer'; from: string; text: string; sub?: string; fromTool?: string }
   | { kind: 'subModel'; sub: string; model: string }
   | { kind: 'assistantError'; error: string }
   | { kind: 'rateLimit'; info: RawRateLimit }
@@ -81,6 +81,33 @@ function peerOf(msg: Obj): AgentEvent | undefined {
   return text ? { kind: 'peer', from, text, ...(sub ? { sub } : {}) } : undefined
 }
 
+const HANDBACK_MARK = '[Subagent hand-back]'
+const REPORT_MARK = 'The report follows:'
+
+/** tool_result.content(문자열 또는 text 블록들)를 하나의 문자열로 */
+function resultText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.map((b) => (isObj(b) && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('')
+}
+
+/** 서브에이전트 보고(Handback) tool_result 텍스트에서 보고 본문만 뽑는다: 프레임·들여쓰기·agentId 줄·usage 블록 제거 */
+function handbackReport(text: string): string {
+  const t = text.trimStart()
+  if (!t.startsWith(HANDBACK_MARK)) return ''
+  const at = t.indexOf(REPORT_MARK)
+  if (at < 0) return ''
+  const body = t
+    .slice(at + REPORT_MARK.length)
+    .replace(/<usage>[\s\S]*?<\/usage>/, '')
+    .replace(/\r?\nagentId:[^\n]*/, '')
+  return body
+    .split('\n')
+    .map((l) => (l.startsWith('  ') ? l.slice(2) : l))
+    .join('\n')
+    .trim()
+}
+
 const RATE_STATUSES = ['allowed', 'allowed_warning', 'rejected']
 
 /** SDKMessage 하나를 앱 이벤트 0개 이상으로 변환. 알 수 없는 메시지는 무시. */
@@ -138,7 +165,14 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
       }
       const message = msg.message
       const content = isObj(message) && Array.isArray(message.content) ? message.content : []
-      for (const block of content) if (isObj(block) && block.type === 'tool_result' && typeof block.tool_use_id === 'string') out.push({ kind: 'toolResult', id: block.tool_use_id })
+      const sub = subOf(msg)
+      for (const block of content) {
+        if (!isObj(block) || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue
+        out.push({ kind: 'toolResult', id: block.tool_use_id })
+        // 서브에이전트 안에서 하위 서브의 보고가 돌아옴: origin 없이 tool_result로 온다
+        const report = sub ? handbackReport(resultText(block.content)) : ''
+        if (sub && report) out.push({ kind: 'peer', from: '', text: report, sub, fromTool: block.tool_use_id })
+      }
       break
     }
 
