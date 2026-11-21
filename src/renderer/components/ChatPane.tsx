@@ -221,7 +221,6 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
         <strong>{agent.name}</strong>
         <span className={`status ${statusView(agent.status, agent.awaiting).tone}`}>{statusView(agent.status, agent.awaiting).label}</span>
         {agent.waitUntil !== undefined && <span className="muted">재개 예정 {formatWhen(agent.waitUntil)}</span>}
-        {!readOnly && busy && <button onClick={() => void api.stopAgent(agent.id)}>중단</button>}
         {!readOnly && !busy && agent.status !== 'idle' && <button onClick={() => void api.stopAgent(agent.id)}>대기 취소</button>}
         <span className="spacer" />
         {agent.contextPercent !== undefined && (
@@ -322,12 +321,12 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
         )}
         <div className="composer">
           <input ref={fileInput} type="file" multiple hidden data-attach onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          <button className="icon-btn" title="파일·사진 첨부" aria-label="파일·사진 첨부" onClick={() => fileInput.current?.click()}><Icon name="paperclip" size={15} /></button>
+          <button className="icon-btn comp-btn" title="파일·사진 첨부" aria-label="파일·사진 첨부" onClick={() => fileInput.current?.click()}><Icon name="plus" size={18} /></button>
           <textarea
             ref={area}
             rows={1}
             value={text}
-            placeholder="메시지"
+            placeholder={busy ? 'Enter 키를 눌러 대기열에 추가하세요' : '메시지'}
             onChange={(e) => setText(e.target.value)}
             onPaste={onPaste}
             onKeyDown={(e) => {
@@ -355,7 +354,8 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
               }
             }}
           />
-          <button className="primary" disabled={(!text.trim() && pending.length === 0)} onClick={send}><Icon name="send" />전송</button>
+          {(text.trim() !== '' || pending.length > 0) && <button className="icon-btn comp-btn" title="전송 (Enter)" aria-label="전송" onClick={send}><Icon name="enter" size={18} /></button>}
+          {busy && <button className="icon-btn comp-btn comp-stop" title="중단" aria-label="중단" onClick={() => void api.stopAgent(agent.id)}><Icon name="stop" size={16} /></button>}
         </div>
       </div>}
     </div>
