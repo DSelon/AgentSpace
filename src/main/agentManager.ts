@@ -6,7 +6,7 @@ import { query, type EffortLevel, type Options, type PermissionMode, type Query,
 import { InputStream } from '../core/inputStream'
 import { killTree, killTreeSync } from './processTree'
 import { buildContent } from '../core/attachments'
-import { decideOnLimit, decideOnWake } from '../core/limitFlow'
+import { decideOnLimit } from '../core/limitFlow'
 import { nextResetAt } from '../core/resets'
 import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
@@ -61,7 +61,8 @@ export class AgentManager {
   private unsent = new Map<string, Outgoing>()
   /** 작업 중에 연속으로 보낸 사용자 메시지. 현재 실행이 끝나면 차례로 보낸다. */
   private queue = new Map<string, Outgoing[]>()
-  private waitAccount = new Map<string, string>()
+  /** 이번 한도 에피소드에서 이미 자동 전환한 에이전트(성공한 턴이 끝나면 해제). 한 번만 전환하고 이후엔 대기한다. */
+  private switchedOnce = new Set<string>()
   /** 에이전트별 서브에이전트(런타임 전용. setStatus가 runtime을 덮어쓰므로 따로 둔다) */
   private subagents = new Map<string, SubagentMeta[]>()
   /** 서브에이전트 대화(런타임 전용, 서브에이전트 id별). 저장하지 않으며 새 실행/삭제 때 부모 목록과 함께 지운다 */
@@ -155,7 +156,6 @@ export class AgentManager {
     const id = loc.agent.id
     const s = this.sessions.get(id)
     this.cancelTimer(id)
-    this.waitAccount.delete(id)
     if (s?.busy) this.item(loc, 'system', '계정 전환으로 작업을 중단했습니다.')
     this.closeSession(id)
     if (fresh) delete loc.agent.sessionId
@@ -594,6 +594,7 @@ export class AgentManager {
               } catch {
                 /* 무시 */
               }
+              if (ev.ok && !limit) this.switchedOnce.delete(agent.id)
               if (!limit && !s.closing) this.endTurn(loc, s)
               break
           }
@@ -686,19 +687,23 @@ export class AgentManager {
   /** 한도 도달 후 결정에 따라 전환하거나 대기한다. 전환했으면 새 계정을, 아니면 undefined를 반환. */
   private afterLimit(loc: Located, account: Account): Account | undefined {
     const settings = this.store.data.settings
-    // 다른 에이전트가 이미 가용한 다른 계정으로 전환해 두었으면 그 계정을 따라간다(전환 로그 중복 방지).
-    const active = this.accounts.active()
-    if (active && active.id !== account.id && !isLimited(active, Date.now())) return active
-    const decision = decideOnLimit({ accounts: this.accounts.list(), limitedId: account.id, now: Date.now(), autoSwitch: settings.autoSwitch })
+    const decision = decideOnLimit({
+      accounts: this.accounts.list(),
+      limitedId: account.id,
+      now: Date.now(),
+      autoSwitch: settings.autoSwitch,
+      switchedOnce: this.switchedOnce.has(loc.agent.id)
+    })
     if (decision.type === 'switch') {
       const to = this.accounts.get(decision.toId)
       if (to) {
+        this.switchedOnce.add(loc.agent.id)
         this.switchAccount(loc, account, to)
         return to
       }
     }
     if (decision.type === 'wait') {
-      this.waitFor(loc, account.id, decision.until)
+      this.waitFor(loc, decision.until)
     } else {
       this.setStatus(loc.agent.id, 'limited')
       this.item(loc, 'system', '사용량 한도에 도달했지만 초기화 시각을 알 수 없어 자동 대기하지 않습니다.')
@@ -714,10 +719,9 @@ export class AgentManager {
     this.notify.snapshot()
   }
 
-  private waitFor(loc: Located, accountId: string, until: number): void {
+  private waitFor(loc: Located, until: number): void {
     const id = loc.agent.id
     this.cancelTimer(id)
-    this.waitAccount.set(id, accountId)
     const when = new Date(until).toLocaleString()
     if (this.store.data.settings.autoResume) {
       this.setStatus(id, 'waiting_limit', until)
@@ -737,19 +741,13 @@ export class AgentManager {
     this.sweepResets() // 초기화 로그는 계정 단위로 sweepResets가 한 번만 기록
     this.notify.snapshot()
 
+    // 재전환 없이 재개만: 활성 계정이 아직 한도면 그 계정 초기화 시각까지 다시 대기한다.
     const settings = this.store.data.settings
     const active = this.accounts.active()
-    const decision = decideOnWake({ accounts: this.accounts.list(), currentId: active?.id, now, autoSwitch: settings.autoSwitch })
-    if (decision.type === 'wait') {
-      this.waitFor(loc, this.waitAccount.get(id) ?? '', decision.until)
+    if (active && isLimited(active, now) && active.limitedUntil !== undefined) {
+      this.waitFor(loc, active.limitedUntil)
       return
     }
-    if (decision.type === 'stop') {
-      this.setStatus(id, 'limited')
-      return
-    }
-    const target = this.accounts.get(decision.accountId)
-    if (active && target && target.id !== active.id) this.switchAccount(loc, active, target)
     const out = this.unsent.get(id) ?? { text: settings.resumeMessage, attachments: [] }
     this.unsent.delete(id)
     this.item(loc, 'system', `한도가 초기화되어 작업을 재개합니다: ${out.text}`)
