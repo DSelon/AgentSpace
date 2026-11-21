@@ -5,6 +5,7 @@ import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 import { Popover } from './Popover'
 import { splitTables } from '../chatTable'
+import { MermaidView } from './Mermaid'
 import { ctxTip, toolPhase } from '../toolPhase'
 import { isExternalLink, renderMarkdown } from '../markdown'
 import { formatInput, toolDiff } from '../../core/toolDetail'
@@ -34,8 +35,8 @@ function ToolItem({ item }: { item: ChatItem }) {
 /** 이미지 한 장의 최대 크기(Claude API 제한) */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
-/** assistant 본문: 표 구간만 표로, 나머지는 평문 그대로 */
-function AssistantText({ text }: { text: string }) {
+/** assistant 본문: 표 구간은 표로, 닫힌 mermaid 블록은 다이어그램으로, 나머지는 평문 그대로 */
+function AssistantText({ text, dark }: { text: string; dark: boolean }) {
   const segs = useMemo(() => splitTables(text).map((s) => (s.type === 'table' ? { ...s, html: renderMarkdown(s.text) } : s)), [text])
   const onClick = (e: MouseEvent<HTMLDivElement>): void => {
     const a = (e.target as HTMLElement).closest('a')
@@ -46,7 +47,9 @@ function AssistantText({ text }: { text: string }) {
   }
   return (
     <>
-      {segs.map((s, k) => 'html' in s
+      {segs.map((s, k) => s.type === 'mermaid'
+        ? <MermaidView key={k} code={s.text} dark={dark} />
+        : 'html' in s
         ? <div key={k} className="md msg-table" onClick={onClick} dangerouslySetInnerHTML={{ __html: s.html }} />
         : <span key={k}>{s.text}</span>)}
     </>
@@ -188,7 +191,7 @@ const readBase64 = (file: File): Promise<string> =>
   })
 
 /** readOnly: 서브에이전트 대화처럼 보기만 하는 창(중단·입력 없음) */
-export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOnly?: boolean }) {
+export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; readOnly?: boolean; dark: boolean }) {
   const api = window.api
   const { notify } = useDialogs()
   const [items, setItems] = useState<ChatItem[]>([])
@@ -382,7 +385,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
                     {i.images.map((src, k) => <img key={k} src={src} alt="첨부 이미지" onLoad={toBottom} />)}
                   </span>
                 )}
-                {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} /> : i.text}
+                {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} dark={dark} /> : i.text}
                 {i.files && (
                   <span className="msg-files">
                     {i.files.map((n, k) => (
@@ -395,7 +398,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
             )}
           </div>
         ))}
-        {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} /></div>}
+        {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} dark={dark} /></div>}
         {!readOnly && (agent.questions ?? []).map((r) => <QuestionCard key={r.id} req={r} onAnswer={(a) => void api.answerQuestion(agent.id, r.id, a)} />)}
       </div>
       {!readOnly && <div className={dragging ? 'composer-box drop' : 'composer-box'} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }} onDrop={onDrop}>

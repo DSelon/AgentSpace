@@ -28,6 +28,21 @@ describe('splitTables', () => {
   it('정렬 표기(:--, --:)를 구분선으로 인식', () => {
     expect(splitTables('a|b\n:--|--:\n1|2')[0].type).toBe('table')
   })
+  it('닫힌 mermaid 펜스는 mermaid 세그먼트(코드만)', () => {
+    expect(splitTables('앞\n```mermaid\ngraph TD\n  A-->B\n```\n뒤')).toEqual([
+      { type: 'text', text: '앞' },
+      { type: 'mermaid', text: 'graph TD\n  A-->B' },
+      { type: 'text', text: '뒤' },
+    ])
+  })
+  it('닫히지 않은 mermaid 펜스(스트리밍)는 text, 뒤의 표도 표로 보지 않는다', () => {
+    const src = '```mermaid\ngraph TD\n  A-->B'
+    expect(splitTables(src)).toEqual([{ type: 'text', text: src }])
+  })
+  it('다른 펜스 안의 mermaid 펜스 표기는 text', () => {
+    const src = '````\n```mermaid\ngraph TD\n```\n````'
+    expect(splitTables(src).some((s) => s.type === 'mermaid')).toBe(false)
+  })
   it('표 없는 글은 그대로', () => {
     expect(splitTables('안녕\n- 목록')).toEqual([{ type: 'text', text: '안녕\n- 목록' }])
   })

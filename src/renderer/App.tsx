@@ -263,7 +263,7 @@ export default function App() {
             {/* 열린 탭은 모두 마운트해 두고 보이는 것만 켠다(스크롤 위치, 편집 중인 내용 유지) */}
             {openAgents.map((id) => {
               const a = tabAgents.find((x) => x.id === id)
-              return a && <div key={id} className={shown === 'chat' && id === activeAgent ? 'layer' : 'layer off'}><ChatPane agent={a} readOnly={subIds.has(id)} /></div>
+              return a && <div key={id} className={shown === 'chat' && id === activeAgent ? 'layer' : 'layer off'}><ChatPane agent={a} readOnly={subIds.has(id)} dark={dark} /></div>
             })}
             {openFiles.map((rel) => (
               <div key={`${project}:${rel}`} className={shown === 'file' && rel === activeFile ? 'layer' : 'layer off'}>

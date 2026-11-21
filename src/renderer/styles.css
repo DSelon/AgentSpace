@@ -248,6 +248,10 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .msg.peer::before { left: -18px; border-right-color: var(--peer-border); }
 .msg.peer::after { left: -17px; border-right-color: var(--peer-bg); }
 .msg .msg-table { max-width: none; margin: 6px 0; padding: 0; font-size: 13px; line-height: 1.5; white-space: normal; }
+.msg .msg-mermaid { max-width: none; margin: 6px 0; padding: 0; font-size: 13px; line-height: 1.5; white-space: normal; }
+.msg .msg-mermaid .mermaid-card { margin: 0; }
+.msg .msg-mermaid .mermaid-block { padding: 16px 12px; }
+.msg .msg-mermaid pre { margin: 0; }
 .msg .msg-table table { background: var(--msg-table-bg); border: 1px solid var(--msg-table-line); }
 .msg .msg-table th, .msg .msg-table td { min-width: 4em; border-bottom: 1px solid var(--border-strong); border-right: 1px solid var(--border-strong); }
 .msg .msg-table :is(th, td):last-child { border-right: 0; }
