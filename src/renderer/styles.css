@@ -191,9 +191,8 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .approval-head b { color: var(--text); font-size: 13px; }
 .approval-detail { margin: 0; max-height: 120px; overflow: auto; padding: 6px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border-faint); color: var(--text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, Consolas, monospace); }
 .approval-actions { display: flex; gap: 6px; justify-content: flex-end; }
-.mode-chip { flex: none; box-sizing: border-box; width: var(--mode-w); justify-content: space-between; padding: 1px 6px; border-radius: 9px; }
-.mode-pop { display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; width: var(--mode-w); max-width: calc(100vw - 8px); }
-.mode-chip, .mode-pop { --mode-w: 264px; } /* 가장 긴 항목('편집 자동 수락' 설명)이 잘리지 않는 폭. 선택 값과 무관하게 고정 */
+.mode-chip { flex: none; padding: 1px 6px; border-radius: 9px; }
+.mode-pop { display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; width: 264px; max-width: calc(100vw - 8px); } /* 가장 긴 항목('편집 자동 수락' 설명)이 잘리지 않는 폭 */
 .mode-pop .mode-opt { justify-content: flex-start; gap: 10px; text-align: left; align-items: center; padding: 8px 10px; font-size: 13px; font-weight: 400; }
 .mode-pop .mode-opt > .icon:last-child:not(:first-child) { margin-left: auto; }
 .mode-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }

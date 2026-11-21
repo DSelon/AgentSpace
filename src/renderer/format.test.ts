@@ -4,13 +4,21 @@ import type { ActivityEntry, ActivityKind } from '../shared/types'
 
 describe('formatReset', () => {
   const now = new Date(2026, 10, 15, 14, 0).getTime()
-  it('오늘이나 내일이면 시간만', () => {
+  it('24시간 이내면 시간만', () => {
     expect(formatReset(new Date(2026, 10, 15, 18, 5).getTime(), now)).toBe('18:05')
     expect(formatReset(new Date(2026, 10, 16, 0, 30).getTime(), now)).toBe('00:30')
   })
-  it('그 밖이면 날짜만', () => {
+  it('24시간 초과면 날짜만', () => {
     expect(formatReset(new Date(2026, 10, 17, 9, 0).getTime(), now)).toBe('11/17')
     expect(formatReset(new Date(2026, 11, 1, 9, 0).getTime(), now)).toBe('12/01')
+  })
+  it('경계: 정확히 24시간은 시간, 1분 초과는 날짜', () => {
+    expect(formatReset(now + 86_400_000, now)).toBe('14:00')
+    expect(formatReset(now + 86_400_000 + 60_000, now)).toBe('11/16')
+  })
+  it('이미 지난 시각은 시간', () => {
+    expect(formatReset(now - 1, now)).toBe('13:59')
+    expect(formatReset(now - 3 * 86_400_000, now)).toBe('14:00')
   })
 })
 

@@ -18,12 +18,10 @@ export function formatWhen(ts: number): string {
   return new Date().toDateString() === d.toDateString() ? hm : `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${hm}`
 }
 
-/** 초기화 시각: 오늘 또는 내일이면 시간만, 그 밖이면 날짜만 */
+/** 초기화 시각: now로부터 24시간 이하(정확히 24시간 포함)이거나 이미 지났으면 HH:MM, 24시간 초과면 MM/DD */
 export function formatReset(ts: number, now: number): string {
   const d = new Date(ts)
-  const day = (t: Date): number => new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime()
-  const diff = Math.round((day(d) - day(new Date(now))) / 86_400_000)
-  return diff === 0 || diff === 1 ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`
+  return ts - now <= 86_400_000 ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`
 }
 
 /** 파일 디렉토리용 짧은 상대 시간(방금, 5분, 3시간, 2일). 전체 시각은 tooltip에서 보여준다. */
@@ -53,7 +51,7 @@ export interface UsageView {
   percent: string
   /** 0~100, 값이 없으면 undefined */
   value?: number
-  /** 초기화 시각('HH:MM'(오늘·내일) 또는 'MM/DD') 또는 '--' */
+  /** 초기화 시각('HH:MM'(24시간 이내) 또는 'MM/DD') 또는 '--' */
   reset: string
   /** 마지막 갱신 시각 설명(tooltip용) */
   updated: string
