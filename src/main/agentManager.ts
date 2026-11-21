@@ -11,6 +11,7 @@ import { nextResetAt } from '../core/resets'
 import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
 import { normalizeSdkMessage, type AgentEvent } from '../core/sdkMessages'
+import { promptSender } from '../core/promptSender'
 import { AVATAR_PRESETS, DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION, EFFORT_LEVELS, MODEL_CHOICES, PERMISSION_MODES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type PushEvent, type SubagentMeta } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
@@ -809,7 +810,7 @@ export class AgentManager {
     if (typeof prompt !== 'string' || prompt.trim() === '') return
     const parentId = parentTool ? this.subByTool.get(parentTool) : undefined
     const parent = parentId ? (this.subagents.get(loc.agent.id) ?? []).find((s) => s.id === parentId) : undefined
-    this.agentPrompts.set(toolUseId, { text: prompt, from: parent ? parent.description || parent.type || loc.agent.name : loc.agent.name })
+    this.agentPrompts.set(toolUseId, { text: prompt, from: promptSender(parent, loc.agent.name) })
     this.flushPrompt(toolUseId)
   }
 

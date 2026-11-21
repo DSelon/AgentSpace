@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { attributeActor } from '../core/actor'
+import { attributeActor, isAgentActor } from '../core/actor'
 import { extractToolTarget } from '../core/fileTools'
 import { fileLinkCandidates, isIgnoredRel, isInside, resolveImageRel, resolveInside, toProjectRel } from '../core/paths'
 import type { ActivityKind, FileMark, FileNode, FileReadResult } from '../shared/types'
@@ -318,6 +318,8 @@ export class FileService {
       delete this.store.data.marks[project]?.[rel]
     } else {
       ;(this.store.data.marks[project] ??= {})[rel] = { ...this.store.data.marks[project]?.[rel], lastBy: actor, lastAt: Date.now() }
+      // Bash 등 훅이 대상 파일을 모르는 도구의 변경도 그 에이전트의 마지막 작업 위치로 남긴다
+      if (isAgentActor(actor)) setLastWork(this.store.data.marks[project], rel, actor, Date.now())
     }
     const label = LOG_TEXT[kind as keyof typeof LOG_TEXT]
     this.store.addLog(project, { kind, text: `${label}: ${rel}`, agentName: actor })

@@ -271,11 +271,13 @@ describe('FileService 감시기 변경의 행위자', () => {
     await wait(1200)
     expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ kind: 'file_created', agentName: 'A' }))
     expect(store.data.marks[project]['out.txt'].lastBy).toBe('A')
+    expect(service.marks(project)['out.txt'].lasts.map((l) => l.agentName)).toEqual(['A']) // 마지막 작업 위치도 갱신
   })
 
   it('에이전트 도구 호출이 없으면 외부로 기록된다', async () => {
     fs.writeFileSync(path.join(project, 'user.txt'), 'x')
     await wait(1200)
     expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ agentName: '외부' }))
+    expect(service.marks(project)['user.txt'].lasts).toEqual([])
   })
 })

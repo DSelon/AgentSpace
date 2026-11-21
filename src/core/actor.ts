@@ -1,5 +1,12 @@
 /** 에이전트가 아닌 곳(사용자, 다른 프로그램)에서 한 변경의 행위자 이름 */
 export const EXTERNAL_ACTOR = '외부'
+export const UNKNOWN_ACTOR = '알 수 없음'
+const USER_ACTOR = '사용자'
+
+/** 행위자 이름이 실제 에이전트인지(외부·사용자·추정 불가가 아닌지) */
+export function isAgentActor(actor: string): boolean {
+  return actor !== EXTERNAL_ACTOR && actor !== UNKNOWN_ACTOR && actor !== USER_ACTOR
+}
 
 /**
  * 감시기로 감지한 파일 변경을 누가 했는지 추정한다. 도구 훅으로 잡은 변경은 이 함수를 쓰지 않는다.
@@ -9,6 +16,6 @@ export const EXTERNAL_ACTOR = '외부'
 export function attributeActor(runningAgentNames: string[], recentAgentNames: string[] = []): string {
   const names = [...new Set([...runningAgentNames, ...recentAgentNames])]
   if (names.length === 1) return names[0]
-  if (names.length > 1) return '알 수 없음'
+  if (names.length > 1) return UNKNOWN_ACTOR
   return EXTERNAL_ACTOR
 }
