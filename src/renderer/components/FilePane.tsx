@@ -83,7 +83,7 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
           </div>
         )}
         {!isMd && (
-          <button className={foldDefault ? 'icon-btn fold-toggle on' : 'icon-btn fold-toggle'} title={foldDefault ? '새로 여는 파일: 접어 둠' : '새로 여는 파일: 펼쳐 둠'} aria-label="접기 기본값" aria-pressed={foldDefault} onClick={onToggleFold}>
+          <button className={foldDefault ? 'icon-btn fold-toggle on' : 'icon-btn fold-toggle'} title={foldDefault ? '파일을 열 때 코드 블록을 접어서 표시 (켜짐)' : '파일을 열 때 코드 블록을 접어서 표시 (꺼짐)'} aria-label="파일을 열 때 코드 블록 접어서 표시" aria-pressed={foldDefault} onClick={onToggleFold}>
             <Icon name={foldDefault ? 'fold' : 'unfold'} />
           </button>
         )}

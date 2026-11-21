@@ -633,7 +633,7 @@ export class AgentManager {
     this.closeSession(loc.agent.id)
     if (!next) return
     const out = { text: this.store.data.settings.resumeMessage, attachments: [] }
-    this.item(loc, 'system', `계정 전환 후 작업을 이어갑니다: ${out.text}`)
+    this.item(loc, 'system', `계정 전환 후 작업을 이어갑니다.\n${out.text}`)
     await this.dispatch(loc, out)
   }
 
