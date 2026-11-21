@@ -78,7 +78,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
     const el = area.current
     if (!el) return
     el.style.height = 'auto'
-    el.style.height = `${Math.min(Math.max(el.scrollHeight + 2, 34), 160)}px`
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 30), 160)}px`
   }, [text])
   const [pending, setPending] = useState<Pending[]>([])
   const [dragging, setDragging] = useState(false)

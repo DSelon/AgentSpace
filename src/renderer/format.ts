@@ -36,7 +36,6 @@ export function formatAgo(ts: number, now: number): string {
   return `${Math.floor(hour / 24)}일`
 }
 
-export const SUBAGENT_LABEL: Record<SubagentMeta['status'], string> = { running: '진행 중', completed: '완료', failed: '실패', stopped: '중지' }
 
 /** 표시용 상태 3분류: 휴식 중=적색(idle·한도 대기/도달·오류), 작업 중=녹색(running), 대기 중=황색(running 중 권한 승인·질문 응답 대기). 데이터 모델 AgentStatus는 그대로 둔다. */
 export type StatusTone = 'rest' | 'work' | 'wait'
