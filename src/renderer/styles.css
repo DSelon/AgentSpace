@@ -115,9 +115,12 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chip .icon { opacity: 0.6; }
 .agent input { flex: 1; min-width: 0; padding: 3px 6px; }
 .agent .icon-btn { opacity: 0; }
-.agent.sub { border-left-color: var(--border); }
+.agent.sub { position: relative; gap: 6px; border-left-color: transparent; }
+/* 종속 연결선: 조상 단계마다 세로선, 자기 단계는 ㄴ자로 부모에 잇는다 */
+.tg { position: absolute; top: -2px; width: 0; border-left: 1px solid var(--faint); pointer-events: none; }
+.tg.h { top: 50%; bottom: auto; left: -7px; width: 7px; height: 0; border-left: 0; border-top: 1px solid var(--faint); }
 .agent.sub.selected { border-left-color: var(--accent); }
-.agent.sub .agent-avatar { display: inline-flex; align-items: center; border: 1px solid transparent; }
+.agent.sub .agent-avatar { width: 26px; height: 26px; display: inline-flex; align-items: center; border: 1px solid transparent; }
 .chip.ro { cursor: inherit; display: inline-flex; align-items: center; border: 1px solid transparent; }
 .agent.sub .sub-gap { flex: none; width: 25px; visibility: hidden; }
 .agent:hover .icon-btn, .agent.selected .icon-btn { opacity: 1; }
@@ -188,8 +191,9 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .approval-head b { color: var(--text); font-size: 13px; }
 .approval-detail { margin: 0; max-height: 120px; overflow: auto; padding: 6px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border-faint); color: var(--text); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, Consolas, monospace); }
 .approval-actions { display: flex; gap: 6px; justify-content: flex-end; }
-.mode-chip { flex: none; padding: 1px 6px; border-radius: 9px; }
-.mode-pop { display: flex; flex-direction: column; gap: 2px; width: max-content; min-width: 200px; max-width: calc(100vw - 8px); }
+.mode-chip { flex: none; box-sizing: border-box; width: var(--mode-w); justify-content: space-between; padding: 1px 6px; border-radius: 9px; }
+.mode-pop { display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; width: var(--mode-w); max-width: calc(100vw - 8px); }
+.mode-chip, .mode-pop { --mode-w: 264px; } /* 가장 긴 항목('편집 자동 수락' 설명)이 잘리지 않는 폭. 선택 값과 무관하게 고정 */
 .mode-pop .mode-opt { justify-content: flex-start; gap: 10px; text-align: left; align-items: center; padding: 8px 10px; font-size: 13px; font-weight: 400; }
 .mode-pop .mode-opt > .icon:last-child:not(:first-child) { margin-left: auto; }
 .mode-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }

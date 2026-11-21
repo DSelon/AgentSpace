@@ -9,6 +9,7 @@ import { Icon } from './components/Icons'
 import { LeftPanel } from './components/LeftPanel'
 import { TabBar, type Row } from './components/TabBar'
 import { TopBar } from './components/TopBar'
+import { subagentName } from './format'
 import { useTheme } from './theme'
 
 type DialogKind = 'settings' | 'accounts' | null
@@ -107,7 +108,7 @@ export default function App() {
       a.subagents.map((s) => ({
         id: s.id,
         parent: a.id,
-        name: s.description || s.type || '서브에이전트',
+        name: subagentName(s),
         subagents: [],
         status: s.status === 'running' ? ('running' as const) : s.status === 'failed' ? ('error' as const) : ('idle' as const),
         modelSetting: '',

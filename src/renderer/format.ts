@@ -146,6 +146,20 @@ export function subagentTree(list: SubagentMeta[]): { sub: SubagentMeta; depth: 
   return out
 }
 
+/** 서브에이전트 표시 이름: subagent_type 우선, 없으면 설명. 목록과 대화 탭이 같은 규칙을 쓴다. */
+export function subagentName(s: Pick<SubagentMeta, 'type' | 'description'>): string {
+  return s.type || s.description || '서브에이전트'
+}
+
+/** 트리 표시용: 이 행(i) 아래에서 깊이 level의 다음 형제가 이어지는지(연결선을 계속 그릴지) */
+export function hasLaterSibling(rows: { depth: number }[], i: number, level: number): boolean {
+  for (let j = i + 1; j < rows.length; j++) {
+    if (rows[j].depth < level) return false
+    if (rows[j].depth === level) return true
+  }
+  return false
+}
+
 /** 모델 ID(claude-opus-4-5-…)를 목록의 모델 이름(Opus)으로. 모르는 모델은 ID 그대로 */
 export function modelLabel(model: string | undefined, choices: readonly string[]): string {
   if (!model) return '—'

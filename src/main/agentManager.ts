@@ -182,6 +182,8 @@ export class AgentManager {
       model: agent.modelSetting ?? DEFAULT_MODEL,
       effort: (agent.effortSetting ?? DEFAULT_EFFORT) as EffortLevel,
       includePartialMessages: true,
+      // 서브에이전트의 대화(텍스트)를 받는다. 이것이 없으면 손자 이상(서브가 띄운 서브)의 메시지는 아예 오지 않아 대화·모델이 비어 있다.
+      forwardSubagentText: true,
       thinking: { type: 'adaptive', display: 'summarized' }, // 생각 내용을 받아 입력란 위에 보여 주기 위해 요약본을 요청한다
       permissionMode: (agent.permissionSetting ?? DEFAULT_PERMISSION) as PermissionMode,
       allowedTools: ['Read', 'Glob', 'Grep'],

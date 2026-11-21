@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentTree } from './format'
+import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentName, subagentTree, hasLaterSibling } from './format'
 import type { ActivityEntry, ActivityKind } from '../shared/types'
 
 describe('formatReset', () => {
@@ -59,6 +59,24 @@ describe('subagentTree', () => {
   })
   it('순환이 있어도 끝난다', () => {
     expect(subagentTree([s('a', 'b'), s('b', 'a')])).toEqual([])
+  })
+})
+
+describe('subagentName', () => {
+  it('subagent_type 우선, 없으면 설명, 둘 다 없으면 기본 이름', () => {
+    expect(subagentName({ type: 'worker', description: '테스트 실행' })).toBe('worker')
+    expect(subagentName({ description: '테스트 실행' })).toBe('테스트 실행')
+    expect(subagentName({ description: '' })).toBe('서브에이전트')
+  })
+})
+
+describe('hasLaterSibling', () => {
+  const rows = [0, 1, 2, 3, 1, 0].map((depth) => ({ depth }))
+  it('같은 깊이의 다음 형제가 더 얕은 행보다 먼저 나오면 참', () => {
+    expect(hasLaterSibling(rows, 1, 1)).toBe(true) // 1 -> ... -> 1
+    expect(hasLaterSibling(rows, 3, 2)).toBe(false) // 2 아래는 곧 1로 올라감
+    expect(hasLaterSibling(rows, 3, 0)).toBe(true)
+    expect(hasLaterSibling(rows, 5, 0)).toBe(false)
   })
 })
 
