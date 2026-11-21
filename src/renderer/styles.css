@@ -288,7 +288,7 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .seg button.on, .seg button.on:hover:not(:disabled) { background: var(--select); color: var(--accent); }
 
 /* 파일 디렉토리: 이름 열이 가장 넓고, 좌/우 보조 열은 좁게 */
-.tree-legend, .tree-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 78px 46px; gap: 6px; }
+.tree-legend, .tree-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 78px; gap: 6px; }
 .tree-legend { padding: 0 12px 4px 8px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); }
 .tree-legend .end { text-align: right; }
 .tree { flex: 1; overflow: auto; padding: 4px 0; }
@@ -297,10 +297,11 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .tree-row.alt { background: var(--stripe); }
 .tree-row.alt:hover { background: var(--hover); }
 .tree-row.active { background: var(--select); border-left-color: var(--accent); }
-.tree-left { color: var(--ok); font-size: 11px; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; overflow: hidden; }
+.tree-left { color: var(--ok); font-size: 11px; display: flex; align-items: center; justify-content: flex-start; gap: 4px; min-width: 0; overflow: hidden; }
 .worker-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent-tint); color: var(--accent); }
 .worker-avatar .emoji { font-size: 12px; }
 .worker-avatar.last { opacity: 0.4; }
+.worker-avatar.working { animation: think-pulse 1s ease-in-out infinite; }
 .worker-avatar.solid { background: var(--accent-tint); }
 .worker-avatar.solid.gone { background: var(--hover); color: var(--faint); }
 .tree-name { display: flex; align-items: center; gap: 5px; min-width: 0; }
@@ -310,7 +311,6 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .caret { display: flex; transition: transform 0.12s; color: var(--muted); }
 .caret.open { transform: rotate(90deg); }
 .tree-right { color: var(--muted); font-size: 11px; display: flex; justify-content: flex-end; gap: 4px; min-width: 0; }
-.tree-last { display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; overflow: hidden; }
 .tree-right .ago { flex: none; color: var(--text); opacity: 0.75; }
 
 .tooltip { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: 6px; min-width: 120px; max-width: 280px; padding: 7px 10px; background: var(--panel); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow); pointer-events: none; white-space: normal; text-align: left; }
