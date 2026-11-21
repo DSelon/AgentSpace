@@ -74,6 +74,8 @@ export interface ChatItem {
   /** peer(다른 에이전트가 SendMessage로 보낸 메시지)일 때 보낸 에이전트 이름 */
   from?: string
   tool?: string
+  /** tool일 때 도구 입력(긴 문자열은 잘림). 클릭 펼침·diff 표시용 */
+  input?: unknown
   /** 사용자 메시지에 첨부한 파일 이름 */
   files?: string[]
   /** 사용자 메시지에 첨부한 이미지의 축소본(data URL). 말풍선에 보여 주는 용도 */

@@ -530,8 +530,9 @@ export class AgentManager {
               const kind = ev.kind === 'text' ? 'assistant' : 'tool'
               const text = ev.kind === 'text' ? ev.text : ev.summary
               const tool = ev.kind === 'tool' ? ev.name : undefined
-              if (!ev.sub) this.item(loc, kind, text, tool)
-              else this.subItem(ev.sub, kind, text, tool)
+              const input = ev.kind === 'tool' ? ev.input : undefined
+              if (!ev.sub) this.item(loc, kind, text, tool, undefined, undefined, undefined, input)
+              else this.subItem(ev.sub, kind, text, tool, input)
               break
             }
             case 'peer':
@@ -783,11 +784,11 @@ export class AgentManager {
   }
 
   /** 서브에이전트 대화 한 줄을 만들어 알린다(귀속 못 하는 메시지는 버린다) */
-  private subItem(toolUseId: string, kind: ChatItem['kind'], text: string, tool?: string): void {
+  private subItem(toolUseId: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown): void {
     const id = this.subByTool.get(toolUseId)
     if (!id) return
     const list = this.subItems.get(id) ?? []
-    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool }
+    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input }
     list.push(item)
     if (list.length > MAX_SUB_ITEMS) list.splice(0, list.length - MAX_SUB_ITEMS)
     this.subItems.set(id, list)
@@ -850,8 +851,8 @@ export class AgentManager {
     this.notify.snapshot()
   }
 
-  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[], from?: string): void {
-    const item = this.store.addItem(loc.agent, kind, text, tool, files, images, from)
+  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[], from?: string, input?: unknown): void {
+    const item = this.store.addItem(loc.agent, kind, text, tool, files, images, from, input)
     this.notify.push({ type: 'item', agentId: loc.agent.id, item })
   }
 }

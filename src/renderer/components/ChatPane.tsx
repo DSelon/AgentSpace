@@ -7,6 +7,29 @@ import { Popover } from './Popover'
 import { splitTables } from '../chatTable'
 import { ctxTip, toolPhase } from '../toolPhase'
 import { isExternalLink, renderMarkdown } from '../markdown'
+import { formatInput, toolDiff } from '../../core/toolDetail'
+
+/** 도구 호출: 평소엔 1줄, 클릭하면 입력 전체(또는 diff)를 펼친다 */
+function ToolItem({ item }: { item: ChatItem }) {
+  const [open, setOpen] = useState(false)
+  const diff = useMemo(() => (open ? toolDiff(item.tool, item.input) : undefined), [open, item.tool, item.input])
+  const json = open && !diff ? formatInput(item.input) || item.text : ''
+  return (
+    <>
+      <button className="tool-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon name="chevron" size={11} className={open ? 'tool-caret open' : 'tool-caret'} />
+        <span className="tool-name">{item.tool}</span>
+        <span className="tool-summary ellipsis">{item.text}</span>
+      </button>
+      {diff && (
+        <div className="tool-diff">
+          {diff.map((l, k) => <div key={k} className={`diff-line ${l.type}`}><span className="diff-sign">{l.type === 'add' ? '+' : l.type === 'del' ? '−' : ' '}</span>{l.text || ' '}</div>)}
+        </div>
+      )}
+      {open && !diff && <pre className="tool-json">{json}</pre>}
+    </>
+  )
+}
 
 /** 이미지 한 장의 최대 크기(Claude API 제한) */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -249,9 +272,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
         {items.map((i) => (
           <div key={i.id} className={`msg ${i.kind}`}>
             {i.kind === 'tool' ? (
-              <>
-                <span className="tool-name">{i.tool}</span> <span className="tool-summary">{i.text}</span>
-              </>
+              <ToolItem item={i} />
             ) : (
               <>
                 {i.kind === 'peer' && <span className="peer-from" title="SendMessage로 받은 메시지">{i.from ?? '알 수 없음'}</span>}

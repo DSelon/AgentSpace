@@ -68,7 +68,7 @@ describe('normalizeSdkMessage', () => {
     })
     expect(events).toEqual([
       { kind: 'text', text: '파일을 만들게요' },
-      { kind: 'tool', name: 'Write', summary: 'a.ts' }
+      { kind: 'tool', name: 'Write', summary: 'a.ts', input: { file_path: 'a.ts', content: 'x' } }
     ])
   })
   it('user 메시지의 tool_result(is_error 포함)는 toolResult로', () => {
@@ -92,7 +92,7 @@ describe('normalizeSdkMessage', () => {
     expect(events).toEqual([
       { kind: 'subModel', sub: 'p', model: 'claude-sonnet-5-5' },
       { kind: 'text', text: '조사 결과', sub: 'p' },
-      { kind: 'tool', name: 'Read', summary: 'b', sub: 'p' }
+      { kind: 'tool', name: 'Read', summary: 'b', input: expect.anything(), sub: 'p' }
     ])
   })
   it('서브에이전트 assistant의 error는 부모 오류로 보지 않는다', () => {

@@ -222,6 +222,22 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .msg .msg-table th:last-child { border-top-right-radius: 7px; }
 .msg .msg-table .md-table-key :is(th, td):first-child { min-width: 0; }
 .tool-name { color: var(--accent); font-weight: 600; }
+.msg.tool { white-space: normal; padding: 5px 10px; }
+.msg.tool button.tool-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; line-height: 1.55; }
+.msg.tool button.tool-head:hover:not(:disabled) { background: transparent; }
+.tool-caret { flex: none; color: var(--faint); transition: transform 0.12s; }
+.tool-caret.open { transform: rotate(90deg); }
+.tool-name { flex: none; }
+.tool-summary { flex: 1; }
+.tool-json, .tool-diff { margin: 6px 0 2px; max-height: 320px; overflow: auto; padding: 6px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border-faint); color: var(--text); font-size: 12px; line-height: 1.5; font-family: Consolas, 'Cascadia Mono', monospace; }
+.tool-json { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-diff { padding: 4px 0; }
+.diff-line { display: flex; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 8px; }
+.diff-sign { flex: none; width: 1.4em; color: var(--faint); user-select: none; }
+.diff-line.add { background: var(--ok-tint); }
+.diff-line.add .diff-sign { color: var(--ok); }
+.diff-line.del { background: var(--err-tint); }
+.diff-line.del .diff-sign { color: var(--err); }
 .msg.streaming { opacity: 0.85; }
 .msg-time { display: block; margin-top: 3px; font-size: 10.5px; line-height: 1.2; opacity: 0.6; text-align: right; font-variant-numeric: tabular-nums; }
 .composer-box { position: relative; border-top: 1px solid var(--border); background: var(--panel); }
