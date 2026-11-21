@@ -556,7 +556,8 @@ export class AgentManager {
               break
             }
             case 'peer':
-              this.item(loc, 'peer', ev.text, undefined, undefined, undefined, ev.from)
+              if (ev.sub) this.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.from)
+              else this.item(loc, 'peer', ev.text, undefined, undefined, undefined, ev.from)
               break
             case 'toolResult':
               awaiting.remove(ev.id)

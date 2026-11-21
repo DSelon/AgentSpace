@@ -151,6 +151,9 @@ describe('normalizeSdkMessage', () => {
     expect(normalizeSdkMessage({ ...base, origin: { kind: 'peer', from: 'a1' }, message: { role: 'user', content: '<teammate-message teammate_id="a1">hi</teammate-message>' } })).toEqual([{ kind: 'peer', from: 'a1', text: 'hi' }])
     expect(normalizeSdkMessage({ ...base, origin: { kind: 'human' }, message: { role: 'user', content: 'hi' } })).toEqual([])
   })
+  it('서브에이전트 안에서 받은 peer 메시지(중첩 SubagentHandback)는 sub를 달아 peer 이벤트', () => {
+    expect(normalizeSdkMessage({ type: 'user', parent_tool_use_id: 'toolu_1', origin: { kind: 'peer', from: 'a2', name: 'worker', body: '완료' }, message: { role: 'user', content: 'x' } })).toEqual([{ kind: 'peer', from: 'worker', text: '완료', sub: 'toolu_1' }])
+  })
   it('객체가 아닌 입력은 빈 배열', () => {
     expect(normalizeSdkMessage(null)).toEqual([])
     expect(normalizeSdkMessage('x')).toEqual([])

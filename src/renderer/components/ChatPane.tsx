@@ -286,6 +286,18 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
   const last = items[items.length - 1]
   const lastTool = last?.kind === 'tool' ? last : undefined
 
+  const thinkingEl = busy && (
+      <div className={hasThinking && thinkOpen ? 'thinking open' : 'thinking'}>
+        <button className="think-head" disabled={!hasThinking} aria-expanded={hasThinking && thinkOpen} title={hasThinking ? (thinkOpen ? '접기' : '펼치기') : undefined} onClick={() => setThinkOpen((o) => !o)}>
+          <Icon name="sparkle" size={13} className="think-ico" />
+          <span className="think-label">{hasThinking ? '생각 중' : toolPhase(lastTool?.tool)}</span>
+          {hasThinking && !thinkOpen && <span className="think-line ellipsis">{thinkLine}</span>}
+          {hasThinking && <Icon name="chevron" size={12} className="think-caret" />}
+        </button>
+        {hasThinking && thinkOpen && <div ref={thinkBody} className="think-body">{thinking.trim()}</div>}
+      </div>
+  )
+
   const query = slashQuery(text)
   const matches = useMemo(() => (query === undefined || !commands ? [] : matchCommands(commands, query)), [commands, query])
   const menuOpen = matches.length > 0 && closedFor !== text
@@ -401,6 +413,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
         {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} dark={dark} /></div>}
         {!readOnly && (agent.questions ?? []).map((r) => <QuestionCard key={r.id} req={r} onAnswer={(a) => void api.answerQuestion(agent.id, r.id, a)} />)}
       </div>
+      {readOnly && busy && <div className="composer-box" style={{ paddingBottom: 10 }}>{thinkingEl}</div>}
       {!readOnly && <div className={dragging ? 'composer-box drop' : 'composer-box'} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }} onDrop={onDrop}>
         {(agent.approvals ?? []).map((r) => (
           <div key={r.id} className="approval">
@@ -413,17 +426,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
             </div>
           </div>
         ))}
-        {busy && (
-          <div className={hasThinking && thinkOpen ? 'thinking open' : 'thinking'}>
-            <button className="think-head" disabled={!hasThinking} aria-expanded={hasThinking && thinkOpen} title={hasThinking ? (thinkOpen ? '접기' : '펼치기') : undefined} onClick={() => setThinkOpen((o) => !o)}>
-              <Icon name="sparkle" size={13} className="think-ico" />
-              <span className="think-label">{hasThinking ? '생각 중' : toolPhase(lastTool?.tool)}</span>
-              {hasThinking && !thinkOpen && <span className="think-line ellipsis">{thinkLine}</span>}
-              {hasThinking && <Icon name="chevron" size={12} className="think-caret" />}
-            </button>
-            {hasThinking && thinkOpen && <div ref={thinkBody} className="think-body">{thinking.trim()}</div>}
-          </div>
-        )}
+        {thinkingEl}
         {menuOpen && (
           <ul className="slash-menu" role="listbox">
             {matches.map((c, i) => (

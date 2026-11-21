@@ -13,8 +13,8 @@ export type AgentEvent =
   | { kind: 'tool'; name: string; summary: string; input?: unknown; sub?: string; id?: string }
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
   | { kind: 'toolResult'; id: string }
-  /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer') */
-  | { kind: 'peer'; from: string; text: string }
+  /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer'). sub: 서브에이전트 안에서 받은 것이면 그것을 띄운 도구 호출 id */
+  | { kind: 'peer'; from: string; text: string; sub?: string }
   | { kind: 'subModel'; sub: string; model: string }
   | { kind: 'assistantError'; error: string }
   | { kind: 'rateLimit'; info: RawRateLimit }
@@ -73,11 +73,12 @@ function stripEnvelope(text: string): string {
 /** 다른 에이전트가 보낸 메시지면 peer 이벤트. 발신자 표시 이름(name) → 주소(from) 순으로 쓴다. */
 function peerOf(msg: Obj): AgentEvent | undefined {
   const origin = msg.origin
-  if (!isObj(origin) || origin.kind !== 'peer' || msg.parent_tool_use_id) return undefined
+  if (!isObj(origin) || origin.kind !== 'peer') return undefined
   const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
   const from = str(origin.name) || str(origin.from) || '알 수 없음'
   const text = typeof origin.body === 'string' && origin.body.trim() ? origin.body.trim() : stripEnvelope(userText(msg))
-  return text ? { kind: 'peer', from, text } : undefined
+  const sub = subOf(msg)
+  return text ? { kind: 'peer', from, text, ...(sub ? { sub } : {}) } : undefined
 }
 
 const RATE_STATUSES = ['allowed', 'allowed_warning', 'rejected']
