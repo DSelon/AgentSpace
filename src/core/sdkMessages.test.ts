@@ -71,6 +71,10 @@ describe('normalizeSdkMessage', () => {
       { kind: 'tool', name: 'Write', summary: 'a.ts', input: { file_path: 'a.ts', content: 'x' } }
     ])
   })
+  it('tool_use의 id를 tool 이벤트에 싣는다', () => {
+    const events = normalizeSdkMessage({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tu1', name: 'Agent', input: { prompt: '조사해 줘' } }] } })
+    expect(events).toEqual([{ kind: 'tool', name: 'Agent', summary: expect.any(String), input: { prompt: '조사해 줘' }, id: 'tu1' }])
+  })
   it('user 메시지의 tool_result(is_error 포함)는 toolResult로', () => {
     const events = normalizeSdkMessage({
       type: 'user',

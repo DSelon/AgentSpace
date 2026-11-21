@@ -86,16 +86,17 @@ export function CodeView({ rel, text, onChange, onSave, foldDefault, loaded }: P
   const [hidden, setHidden] = useState<Map<number, FoldRange>>(new Map())
   const hiddenNow = heavy ? EMPTY : hidden
   const view = useMemo(() => buildView(text, hiddenNow), [text, hiddenNow])
-  const appliedDefault = useRef(false)
+  // 마지막으로 반영한 접기 기본값. 파일을 처음 읽었을 때와 버튼으로 바꿀 때마다 현재 파일 전체에 적용한다.
+  const appliedDefault = useRef<boolean | undefined>(undefined)
   useEffect(() => {
     if (!code) return
     // 편집으로 더는 접을 수 없게 된 구간은 풀고, 범위는 새로 계산한 값으로 맞춘다.
     setHidden((prev) => {
       let next = prev
-      // 읽은 파일의 첫 강조에서만 적용한다(접을 블록이 없던 파일에 나중에 쓴 블록은 접지 않는다).
-      if (!appliedDefault.current && loaded) {
-        appliedDefault.current = true
-        if (foldDefault) next = new Map(code.folds)
+      // 읽은 파일의 첫 강조와 기본값을 바꾼 때에만 적용한다(접을 블록이 없던 파일에 나중에 쓴 블록은 접지 않는다).
+      if (loaded && appliedDefault.current !== foldDefault) {
+        appliedDefault.current = foldDefault
+        next = foldDefault ? new Map(code.folds) : new Map()
       }
       const synced = new Map<number, FoldRange>()
       for (const [start] of next) {

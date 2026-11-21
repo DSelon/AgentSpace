@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Account, Snapshot, UsageWindowKey } from '../../shared/types'
-import { accountLabel, formatWhen, usageView } from '../format'
+import { accountLabel, formatWhen, levelClass, usageView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 import { Popover } from './Popover'
@@ -26,11 +26,6 @@ const WINDOWS: { key: UsageWindowKey; label: string }[] = [
   { key: 'five_hour', label: '5시간' },
   { key: 'seven_day', label: '주간' }
 ]
-
-function levelClass(value: number | undefined): string {
-  if (value === undefined) return ''
-  return value >= 90 ? ' high' : value >= 70 ? ' mid' : ''
-}
 
 /** 현재 계정의 사용량: 5시간/주간 각각 게이지, 사용률, 초기화 시각 */
 function Usage({ account, now }: { account: Account; now: number }) {

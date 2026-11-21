@@ -10,7 +10,7 @@ export type AgentEvent =
   /** 모델이 생각 중인 내용(요약)의 조각 */
   | { kind: 'thinking'; text: string; sub?: string }
   | { kind: 'text'; text: string; sub?: string }
-  | { kind: 'tool'; name: string; summary: string; input?: unknown; sub?: string }
+  | { kind: 'tool'; name: string; summary: string; input?: unknown; sub?: string; id?: string }
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
   | { kind: 'toolResult'; id: string }
   /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer') */
@@ -151,7 +151,7 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
         if (block.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
           out.push(sub ? { kind: 'text', text: block.text, sub } : { kind: 'text', text: block.text })
         } else if (block.type === 'tool_use' && typeof block.name === 'string') {
-          const ev: AgentEvent = { kind: 'tool', name: block.name, summary: summarizeToolInput(block.name, block.input), input: compactInput(block.input) }
+          const ev: AgentEvent = { kind: 'tool', name: block.name, summary: summarizeToolInput(block.name, block.input), input: compactInput(block.input), ...(typeof block.id === 'string' ? { id: block.id } : {}) }
           out.push(sub ? { ...ev, sub } : ev)
         }
       }

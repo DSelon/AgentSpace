@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { Account, ActivityEntry, LayoutSetting, Settings, Snapshot, ThemeSetting } from '../../shared/types'
-import { accountLabel, LOG_KINDS, usageView } from '../format'
+import { accountLabel, levelClass, LOG_KINDS, usageView } from '../format'
 import { Icon, type IconName } from './Icons'
 
 const modalStack: object[] = [] // 겹쳐 열린 모달 중 맨 위 것만 Esc로 닫는다
@@ -154,7 +154,7 @@ const UsageChips = ({ account, now }: { account: Account; now: number }) => (
     {(['five_hour', 'seven_day'] as const).map((k) => {
       const v = usageView(account.usage?.[k], now)
       return (
-        <span key={k} className="usage-chip" title={`${k === 'five_hour' ? '5시간' : '주간'} · ${v.updated}`}>
+        <span key={k} className={`usage-chip${levelClass(v.value)}`} title={`${k === 'five_hour' ? '5시간' : '주간'} · ${v.updated}`}>
           <span>{k === 'five_hour' ? '5시간' : '주간'}</span><b className={v.percent === '--' ? 'none' : undefined}>{v.percent}</b>
           <span className="chip-reset"><Icon name="clock" size={10} /><span className={v.reset === '--' ? 'reset-time none' : 'reset-time'}>{v.reset}</span></span>
         </span>

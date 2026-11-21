@@ -23,6 +23,8 @@ const IMAGE_MIME: Record<string, string> = {
 }
 const SUPPRESS_MS = 2000
 const DEBOUNCE_MS = 300
+/** 도구를 마지막으로 호출한 뒤 이 시간 안에 감시기가 잡은 변경은 그 에이전트가 한 것으로 본다(실행이 이미 끝났어도) */
+const RECENT_MS = 5000
 /** 도구 호출이 끝나도 '작업 중' 표시를 최소 이만큼은 유지한다(읽기는 수 ms에 끝나 상태 알림(80ms 병합)에 잡히지 않기 때문) */
 const MIN_SHOW_MS = 1500
 
@@ -77,6 +79,10 @@ export class FileService {
   private suppressUntil = new Map<string, number>()
   private debounce = new Map<string, NodeJS.Timeout>()
   private pending = new Map<string, PendingTool>()
+  /** 모든 도구 호출(파일 대상 아님 포함)의 호출자와 프로젝트: 호출 id → 호출자 */
+  private callers = new Map<string, { project: string; name: string }>()
+  /** 프로젝트별로 에이전트가 마지막으로 도구를 호출하거나 끝낸 시각(이름 → ms) */
+  private lastTool = new Map<string, Map<string, number>>()
 
   constructor(
     private store: Store,
@@ -224,7 +230,21 @@ export class FileService {
 
   // ---------- 에이전트 도구 호출 연동 ----------
 
+  private touch(project: string, name: string): void {
+    const m = this.lastTool.get(project) ?? new Map<string, number>()
+    m.set(name, Date.now())
+    this.lastTool.set(project, m)
+  }
+
+  /** 최근 RECENT_MS 안에 도구를 호출했거나 끝낸 에이전트 이름들 */
+  private recentAgentNames(project: string): string[] {
+    const now = Date.now()
+    return [...(this.lastTool.get(project) ?? [])].filter(([, at]) => now - at <= RECENT_MS).map(([name]) => name)
+  }
+
   onToolStart(project: string, agent: { id: string; name: string }, toolName: string, toolInput: unknown, toolUseId: string): void {
+    this.callers.set(toolUseId, { project, name: agent.name })
+    this.touch(project, agent.name)
     const target = extractToolTarget(toolName, toolInput)
     if (!target) return
     const rel = trackedRel(project, target.path)
@@ -246,6 +266,11 @@ export class FileService {
   }
 
   onToolEnd(toolUseId: string, ok: boolean): void {
+    const caller = this.callers.get(toolUseId)
+    if (caller) {
+      this.callers.delete(toolUseId)
+      this.touch(caller.project, caller.name)
+    }
     const p = this.pending.get(toolUseId)
     if (!p || p.ended) return
     this.releaseAfterMinShow(toolUseId, p)
@@ -357,7 +382,7 @@ export class FileService {
       stat = undefined
     }
     const suppressed = (this.suppressUntil.get(rel) ?? 0) > Date.now()
-    const actor = (): string => attributeActor(this.hooks.runningAgentNames(project))
+    const actor = (): string => attributeActor(this.hooks.runningAgentNames(project), this.recentAgentNames(project))
 
     if (stat?.isFile()) {
       const isNew = !this.known.has(rel)

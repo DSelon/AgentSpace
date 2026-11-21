@@ -40,4 +40,10 @@ describe('attributeActor', () => {
     expect(attributeActor(['A', 'B'])).toBe('알 수 없음')
     expect(attributeActor([])).toBe('외부')
   })
+
+  it('실행이 끝났어도 방금 도구를 호출한 에이전트는 외부가 아니다', () => {
+    expect(attributeActor([], ['A'])).toBe('A')
+    expect(attributeActor(['A'], ['A'])).toBe('A')
+    expect(attributeActor([], ['A', 'B'])).toBe('알 수 없음')
+  })
 })

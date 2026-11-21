@@ -57,6 +57,12 @@ export interface UsageView {
   updated: string
 }
 
+/** 사용률에 따른 색 단계 클래스(70% 이상 ' mid', 90% 이상 ' high') */
+export function levelClass(value: number | undefined): string {
+  if (value === undefined) return ''
+  return value >= 90 ? ' high' : value >= 70 ? ' mid' : ''
+}
+
 /**
  * 한 구간의 표시값. 값이 없으면 '--'. 초기화 시각이 이미 지났으면 그 사이 값이 바뀌었을 수 있어 사용률은 '--'로 둔다.
  */

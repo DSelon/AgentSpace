@@ -66,6 +66,8 @@ export class AgentManager {
   private subItems = new Map<string, ChatItem[]>()
   /** 서브에이전트를 띄운 도구 호출 id(task_started.tool_use_id) -> 서브에이전트 id. 메시지의 parent_tool_use_id로 귀속한다 */
   private subByTool = new Map<string, string>()
+  /** 서브에이전트가 아직 시작되지 않은 Agent 호출의 지시(도구 호출 id → 지시) */
+  private agentPrompts = new Map<string, { text: string; from: string }>()
   private resetTimer: NodeJS.Timeout | undefined
   /** 도구 사용 승인 요청 대기열(canUseTool). 대기 중이면 에이전트 표시를 '승인 대기'로 바꾼다 */
   private approvals = new ApprovalQueue((id) => {
@@ -535,6 +537,7 @@ export class AgentManager {
               const input = ev.kind === 'tool' ? ev.input : undefined
               if (!ev.sub) this.item(loc, kind, text, tool, undefined, undefined, undefined, input)
               else this.subItem(ev.sub, kind, text, tool, input)
+              if (ev.kind === 'tool' && ev.name === 'Agent' && ev.id) this.onAgentCall(loc, ev.id, ev.sub, ev.input)
               break
             }
             case 'peer':
@@ -769,7 +772,10 @@ export class AgentManager {
       if (list.some((s) => s.id === ev.id)) return
       list.push({ id: ev.id, description: ev.description, type: ev.type, status: 'running', parentId: ev.parentId })
       this.subagents.set(agentId, list)
-      if (ev.toolUseId) this.subByTool.set(ev.toolUseId, ev.id)
+      if (ev.toolUseId) {
+        this.subByTool.set(ev.toolUseId, ev.id)
+        this.flushPrompt(ev.toolUseId)
+      }
     } else {
       const sub = list.find((s) => s.id === ev.id)
       if (!sub || sub.status === ev.status) return
@@ -786,15 +792,32 @@ export class AgentManager {
   }
 
   /** 서브에이전트 대화 한 줄을 만들어 알린다(귀속 못 하는 메시지는 버린다) */
-  private subItem(toolUseId: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown): void {
+  private subItem(toolUseId: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string): void {
     const id = this.subByTool.get(toolUseId)
     if (!id) return
     const list = this.subItems.get(id) ?? []
-    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input }
+    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input, from }
     list.push(item)
     if (list.length > MAX_SUB_ITEMS) list.splice(0, list.length - MAX_SUB_ITEMS)
     this.subItems.set(id, list)
     this.notify.push({ type: 'item', agentId: id, item })
+  }
+
+  /** Agent 도구 호출의 지시(prompt)를 그 서브에이전트 자신의 대화에 peer 말풍선으로 넣는다. 서브에이전트 시작 알림이 더 늦으면 그때 넣는다. */
+  private onAgentCall(loc: Located, toolUseId: string, parentTool: string | undefined, input: unknown): void {
+    const prompt = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).prompt : undefined
+    if (typeof prompt !== 'string' || prompt.trim() === '') return
+    const parentId = parentTool ? this.subByTool.get(parentTool) : undefined
+    const parent = parentId ? (this.subagents.get(loc.agent.id) ?? []).find((s) => s.id === parentId) : undefined
+    this.agentPrompts.set(toolUseId, { text: prompt, from: parent ? parent.description || parent.type || loc.agent.name : loc.agent.name })
+    this.flushPrompt(toolUseId)
+  }
+
+  private flushPrompt(toolUseId: string): void {
+    const p = this.agentPrompts.get(toolUseId)
+    if (!p || !this.subByTool.has(toolUseId)) return
+    this.agentPrompts.delete(toolUseId)
+    this.subItem(toolUseId, 'peer', p.text, undefined, undefined, p.from)
   }
 
   /** 서브에이전트 하나를 고쳐 쓰고, 바뀌었으면(변경 함수가 true) 스냅샷을 보낸다 */

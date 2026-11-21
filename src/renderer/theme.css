@@ -20,6 +20,9 @@
   --stripe-code: rgba(200, 240, 210, 0.022);
   --bubble: #1a231d;
   --bubble-border: #2b392f;
+  --peer-bg: #26281a;
+  --peer-border: #4a4a2a;
+  --peer-label: #d6c97a;
 
   /* 선 */
   --border: #2b392f;
@@ -102,6 +105,9 @@
   --stripe-code: rgba(20, 60, 30, 0.025);
   --bubble: #ffffff;
   --bubble-border: #d3dccd;
+  --peer-bg: #f3efd9;
+  --peer-border: #dcd29f;
+  --peer-label: #7a6414;
 
   --border: #dde4d8;
   --border-strong: #b9c7b3;

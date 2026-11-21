@@ -244,3 +244,38 @@ describe('FileService.resolveFileLinks', () => {
     expect(await resolve(['./'.repeat(600) + 'b.md'])).toEqual([undefined])
   })
 })
+
+describe('FileService 감시기 변경의 행위자', () => {
+  let project: string
+  let store: { data: { marks: Record<string, Record<string, { lastBy?: string }>> }; addLog: ReturnType<typeof vi.fn> }
+  let service: FileService
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+  beforeEach(async () => {
+    project = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-actor-'))
+    store = { data: { marks: {} }, addLog: vi.fn() }
+    // 실행 중인 에이전트가 없는 상태(이미 턴이 끝남)를 재현한다.
+    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+    await service.startWatch(project)
+  })
+
+  afterEach(() => {
+    service.stopWatch()
+    fs.rmSync(project, { recursive: true, force: true })
+  })
+
+  it('Bash 호출 직후 실행이 끝난 뒤 감시기가 잡은 변경은 그 에이전트 이름으로 기록된다(외부 아님)', async () => {
+    service.onToolStart(project, { id: 'a', name: 'A' }, 'Bash', { command: 'echo x > out.txt' }, 't1')
+    service.onToolEnd('t1', true)
+    fs.writeFileSync(path.join(project, 'out.txt'), 'x')
+    await wait(1200)
+    expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ kind: 'file_created', agentName: 'A' }))
+    expect(store.data.marks[project]['out.txt'].lastBy).toBe('A')
+  })
+
+  it('에이전트 도구 호출이 없으면 외부로 기록된다', async () => {
+    fs.writeFileSync(path.join(project, 'user.txt'), 'x')
+    await wait(1200)
+    expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ agentName: '외부' }))
+  })
+})
