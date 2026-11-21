@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { DEFAULT_PERMISSION, PERMISSION_MODES, type AgentMeta, type Attachment, type ChatItem, type CommandInfo, type QuestionRequest } from '../../shared/types'
 import { formatWhen, matchCommands, slashQuery, statusView } from '../format'
 import { useDialogs } from './Dialogs'
@@ -66,6 +66,19 @@ export function QuestionCard({ req, onAnswer }: { req: QuestionRequest; onAnswer
   const answered = (i: number): boolean => sel[i].length > 0 && (!sel[i].includes(qs[i].options.length) || other[i].trim() !== '')
   const missing = qs.map((_, i) => i).filter((i) => !answered(i))
   const canNext = answered(step) && (!last || missing.length === 0)
+  // 질문을 넘겨 카드가 길어져 하단이 채팅 스크롤 영역 밖으로 나가면, 하단이 보일 만큼만 내린다(카드가 더 크면 상단까지만)
+  const moved = useRef(false)
+  useLayoutEffect(() => {
+    if (!moved.current) { moved.current = true; return }
+    const card = root.current
+    const box = card?.closest<HTMLElement>('.messages')
+    if (!card || !box) return
+    const c = card.getBoundingClientRect()
+    const b = box.getBoundingClientRect()
+    const pad = parseFloat(getComputedStyle(box).paddingBottom) || 0
+    const down = c.bottom - (b.bottom - pad)
+    if (down > 0) box.scrollTop += Math.max(0, Math.min(down, c.top - b.top))
+  }, [step])
   const go = (i: number): void => {
     setStep(Math.min(Math.max(i, 0), qs.length - 1))
     // 이동 뒤 키보드로 바로 고를 수 있게 새 질문의 선택지에 포커스(스크롤은 건드리지 않는다)
