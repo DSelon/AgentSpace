@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent } from 'react'
-import { DEFAULT_PERMISSION, PERMISSION_MODES, type AgentMeta, type Attachment, type ChatItem, type CommandInfo } from '../../shared/types'
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { DEFAULT_PERMISSION, PERMISSION_MODES, type AgentMeta, type Attachment, type ChatItem, type CommandInfo, type QuestionRequest } from '../../shared/types'
 import { formatWhen, matchCommands, slashQuery, statusView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
@@ -50,6 +50,73 @@ function AssistantText({ text }: { text: string }) {
         ? <div key={k} className="md msg-table" onClick={onClick} dangerouslySetInnerHTML={{ __html: s.html }} />
         : <span key={k}>{s.text}</span>)}
     </>
+  )
+}
+
+/** 질문 도구(AskUserQuestion) 카드. 선택지는 라디오/체크박스, 마지막 '기타'는 선택하면 입력칸이 열린다 */
+function QuestionCard({ req, onAnswer }: { req: QuestionRequest; onAnswer: (answer: string[][] | null) => void }) {
+  const qs = req.questions
+  const [sel, setSel] = useState<number[][]>(() => qs.map(() => []))
+  const [other, setOther] = useState<string[]>(() => qs.map(() => ''))
+  const root = useRef<HTMLDivElement>(null)
+  const ok = qs.every((q, i) => sel[i].length > 0 && (!sel[i].includes(q.options.length) || other[i].trim() !== ''))
+  const submit = (): void => {
+    if (!ok) return
+    onAnswer(qs.map((q, i) => [...sel[i]].sort((a, b) => a - b).map((k) => (k === q.options.length ? other[i].trim() : q.options[k].label))))
+  }
+  const pick = (qi: number, k: number): void => {
+    setSel((cur) => cur.map((v, i) => {
+      if (i !== qi) return v
+      if (!qs[qi].multiSelect) return [k]
+      return v.includes(k) ? v.filter((x) => x !== k) : [...v, k]
+    }))
+    if (k === qs[qi].options.length) setTimeout(() => root.current?.querySelector<HTMLInputElement>(`input[data-q="${qi}"]`)?.focus(), 0)
+  }
+  const onKey = (e: KeyboardEvent<HTMLDivElement>, qi: number, k: number): void => {
+    if (e.key === ' ' && !e.ctrlKey) { e.preventDefault(); pick(qi, k); return }
+    if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(e.key)) return
+    e.preventDefault()
+    const n = qs[qi].options.length + 1
+    const next = (k + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : n - 1)) % n
+    const row = e.currentTarget.parentElement?.children[next] as HTMLElement | undefined
+    row?.focus()
+    if (!qs[qi].multiSelect) pick(qi, next)
+  }
+  return (
+    <div className="qcard-wrap">
+      <div className="qcard-badge"><span className="qcard-dot" />입력이 필요합니다</div>
+      <div className="qcard" ref={root} onKeyDown={(e) => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); submit() } }}>
+        {qs.map((q, qi) => {
+          const rows = [...q.options.map((o) => ({ label: o.label, desc: o.description })), { label: '기타', desc: '' }]
+          const focusable = sel[qi][0] ?? 0
+          return (
+            <div key={qi} className="qblock">
+              <div className="qhead">{q.question}</div>
+              <div role={q.multiSelect ? 'group' : 'radiogroup'} aria-label={q.question}>
+                {rows.map((r, k) => {
+                  const on = sel[qi].includes(k)
+                  const isOther = k === q.options.length
+                  return (
+                    <div key={k} role={q.multiSelect ? 'checkbox' : 'radio'} aria-checked={on} tabIndex={q.multiSelect || k === focusable ? 0 : -1} className={on ? 'qopt on' : 'qopt'} onClick={() => pick(qi, k)} onKeyDown={(e) => onKey(e, qi, k)}>
+                      <span className={q.multiSelect ? 'qmark box' : 'qmark'}>{q.multiSelect && on && <Icon name="check" size={11} />}</span>
+                      <span className="qtext">
+                        <span className="qlabel">{r.label}</span>
+                        {r.desc && <span className="qdesc">{r.desc}</span>}
+                        {isOther && on && <input data-q={qi} className="qother" value={other[qi]} placeholder="직접 입력" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onChange={(e) => setOther((cur) => cur.map((v, i) => (i === qi ? e.target.value : v)))} onKeyUp={(e) => { if (e.key === 'Enter' && e.ctrlKey) submit() }} />}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
+        <div className="qactions">
+          <button className="qskip" onClick={() => onAnswer(null)}>건너뛰기</button>
+          <button className="qsubmit" disabled={!ok} onClick={submit}>제출<kbd>Ctrl</kbd><kbd>↵</kbd></button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -164,7 +231,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
     const el = messagesEl.current
     if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 40
   }
-  useEffect(toBottom, [items, streaming])
+  useEffect(toBottom, [items, streaming, agent.questions?.length])
   useEffect(() => {
     const el = messagesEl.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -295,6 +362,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
           </div>
         ))}
         {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} /></div>}
+        {!readOnly && (agent.questions ?? []).map((r) => <QuestionCard key={r.id} req={r} onAnswer={(a) => void api.answerQuestion(agent.id, r.id, a)} />)}
       </div>
       {!readOnly && <div className={dragging ? 'composer-box drop' : 'composer-box'} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }} onDrop={onDrop}>
         {(agent.approvals ?? []).map((r) => (

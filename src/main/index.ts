@@ -174,6 +174,10 @@ const impl: InvokeApi = {
     agents.answerApproval(agentId, requestId, decision)
   },
 
+  async answerQuestion(agentId, requestId, answer) {
+    agents.answerQuestion(agentId, requestId, answer)
+  },
+
   async sendMessage(id, text, attachments) {
     agents.send(id, text, attachments)
   },

@@ -144,6 +144,8 @@ export interface AgentMeta {
   permissionSetting: string
   /** 사용자 승인을 기다리는 도구 호출 요청(오래된 순) */
   approvals?: ApprovalRequest[]
+  /** 사용자 답을 기다리는 질문(AskUserQuestion) 요청(오래된 순) */
+  questions?: QuestionRequest[]
 }
 
 /** 도구 사용 승인 요청(canUseTool) */
@@ -157,6 +159,22 @@ export interface ApprovalRequest {
 }
 
 export type ApprovalDecision = 'allow' | 'always' | 'deny'
+
+/** 질문 도구(AskUserQuestion) 요청 */
+export interface QuestionRequest {
+  id: string
+  questions: QuestionItem[]
+}
+
+export interface QuestionItem {
+  question: string
+  header: string
+  multiSelect: boolean
+  options: { label: string; description: string }[]
+}
+
+/** 질문에 대한 사용자 답. null이면 건너뛰기. answers[i]는 questions[i]의 선택 라벨들(기타는 입력문) */
+export type QuestionAnswer = string[][] | null
 
 /** 에이전트 목록에서 고를 수 있는 초상화(이모지 프리셋). 코딩 에이전트의 역할에 어울리는 것만 둔다 */
 export const AVATAR_PRESETS = ['🤖', '🧑‍💻', '🧠', '🛠️', '🔍', '🧪', '📝', '🎨', '🛡️', '📊', '⚙️', '🧭', '📦', '🚀'] as const
@@ -273,6 +291,8 @@ export interface InvokeApi {
   updateAgent(id: string, patch: AgentPatch): Promise<void>
   /** 도구 승인 요청에 응답 */
   answerApproval(agentId: string, requestId: string, decision: ApprovalDecision): Promise<void>
+  /** 질문 도구 요청에 응답(null=건너뛰기) */
+  answerQuestion(agentId: string, requestId: string, answer: QuestionAnswer): Promise<void>
   sendMessage(id: string, text: string, attachments?: Attachment[]): Promise<void>
   /** 현재 프로젝트에서 쓸 수 있는 슬래시 명령 목록 */
   listCommands(): Promise<CommandInfo[]>
@@ -313,6 +333,7 @@ export const API_METHODS = [
   'deleteAgent',
   'updateAgent',
   'answerApproval',
+  'answerQuestion',
   'sendMessage',
   'listCommands',
   'stopAgent',

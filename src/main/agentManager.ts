@@ -12,11 +12,12 @@ import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
 import { normalizeSdkMessage, type AgentEvent } from '../core/sdkMessages'
 import { promptSender } from '../core/promptSender'
-import { AVATAR_PRESETS, DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION, EFFORT_LEVELS, MODEL_CHOICES, PERMISSION_MODES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type PushEvent, type SubagentMeta } from '../shared/types'
+import { AVATAR_PRESETS, DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION, EFFORT_LEVELS, MODEL_CHOICES, PERMISSION_MODES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent, type SubagentMeta } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
 import { AwaitingTracker, buildToolHooks } from './toolHooks'
 import { ApprovalQueue } from './approvals'
+import { QuestionQueue } from './questions'
 import { hasSession, transferSession } from './sessionTransfer'
 import type { AgentRecord, Store } from './store'
 
@@ -72,7 +73,12 @@ export class AgentManager {
   private resetTimer: NodeJS.Timeout | undefined
   /** 도구 사용 승인 요청 대기열(canUseTool). 대기 중이면 에이전트 표시를 '승인 대기'로 바꾼다 */
   private approvals = new ApprovalQueue((id) => {
-    this.setAwaiting(id, this.approvals.list(id).length > 0)
+    this.setAwaiting(id, this.approvals.list(id).length > 0 || this.questions.list(id).length > 0)
+    this.notify.snapshot()
+  })
+  /** 질문 도구(AskUserQuestion) 대기열. 대기 중이면 승인과 같이 '승인 대기' 표시 */
+  private questions = new QuestionQueue((id) => {
+    this.setAwaiting(id, this.approvals.list(id).length > 0 || this.questions.list(id).length > 0)
     this.notify.snapshot()
   })
 
@@ -88,7 +94,7 @@ export class AgentManager {
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatar: a.avatar, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT, permissionSetting: a.permissionSetting ?? DEFAULT_PERMISSION, approvals: this.approvals.list(a.id) }
+      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatar: a.avatar, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT, permissionSetting: a.permissionSetting ?? DEFAULT_PERMISSION, approvals: this.approvals.list(a.id), questions: this.questions.list(a.id) }
     })
   }
 
@@ -191,10 +197,10 @@ export class AgentManager {
       permissionMode: (agent.permissionSetting ?? DEFAULT_PERMISSION) as PermissionMode,
       allowedTools: ['Read', 'Glob', 'Grep'],
       // 승인이 필요한 도구 호출은 대화 창에 승인 요청으로 올린다(수동=모든 변경, 편집 자동 수락=편집 외, 자동=분류기가 못 정한 것).
-      // 질문 도구(AskUserQuestion)는 응답 UI가 없어 거부한다. ExitPlanMode(계획 승인)는 일반 승인 요청으로 보인다.
+      // 질문 도구(AskUserQuestion)는 질문 카드로 답을 받는다. ExitPlanMode(계획 승인)는 일반 승인 요청으로 보인다.
       canUseTool: async (tool, input, o) =>
         tool === 'AskUserQuestion'
-          ? { behavior: 'deny', message: '이 앱은 질문 응답을 지원하지 않습니다. 필요한 내용은 대화 본문으로 물어보세요.' }
+          ? this.questions.request(agent.id, input, { signal: o.signal })
           : this.approvals.request(agent.id, tool, input, { signal: o.signal, suggestions: o.suggestions }),
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       abortController: abort,
@@ -238,9 +244,16 @@ export class AgentManager {
     this.approvals.answer(agentId, requestId, decision)
   }
 
+  /** 질문 도구 요청에 응답한다(null=건너뛰기) */
+  answerQuestion(agentId: string, requestId: string, answer: QuestionAnswer): void {
+    this.locate(agentId)
+    this.questions.answer(agentId, requestId, answer)
+  }
+
   /** 프로세스를 종료한다(입력 종료 → 잠시 뒤에도 살아 있으면 프로세스 트리 강제 종료). */
   private closeSession(agentId: string): void {
     this.approvals.clear(agentId)
+    this.questions.clear(agentId)
     const s = this.sessions.get(agentId)
     if (!s) return
     this.sessions.delete(agentId)
@@ -318,7 +331,7 @@ export class AgentManager {
     clearTimeout(this.resetTimer)
     for (const t of this.timers.values()) clearTimeout(t)
     this.timers.clear()
-    for (const id of this.sessions.keys()) this.approvals.clear(id)
+    for (const id of this.sessions.keys()) { this.approvals.clear(id); this.questions.clear(id) }
     for (const s of this.sessions.values()) {
       s.closing = true
       s.input.end()
@@ -399,6 +412,7 @@ export class AgentManager {
     this.unsent.delete(agentId)
     this.queue.delete(agentId)
     this.approvals.clear(agentId)
+    this.questions.clear(agentId)
     const s = this.sessions.get(agentId)
     if (s?.busy && !s.interrupted) {
       s.interrupted = true
@@ -594,6 +608,7 @@ export class AgentManager {
       this.files.clearAgent(agent.id)
       this.stopSubagents(agent.id)
       this.approvals.clear(agent.id)
+      this.questions.clear(agent.id)
       this.setAwaiting(agent.id, false)
     }
 
