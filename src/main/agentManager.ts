@@ -61,8 +61,6 @@ export class AgentManager {
   private unsent = new Map<string, Outgoing>()
   /** 작업 중에 연속으로 보낸 사용자 메시지. 현재 실행이 끝나면 차례로 보낸다. */
   private queue = new Map<string, Outgoing[]>()
-  /** 이번 한도 에피소드에서 이미 자동 전환한 에이전트(성공한 턴이 끝나면 해제). 한 번만 전환하고 이후엔 대기한다. */
-  private switchedOnce = new Set<string>()
   /** 에이전트별 서브에이전트(런타임 전용. setStatus가 runtime을 덮어쓰므로 따로 둔다) */
   private subagents = new Map<string, SubagentMeta[]>()
   /** 서브에이전트 대화(런타임 전용, 서브에이전트 id별). 저장하지 않으며 새 실행/삭제 때 부모 목록과 함께 지운다 */
@@ -141,11 +139,10 @@ export class AgentManager {
     }
   }
 
-  /** 계정 전환 시: 모든 에이전트를 새로 시작한다. 작업 중이던 에이전트는 중단된다(except는 호출자가 직접 처리). */
-  restartAll(exceptId?: string, onlyIdle = false): void {
+  /** 수동 계정 전환 시: 모든 에이전트를 새로 시작한다. 작업 중이던 에이전트는 중단된다. */
+  restartAll(): void {
     for (const project of this.store.data.projects) {
       for (const agent of this.store.agentsOf(project)) {
-        if (agent.id === exceptId || (onlyIdle && (this.sessions.get(agent.id)?.busy || this.unsent.has(agent.id) || this.timers.has(agent.id) || ['waiting_limit', 'limited'].includes(this.store.runtime.get(agent.id)?.status ?? '')))) continue
         this.restartSession({ project, agent })
       }
     }
@@ -348,16 +345,12 @@ export class AgentManager {
   // ---------- 계정 한도 초기화 기록 ----------
 
   /**
-   * limitedUntil이 지난 계정을 해제하고 계정당 한 번만 '한도 초기화'를 모든 프로젝트 로그에 기록한 뒤,
-   * 다음 초기화 시각에 다시 실행되도록 타이머를 건다. 앱 시작 시, 한도 도달 직후, 대기 해제 시 호출한다.
+   * limitedUntil이 지난 계정을 해제하고(한도 배지·오래된 사용량 표시 정리), 다음 초기화 시각에 다시 실행되도록 타이머를 건다.
+   * 앱 시작 시, 한도 도달 직후, 대기 해제 시 호출한다.
    */
   sweepResets(): void {
     const now = Date.now()
-    const released = this.accounts.clearExpired(now, (a) => {
-      for (const project of this.store.data.projects) {
-        this.store.addLog(project, { kind: 'limit_reset', text: `사용량 한도 초기화: ${accountLabel(a)}`, agentName: '시스템' })
-      }
-    })
+    const released = this.accounts.clearExpired(now, () => undefined)
     if (released.length > 0) this.notify.snapshot()
     clearTimeout(this.resetTimer)
     const next = nextResetAt(this.accounts.list(), now)
@@ -447,12 +440,10 @@ export class AgentManager {
           return
         }
         if (isLimited(account, Date.now())) {
-          // 이미 한도인 계정이 활성 상태: 새 도달 기록 없이 후속 처리만
+          // 이미 한도인 계정이 활성 상태: 전환하지 않고 그 계정 초기화까지 대기(전환은 새로 한도에 도달한 onLimit에서만)
           this.unsent.set(id, out)
-          const next = this.afterLimit(loc, account)
-          if (!next) return
-          this.unsent.delete(id)
-          continue
+          this.afterLimit(loc, account, false)
+          return
         }
         let s = this.sessions.get(id)
         if (s && s.account.id !== account.id) {
@@ -594,7 +585,6 @@ export class AgentManager {
               } catch {
                 /* 무시 */
               }
-              if (ev.ok && !limit) this.switchedOnce.delete(agent.id)
               if (!limit && !s.closing) this.endTurn(loc, s)
               break
           }
@@ -647,7 +637,7 @@ export class AgentManager {
     })
     this.sweepResets() // 다음 초기화 시각에 맞춰 타이머 설정
     this.notify.snapshot()
-    const next = this.afterLimit(loc, account)
+    const next = this.afterLimit(loc, account, true)
     this.closeSession(loc.agent.id)
     if (!next) return
     const out = { text: this.store.data.settings.resumeMessage, attachments: [] }
@@ -684,20 +674,20 @@ export class AgentManager {
     }
   }
 
-  /** 한도 도달 후 결정에 따라 전환하거나 대기한다. 전환했으면 새 계정을, 아니면 undefined를 반환. */
-  private afterLimit(loc: Located, account: Account): Account | undefined {
-    const settings = this.store.data.settings
+  /**
+   * 한도 도달 후 결정에 따라 전환하거나 대기한다. 전환했으면 새 계정을, 아니면 undefined를 반환.
+   * allowSwitch=false(이미 한도인 활성 계정을 만난 경우)에는 전환하지 않고 그 계정 초기화까지 대기만 한다.
+   */
+  private afterLimit(loc: Located, account: Account, allowSwitch: boolean): Account | undefined {
     const decision = decideOnLimit({
       accounts: this.accounts.list(),
       limitedId: account.id,
       now: Date.now(),
-      autoSwitch: settings.autoSwitch,
-      switchedOnce: this.switchedOnce.has(loc.agent.id)
+      autoSwitch: allowSwitch && this.store.data.settings.autoSwitch
     })
     if (decision.type === 'switch') {
       const to = this.accounts.get(decision.toId)
       if (to) {
-        this.switchedOnce.add(loc.agent.id)
         this.switchAccount(loc, account, to)
         return to
       }
@@ -714,7 +704,6 @@ export class AgentManager {
   private switchAccount(loc: Located, from: Account, to: Account): void {
     if (this.accounts.active()?.id === to.id) return
     this.accounts.setActive(to.id) // transcript는 세션을 새로 열 때 prepareSession이 옮긴다
-    this.restartAll(loc.agent.id, true) // 한도에 걸리지 않은 다른 에이전트도 새 계정으로 옮긴다(작업 중인 것은 각자 처리)
     this.store.addLog(loc.project, { kind: 'account_switch', text: `계정 전환: ${accountLabel(from)} → ${accountLabel(to)}`, agentName: loc.agent.name })
     this.notify.snapshot()
   }
@@ -725,7 +714,7 @@ export class AgentManager {
     const when = new Date(until).toLocaleString()
     if (this.store.data.settings.autoResume) {
       this.setStatus(id, 'waiting_limit', until)
-      this.item(loc, 'system', `사용 가능한 계정이 없어 ${when}까지 대기한 뒤 자동으로 재개합니다.`)
+      this.item(loc, 'system', `${when}까지 대기한 뒤 자동으로 재개합니다.`)
       const delay = Math.min(Math.max(until - Date.now(), 0) + 1000, MAX_TIMER_MS)
       this.timers.set(id, setTimeout(() => this.wake(loc), delay))
     } else {
