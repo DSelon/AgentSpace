@@ -60,7 +60,7 @@ h3 { margin: 0; padding: 12px 14px 8px; font-size: 11px; font-weight: 600; lette
 .usage-main { display: flex; align-items: center; gap: 8px; }
 .meter { display: flex; width: 192px; flex: none; align-items: center; gap: 7px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .meter-label { font-size: 11px; color: var(--muted); width: 28px; }
-.meter-bar { width: 44px; height: 4px; border-radius: 2px; background: var(--panel2); overflow: hidden; flex: none; }
+.meter-bar { width: 44px; height: 4px; border-radius: 2px; background: var(--border-strong); overflow: hidden; flex: none; }
 .meter-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
 .meter-pct { font-size: 13px; font-weight: 700; min-width: 30px; text-align: right; }
 .meter.mid .meter-bar i { background: var(--warn); }
@@ -343,7 +343,7 @@ button.danger.solid:hover:not(:disabled) { filter: brightness(1.1); }
 .account-name em { color: var(--ok); background: var(--ok-tint); font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 9px; flex: none; }
 .account-name small.warn { color: var(--warn); font-size: 11px; flex: none; }
 .account-usage { display: flex; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
-.usage-chip { display: inline-flex; gap: 5px; align-items: center; width: 128px; box-sizing: border-box; padding: 2px 8px; border-radius: 8px; background: var(--accent-tint); }
+.usage-chip { display: inline-flex; gap: 5px; align-items: center; width: 128px; box-sizing: border-box; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); }
 .usage-chip b { margin-left: auto; width: 32px; text-align: center; }
 .usage-chip b.none { position: relative; top: -2px; }
 .chip-reset { flex: none; display: inline-flex; align-items: center; gap: 2px; width: 40px; justify-content: flex-start; }

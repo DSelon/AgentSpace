@@ -256,7 +256,9 @@ export class AgentManager {
     const loc = this.locate(agentId)
     const trimmed = name.trim()
     if (!trimmed) throw new Error('에이전트 이름을 입력하세요.')
+    const prev = loc.agent.name
     loc.agent.name = trimmed
+    if (prev !== trimmed) this.renameRecords(loc.project, prev, trimmed)
     this.store.save()
     this.notify.snapshot()
   }
@@ -819,9 +821,21 @@ export class AgentManager {
     this.store.save()
   }
 
+  /** 이름은 문자열로 저장되므로, 이전 이름과 같은 작업 기록(marks, 로그)의 이름을 새 이름으로 바꾼다 */
+  private renameRecords(project: string, from: string, to: string): void {
+    for (const m of Object.values(this.store.data.marks[project] ?? {})) {
+      if (m.lastBy === from) m.lastBy = to
+      for (const w of m.lastWorks ?? []) if (w.agentName === from) w.agentName = to
+      if (m.lastWork?.agentName === from) m.lastWork.agentName = to
+    }
+    for (const l of this.store.data.logs[project] ?? []) if (l.agentName === from) l.agentName = to
+  }
+
   /** 세션 제목이 바뀌면(/rename) 에이전트 이름도 같게 한다 */
   private setName(agent: AgentRecord, name: string): void {
     if (agent.name === name) return
+    const project = this.store.findAgent(agent.id)?.project
+    if (project) this.renameRecords(project, agent.name, name)
     agent.name = name
     this.store.save()
     this.notify.snapshot()
