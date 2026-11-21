@@ -22,7 +22,7 @@ export type AgentEvent =
   /** 최상위 assistant 메시지의 입력 토큰 합(input + cache_read + cache_creation) = 지금 컨텍스트가 차지하는 양 */
   | { kind: 'usage'; tokens: number }
   | { kind: 'subagent'; phase: 'started'; id: string; description: string; type?: string; toolUseId?: string; parentId?: string }
-  | { kind: 'subagent'; phase: 'ended'; id: string; status: 'completed' | 'failed' | 'stopped' }
+  | { kind: 'subagent'; phase: 'ended'; id: string; status: 'completed' | 'failed' | 'stopped'; report?: string }
 
 type Obj = Record<string, unknown>
 
@@ -138,7 +138,12 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
             })
           }
         } else if (msg.subtype === 'task_notification') {
-          if (msg.status === 'completed' || msg.status === 'failed' || msg.status === 'stopped') out.push({ kind: 'subagent', phase: 'ended', id, status: msg.status })
+          if (msg.status === 'completed' || msg.status === 'failed' || msg.status === 'stopped') {
+            // 중첩 서브에이전트의 SubagentHandback 보고는 스트림에서 이 알림의 handback_report로만 온다
+            const hb = isObj(msg.handback_report) && typeof msg.handback_report.text === 'string' ? msg.handback_report.text.trim() : ''
+            const report = msg.handback === 'send' || msg.handback === 'flagged' ? hb : ''
+            out.push({ kind: 'subagent', phase: 'ended', id, status: msg.status, ...(report ? { report } : {}) })
+          }
         } else if (msg.subtype === 'task_updated' && isObj(msg.patch)) {
           const status = TASK_END_STATUS[String(msg.patch.status)]
           if (status) out.push({ kind: 'subagent', phase: 'ended', id, status })

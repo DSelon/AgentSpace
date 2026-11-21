@@ -795,10 +795,24 @@ export class AgentManager {
       }
     } else {
       const sub = list.find((s) => s.id === ev.id)
+      // 보고는 task_updated(completed)가 먼저 와 상태가 같아져도 처리해야 한다
+      if (sub && ev.report) this.deliverReport(sub, ev.report, list)
       if (!sub || sub.status === ev.status) return
       sub.status = ev.status
     }
     this.notify.snapshot()
+  }
+
+  /** 중첩 서브에이전트의 보고를 부모 서브에이전트 대화에 peer 말풍선으로 넣는다(최상위 서브의 보고는 origin.peer로 따로 온다) */
+  private deliverReport(sub: SubagentMeta, report: string, list: SubagentMeta[]): void {
+    if (!sub.parentId) return
+    const parent = list.find((s) => s.id === sub.parentId)
+    let parentTool: string | undefined
+    for (const [tool, id] of this.subByTool) if (id === sub.parentId) parentTool = tool
+    if (!parent || !parentTool) return
+    const last = (this.subItems.get(parent.id) ?? []).at(-1)
+    if (last?.kind === 'peer' && last.text === report) return
+    this.subItem(parentTool, 'peer', report, undefined, undefined, promptSender(sub, '서브에이전트'))
   }
 
   private clearSubagents(agentId: string): void {

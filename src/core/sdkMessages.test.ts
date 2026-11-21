@@ -29,6 +29,11 @@ describe('normalizeSdkMessage', () => {
     expect(normalizeSdkMessage({ ...base, task_type: 'local_agent', skip_transcript: true })).toEqual([])
     expect(normalizeSdkMessage({ ...base, task_type: 'local_bash' })).toEqual([])
   })
+  it('task_notification의 handback_report를 ended 이벤트의 report로 전달', () => {
+    const n = { type: 'system', subtype: 'task_notification', task_id: 'w', status: 'completed', handback: 'send', handback_report: { text: ' 보고 ' } }
+    expect(normalizeSdkMessage(n)).toEqual([{ kind: 'subagent', phase: 'ended', id: 'w', status: 'completed', report: '보고' }])
+  })
+
   it('task_notification/task_updated: 종료 상태만 ended로, 알 수 없는 상태는 무시', () => {
     const n = { type: 'system', subtype: 'task_notification', task_id: 't1' }
     expect(normalizeSdkMessage({ ...n, status: 'failed' })).toEqual([{ kind: 'subagent', phase: 'ended', id: 't1', status: 'failed' }])
