@@ -9,138 +9,138 @@
   color-scheme: dark;
 
   /* 면 */
-  --bg: #17151f;
-  --panel: #1f1c29;
-  --panel2: #292535;
-  --panel-sunken: #1b1923;
-  --hover: #2f2a3d;
-  --active: #373247;
-  --select: #2c2547;
-  --stripe: rgba(220, 210, 255, 0.035);
-  --stripe-code: rgba(220, 210, 255, 0.022);
-  --bubble: #292535;
-  --bubble-border: #343046;
+  --bg: #111713;
+  --panel: #171f19;
+  --panel2: #202a23;
+  --panel-sunken: #141b16;
+  --hover: #243029;
+  --active: #2c3a31;
+  --select: #1f3526;
+  --stripe: rgba(200, 240, 210, 0.035);
+  --stripe-code: rgba(200, 240, 210, 0.022);
+  --bubble: #1a231d;
+  --bubble-border: #2b392f;
 
   /* 선 */
-  --border: #343046;
-  --border-strong: #4c4666;
-  --border-faint: #26232f;
+  --border: #2b392f;
+  --border-strong: #41564a;
+  --border-faint: #222d25;
 
   /* 글자 */
-  --text: #e9e6f2;
-  --muted: #9b95b0;
-  --faint: #6f6a85;
+  --text: #e4ece6;
+  --muted: #98a89d;
+  --faint: #6c7d71;
 
   /* 강조 */
-  --accent: #a28bff;
-  --accent-bg: #6c4fd6;
-  --accent-bg-hover: #7d62e0;
+  --accent: #7fd49a;
+  --accent-bg: #2e7d46;
+  --accent-bg-hover: #37904f;
   --on-accent: #ffffff;
-  --accent-tint: rgba(162, 139, 255, 0.1);
-  --accent-ring: rgba(162, 139, 255, 0.2);
-  --accent-ring-strong: rgba(162, 139, 255, 0.4);
+  --accent-tint: rgba(127, 212, 154, 0.12);
+  --accent-ring: rgba(127, 212, 154, 0.22);
+  --accent-ring-strong: rgba(127, 212, 154, 0.42);
 
   /* 상태 */
   --warn: #e3a93a;
   --warn-tint: rgba(227, 169, 58, 0.14);
   --err: #ec6a62;
   --err-tint: rgba(236, 106, 98, 0.15);
-  --ok: #58c596;
-  --ok-tint: rgba(88, 197, 150, 0.14);
+  --ok: #7fd49a;
+  --ok-tint: rgba(127, 212, 154, 0.16);
   --folder: #c9a352;
   --md-teal: #4fb3bf;
-  --md-edge-label: #342f45;
+  --md-edge-label: #25322a;
 
   /* 기타 */
-  --scroll: #3d3852;
-  --scroll-hover: #4c4666;
+  --scroll: #35463b;
+  --scroll-hover: #41564a;
   --backdrop: rgba(0, 0, 0, 0.6);
   --shadow: rgba(0, 0, 0, 0.5);
 
   /* 마크다운/코드 구문 강조 */
-  --code-bg: #1b1923;
+  --code-bg: #141b16;
   --hl-text: #d7dae0;
   --hl-comment: #7a8290;
   --hl-keyword: #c792ea;
   --hl-string: #9ccc7a;
   --hl-number: #f0a56a;
-  --hl-title: #a28bff;
+  --hl-title: #7fd49a;
   --hl-type: #e5c07b;
   --hl-attr: #56c2d6;
   --hl-add: #4fc08a;
   --hl-del: #ec6a62;
 
   /* 마크다운 보기 */
-  --md-bg: #1f1c29;
+  --md-bg: #171f19;
   --md-text: #e3e5e8;
   --md-label: #9097a1;
-  --md-line: #343046;
-  --md-th-bg: #292535;
-  --md-th-line: #4c4666;
-  --md-code-bg: #2d2939;
-  --md-link: #b4a3ff;
-  --md-link-line: rgba(180, 163, 255, 0.4);
+  --md-line: #2b392f;
+  --md-th-bg: #202a23;
+  --md-th-line: #41564a;
+  --md-code-bg: #26322a;
+  --md-link: #8fdca7;
+  --md-link-line: rgba(143, 220, 167, 0.4);
 
   /* 말풍선 안 표 */
-  --msg-table-bg: #17151f;
-  --msg-table-head: #3b3650;
-  --msg-table-stripe: #211e2b;
-  --msg-table-line: #4c4666;
+  --msg-table-bg: #111713;
+  --msg-table-head: #2a3b30;
+  --msg-table-stripe: #18211b;
+  --msg-table-line: #41564a;
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
 
-  --bg: #f7f6fb;
+  --bg: #f4f6f0;
   --panel: #ffffff;
-  --panel2: #eeecf6;
-  --panel-sunken: #f2f0f9;
-  --hover: #e8e5f3;
-  --active: #ddd9ec;
-  --select: #e8e4f8;
-  --stripe: rgba(30, 20, 70, 0.04);
-  --stripe-code: rgba(30, 20, 70, 0.025);
+  --panel2: #ecf1e8;
+  --panel-sunken: #f1f4ed;
+  --hover: #e6ede2;
+  --active: #d9e4d4;
+  --select: #dbe9d7;
+  --stripe: rgba(20, 60, 30, 0.04);
+  --stripe-code: rgba(20, 60, 30, 0.025);
   --bubble: #ffffff;
-  --bubble-border: #cdc8e0;
+  --bubble-border: #d3dccd;
 
-  --border: #dcd8ea;
-  --border-strong: #bdb7d6;
-  --border-faint: #e9e6f2;
+  --border: #dde4d8;
+  --border-strong: #b9c7b3;
+  --border-faint: #e8ede4;
 
-  --text: #23202e;
-  --muted: #6a6580;
-  --faint: #9893ad;
+  --text: #1f2a22;
+  --muted: #5d6b61;
+  --faint: #909e94;
 
-  --accent: #6c4fd6;
-  --accent-bg: #6c4fd6;
-  --accent-bg-hover: #5b3fc0;
+  --accent: #2e7d46;
+  --accent-bg: #2e7d46;
+  --accent-bg-hover: #26693a;
   --on-accent: #ffffff;
-  --accent-tint: rgba(108, 79, 214, 0.08);
-  --accent-ring: rgba(108, 79, 214, 0.2);
-  --accent-ring-strong: rgba(108, 79, 214, 0.4);
+  --accent-tint: rgba(46, 125, 70, 0.09);
+  --accent-ring: rgba(46, 125, 70, 0.2);
+  --accent-ring-strong: rgba(46, 125, 70, 0.4);
 
   --warn: #a96a0b;
   --warn-tint: rgba(201, 129, 20, 0.14);
   --err: #cf3a33;
   --err-tint: rgba(207, 58, 51, 0.1);
-  --ok: #2f9a6b;
-  --ok-tint: rgba(47, 154, 107, 0.12);
+  --ok: #2e7d46;
+  --ok-tint: rgba(46, 125, 70, 0.14);
   --folder: #b0801a;
   --md-teal: #1c7f8c;
-  --md-edge-label: #efeaf8;
+  --md-edge-label: #e9f0e5;
 
-  --scroll: #c8c3da;
-  --scroll-hover: #aea8c6;
+  --scroll: #c5d0bf;
+  --scroll-hover: #a9b8a2;
   --backdrop: rgba(20, 24, 30, 0.35);
-  --shadow: rgba(30, 20, 60, 0.2);
+  --shadow: rgba(20, 50, 30, 0.18);
 
-  --code-bg: #f3f1f9;
+  --code-bg: #f1f4ed;
   --hl-text: #2b3038;
   --hl-comment: #7c8594;
   --hl-keyword: #8a3fc4;
   --hl-string: #3a7d1e;
   --hl-number: #b9560f;
-  --hl-title: #5b3fc0;
+  --hl-title: #26693a;
   --hl-type: #946a0a;
   --hl-attr: #0f7f91;
   --hl-add: #1a8a58;
@@ -154,12 +154,12 @@
   --md-th-bg: #f2f2f2;
   --md-th-line: #e0e0e0;
   --md-code-bg: #f2f2f2;
-  --md-link: #5b3fc0;
-  --md-link-line: rgba(91, 63, 192, 0.4);
+  --md-link: #26693a;
+  --md-link-line: rgba(38, 105, 58, 0.4);
 
   /* 말풍선 안 표 */
   --msg-table-bg: #ffffff;
-  --msg-table-head: #e1ddf0;
-  --msg-table-stripe: #f3f1f9;
-  --msg-table-line: #aaa3c6;
+  --msg-table-head: #dbe7d6;
+  --msg-table-stripe: #f1f5ed;
+  --msg-table-line: #a9b8a2;
 }

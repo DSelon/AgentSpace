@@ -141,13 +141,13 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
               </button>
             </li>
             {(() => { const rows = subagentTree(a.subagents); return rows.map(({ sub: s, depth }, i) => { const d = Math.min(depth, 4); return (
-              <li key={s.id} className={s.id === selectedId ? 'agent sub selected' : 'agent sub'} style={{ marginLeft: d * 10 + 14 }} title={s.type ? `${s.description} (${s.type})` : s.description} onClick={() => onSelect(s.id)}>
+              <li key={s.id} className={s.id === selectedId ? 'agent sub selected' : 'agent sub'} style={{ marginLeft: d * 20 + 22 }} title={s.type ? `${s.description} (${s.type})` : s.description} onClick={() => onSelect(s.id)}>
                 {Array.from({ length: d + 1 }, (_, k) => {
                   const own = k === d
                   const more = hasLaterSibling(rows, i, k)
                   return (
                     <Fragment key={k}>
-                      {(own || more) && <i className="tg" style={{ left: -(10 * (d - k) + 7), bottom: more ? -2 : '50%' }} />}
+                      {(own || more) && <i className="tg" style={{ left: 3 - 20 * (d - k), top: own && (i === 0 || rows[i - 1].depth < depth) ? -12 : -2, bottom: more ? -2 : '50%' }} />}
                       {own && <i className="tg h" />}
                     </Fragment>
                   )

@@ -116,9 +116,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .agent input { flex: 1; min-width: 0; padding: 3px 6px; }
 .agent .icon-btn { opacity: 0; }
 .agent.sub { position: relative; gap: 6px; border-left-color: transparent; }
-/* 종속 연결선: 조상 단계마다 세로선, 자기 단계는 ㄴ자로 부모에 잇는다 */
+/* 종속 연결선: 부모 아바타 중심에서 내려와 자식 아바타 왼쪽으로 잇는다(조상 단계마다 세로선) */
 .tg { position: absolute; top: -2px; width: 0; border-left: 1px solid var(--faint); pointer-events: none; }
-.tg.h { top: 50%; bottom: auto; left: -7px; width: 7px; height: 0; border-left: 0; border-top: 1px solid var(--faint); }
+.tg.h { top: 50%; bottom: auto; left: 3px; width: 7px; height: 0; border-left: 0; border-top: 1px solid var(--faint); }
 .agent.sub.selected { border-left-color: var(--accent); }
 .agent.sub .agent-avatar { width: 26px; height: 26px; display: inline-flex; align-items: center; border: 1px solid transparent; }
 .chip.ro { cursor: inherit; display: inline-flex; align-items: center; border: 1px solid transparent; }
@@ -157,14 +157,14 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 /* 탭 2줄: 위=열린 에이전트 대화, 아래=열린 파일. 둘 중 마지막으로 고른 줄의 탭이 아래 창에 표시된다. */
 .tabs { display: flex; flex-direction: column; background: var(--panel); border-bottom: 1px solid var(--border); flex: none; }
-.tab-row { display: flex; align-items: stretch; height: 33px; overflow-x: auto; overflow-y: hidden; }
+.tab-row { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 8px; overflow-x: auto; overflow-y: hidden; }
 .tab-row + .tab-row { border-top: 1px solid var(--border-faint); }
 .tab-row::-webkit-scrollbar { height: 4px; }
-.tab-kind { flex: none; width: 34px; display: flex; align-items: center; justify-content: center; color: var(--faint); border-right: 1px solid var(--border-faint); }
-.tab { display: flex; align-items: center; gap: 6px; flex: none; max-width: 220px; padding: 0 6px 0 12px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; border-right: 1px solid var(--border-faint); user-select: none; }
+.tab-kind { flex: none; width: 26px; display: flex; align-items: center; justify-content: center; color: var(--faint); }
+.tab { display: flex; align-items: center; gap: 6px; flex: none; max-width: 220px; height: 28px; padding: 0 6px 0 12px; cursor: pointer; color: var(--muted); border-radius: 14px; user-select: none; }
 .tab.dragging { opacity: 0.55; }
 .tab:hover { background: var(--hover); color: var(--text); }
-.tab.current, .tab.current:hover { color: var(--text); background: var(--bg); border-bottom-color: var(--accent); font-weight: 600; }
+.tab.current, .tab.current:hover { color: var(--accent); background: var(--select); font-weight: 600; }
 .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab .icon { color: var(--faint); }
 .tab.current .icon { color: var(--accent); }
@@ -200,17 +200,14 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .mode-text span { font-size: 11px; font-weight: 400; color: var(--muted); }
 .ctx-chip.err { color: var(--err); background: var(--err-tint); }
 .messages { flex: 1; overflow: auto; overflow-x: hidden; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-.msg { position: relative; white-space: pre-wrap; overflow-wrap: anywhere; padding: 9px 12px; border-radius: 10px; background: var(--bubble); border: 1px solid var(--bubble-border); max-width: 85%; line-height: 1.55; }
+.msg { position: relative; white-space: pre-wrap; overflow-wrap: anywhere; padding: 9px 12px; border-radius: 14px; background: var(--bubble); border: 1px solid var(--bubble-border); max-width: 85%; line-height: 1.55; }
+.msg.assistant, .msg.peer { box-shadow: 0 1px 3px var(--shadow); }
 .msg.user { align-self: flex-end; background: var(--accent-bg); border-color: var(--accent-bg); color: var(--on-accent); }
-.msg.peer { align-self: flex-start; background: var(--ok-tint); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.msg.peer { align-self: flex-start; }
 .peer-from { display: block; margin-bottom: 3px; font-size: 11.5px; font-weight: 600; color: var(--ok); }
+.peer-from em { font-style: normal; font-weight: 400; color: var(--muted); }
 .msg.system { align-self: center; color: var(--warn); background: transparent; border-color: transparent; font-size: 12px; }
 .msg.tool { background: transparent; border: 1px dashed var(--border); font-size: 12px; color: var(--muted); }
-/* 말풍선 꼬리: 사용자는 오른쪽, Claude는 왼쪽 아래. 테두리색 삼각형 위에 채움색 삼각형을 1px 안쪽으로 겹친다. */
-.msg.user::after, .msg.assistant::before, .msg.assistant::after { content: ''; position: absolute; bottom: 11px; width: 0; height: 0; border: 9px solid transparent; }
-.msg.user::after { right: -18px; border-left-color: var(--accent-bg); }
-.msg.assistant::before { left: -18px; border-right-color: var(--bubble-border); }
-.msg.assistant::after { left: -17px; border-right-color: var(--bubble); }
 .msg .msg-table { max-width: none; margin: 6px 0; padding: 0; font-size: 13px; line-height: 1.5; white-space: normal; }
 .msg .msg-table table { background: var(--msg-table-bg); border: 1px solid var(--msg-table-line); }
 .msg .msg-table th, .msg .msg-table td { min-width: 4em; border-bottom: 1px solid var(--border-strong); border-right: 1px solid var(--border-strong); }
@@ -259,12 +256,16 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .composer textarea:focus { border: 0; box-shadow: none; }
 .composer button.comp-btn { flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); justify-content: center; }
 .composer button.comp-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.composer button.comp-send, .composer button.comp-send:hover:not(:disabled) { background: var(--accent-bg); color: var(--on-accent); }
+.composer button.comp-send:hover:not(:disabled) { background: var(--accent-bg-hover); }
 .composer button.comp-stop { color: var(--text); }
 .attach-strip { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; }
 .file-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; min-width: 0; padding: 2px 4px 2px 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel2); color: var(--text); font-size: 12px; line-height: 20px; }
 .file-chip img { width: 20px; height: 20px; object-fit: cover; border-radius: 4px; flex: none; margin-left: -4px; }
 .file-chip .icon { color: var(--muted); }
 .file-chip button.icon-btn { padding: 2px; }
+.msg.assistant .file-chip, .msg.peer .file-chip { background: var(--ok-tint); border-color: transparent; color: var(--ok); border-radius: 10px; padding-right: 8px; }
+.msg.assistant .file-chip .icon, .msg.peer .file-chip .icon { color: var(--ok); }
 .msg-images { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-bottom: 6px; }
 .msg-images img { display: block; max-width: 100%; max-height: 240px; border-radius: 6px; }
 .msg-files { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }

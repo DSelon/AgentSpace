@@ -31,6 +31,14 @@ function ToolItem({ item }: { item: ChatItem }) {
   )
 }
 
+/** Agent 도구 호출이면 보낸 지시(prompt)와 대상 정보, 아니면 undefined */
+function agentCall(item: ChatItem): { prompt: string; to: string; type?: string } | undefined {
+  if (item.kind !== 'tool' || item.tool !== 'Agent' || typeof item.input !== 'object' || item.input === null) return undefined
+  const { prompt, description, subagent_type: type } = item.input as Record<string, unknown>
+  if (typeof prompt !== 'string') return undefined
+  return { prompt, to: typeof description === 'string' ? description : '', type: typeof type === 'string' ? type : undefined }
+}
+
 /** 이미지 한 장의 최대 크기(Claude API 제한) */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
@@ -269,9 +277,15 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
         )}
       </div>
       <div className="messages" ref={messagesEl} onScroll={onScroll}>
-        {items.map((i) => (
-          <div key={i.id} className={`msg ${i.kind}`}>
-            {i.kind === 'tool' ? (
+        {items.map((i) => { const call = agentCall(i); return (
+          <div key={i.id} className={`msg ${call ? 'peer' : i.kind}`}>
+            {call ? (
+              <>
+                <span className="peer-from" title="Agent 호출로 보낸 지시">{call.to}{call.type && <em> · {call.type}</em>}</span>
+                {call.prompt}
+                <time className="msg-time" title={new Date(i.ts).toLocaleString()}>{formatWhen(i.ts)}</time>
+              </>
+            ) : i.kind === 'tool' ? (
               <ToolItem item={i} />
             ) : (
               <>
@@ -293,7 +307,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
               </>
             )}
           </div>
-        ))}
+        ) })}
         {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} /></div>}
       </div>
       {!readOnly && <div className={dragging ? 'composer-box drop' : 'composer-box'} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }} onDrop={onDrop}>
@@ -375,7 +389,7 @@ export function ChatPane({ agent, readOnly = false }: { agent: AgentMeta; readOn
               }
             }}
           />
-          {(text.trim() !== '' || pending.length > 0) && <button className="icon-btn comp-btn" title="전송 (Enter)" aria-label="전송" onClick={send}><Icon name="enter" size={18} /></button>}
+          {(text.trim() !== '' || pending.length > 0) && <button className="icon-btn comp-btn comp-send" title="전송 (Enter)" aria-label="전송" onClick={send}><Icon name="enter" size={18} /></button>}
           {busy && <button className="icon-btn comp-btn comp-stop" title="중단" aria-label="중단" onClick={() => void api.stopAgent(agent.id)}><Icon name="stop" size={16} /></button>}
         </div>
       </div>}
