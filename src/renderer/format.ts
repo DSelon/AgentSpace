@@ -1,4 +1,4 @@
-import type { Account, ActivityEntry, ActivityKind, AgentStatus, SubagentMeta, UsageWindow } from '../shared/types'
+import { AVATAR_COLORS, type Account, type ActivityEntry, type ActivityKind, type AgentStatus, type SubagentMeta, type UsageWindow } from '../shared/types'
 import type { IconName } from './components/Icons'
 import { accountLabel } from '../core/accountLabel'
 
@@ -39,6 +39,11 @@ export function formatAgo(ts: number, now: number): string {
 export function initials(name: string): string {
   const [first = '', second = ''] = Array.from(name.trim())
   return first.toUpperCase() + second
+}
+
+/** 배지 색 한 줄(글자색·배경색)에서 선택 표시할 견본: 프리셋이면 그 id, 미지정이거나 프리셋에 없으면(배지가 기본색으로 보임) 'default' */
+export function pickedSwatch(value: string | undefined): (typeof AVATAR_COLORS)[number] | 'default' {
+  return AVATAR_COLORS.find((c) => c === value) ?? 'default'
 }
 
 /** 표시용 상태 3분류: 휴식 중=적색(idle·한도 대기/도달·오류), 작업 중=녹색(running), 대기 중=황색(running 중 권한 승인·질문 응답 대기). 데이터 모델 AgentStatus는 그대로 둔다. */

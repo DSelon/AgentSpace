@@ -534,10 +534,15 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .agent-avatar.pick { cursor: pointer; padding: 0; }
 .agent-avatar.pick:hover:not(:disabled) { background: var(--panel2); border-color: transparent; box-shadow: 0 0 0 2px var(--accent-ring-strong); }
 .agent.selected .agent-avatar.pick:hover:not(:disabled) { background: var(--accent-tint); }
-.color-pop { width: 232px; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.color-pop { width: 256px; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
 .color-sec { display: flex; flex-direction: column; gap: 6px; }
 .color-title { font-size: 11px; color: var(--muted); }
-.color-grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+.color-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
+/* 기본 견본: 그 줄의 기본색(목록 기본 배지와 같은 색). 맨 앞에 두고 프리셋과 세로선으로 나눈다 */
+.swatch.def { position: relative; }
+.swatch.def::after { content: ''; position: absolute; top: 1px; bottom: 1px; right: -5px; width: 1px; background: var(--border-strong); }
+.swatch.fg.def { --sw: var(--muted); }
+.swatch.bg.def { --sw: var(--panel2); }
 .swatch { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 2px solid transparent; justify-content: center; }
 .swatch.fg { background: var(--sw); }
 .swatch.bg { background: var(--sw); box-shadow: inset 0 0 0 1px var(--border-strong); }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { initials, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentName, subagentTree, hasLaterSibling } from './format'
+import { initials, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentName, subagentTree, hasLaterSibling } from './format'
 import type { ActivityEntry, ActivityKind } from '../shared/types'
 
 describe('formatReset', () => {
@@ -77,6 +77,17 @@ describe('initials', () => {
     expect(initials('김철수')).toBe('김철')
     expect(initials('a')).toBe('A')
     expect(initials('😀😀x')).toBe('😀😀')
+  })
+})
+
+describe('pickedSwatch', () => {
+  it('미지정(한 번도 안 바꿈·기본값으로 되돌림)이면 기본 견본, 프리셋이면 그 견본', () => {
+    expect(pickedSwatch(undefined)).toBe('default')
+    expect(pickedSwatch('red')).toBe('red')
+    expect(pickedSwatch('gray')).toBe('gray')
+  })
+  it('프리셋에 없는 값은 배지가 기본색으로 보이므로 기본 견본', () => {
+    expect(pickedSwatch('#ff0000')).toBe('default')
   })
 })
 

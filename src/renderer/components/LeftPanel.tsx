@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
 import { AVATAR_COLORS, EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
-import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, hasLaterSibling, modelLabel, statusView, subagentName, subagentTree, type LogFilter } from '../format'
+import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, hasLaterSibling, modelLabel, pickedSwatch, statusView, subagentName, subagentTree, type LogFilter } from '../format'
 import { LogDialog, useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 import { Initials } from './Initials'
@@ -236,19 +236,27 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
       {pop?.kind === 'color' && popAgent && (
         <Popover anchor={pop.rect} onClose={() => setPop(undefined)} className="color-pop">
           {([['avatarFg', '글자색', 'pc'], ['avatarBg', '배경색', 'pb']] as const).map(([key, label, prefix]) => {
-            const cur = key === 'avatarFg' ? popAgent.avatarFg : popAgent.avatarBg
+            const picked = pickedSwatch(key === 'avatarFg' ? popAgent.avatarFg : popAgent.avatarBg)
+            const kind = key === 'avatarFg' ? 'fg' : 'bg'
             return (
               <div key={key} className="color-sec">
                 <span className="color-title">{label}</span>
                 <div className="color-grid">
+                  <button
+                    className={`swatch ${kind} def${picked === 'default' ? ' on' : ''}`}
+                    title="기본"
+                    aria-label={`${label} 기본`}
+                    aria-pressed={picked === 'default'}
+                    onClick={() => run(api.updateAgent(popAgent.id, { [key]: null }))}
+                  />
                   {AVATAR_COLORS.map((c) => (
                     <button
                       key={c}
-                      className={`swatch ${key === 'avatarFg' ? 'fg' : 'bg'}${cur === c ? ' on' : ''}`}
+                      className={`swatch ${kind}${picked === c ? ' on' : ''}`}
                       style={{ '--sw': `var(--${prefix}-${c})` } as CSSProperties}
                       title={c}
                       aria-label={`${label} ${c}`}
-                      aria-pressed={cur === c}
+                      aria-pressed={picked === c}
                       onClick={() => run(api.updateAgent(popAgent.id, { [key]: c }))}
                     />
                   ))}

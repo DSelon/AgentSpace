@@ -22,6 +22,18 @@ describe('배지 색 변경', () => {
     expect(save).toHaveBeenCalledTimes(3)
   })
 
+  it('한 줄만 null이면 그 색만 기본값으로 되돌리고 다른 줄은 그대로 둔다(팝업 줄별 기본 견본)', () => {
+    const { mgr, agent } = setup()
+    mgr.update('a1', { avatarFg: 'red', avatarBg: 'teal' })
+    mgr.update('a1', { avatarFg: null })
+    expect(agent.avatarFg).toBeUndefined()
+    expect(agent.avatarBg).toBe('teal')
+    mgr.update('a1', { avatarFg: 'red' })
+    mgr.update('a1', { avatarBg: null })
+    expect(agent.avatarFg).toBe('red')
+    expect(agent.avatarBg).toBeUndefined()
+  })
+
   it('프리셋에 없는 색은 거부한다', () => {
     const { mgr, agent } = setup()
     expect(() => mgr.update('a1', { avatarFg: '#ff0000' })).toThrow('글자색')
