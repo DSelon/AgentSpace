@@ -546,6 +546,7 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .swatch { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 2px solid transparent; justify-content: center; }
 .swatch.fg { background: var(--sw); }
 .swatch.bg { background: var(--sw); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.swatch:hover:not(:disabled) { background: var(--sw); } /* 일반 button:hover 배경이 견본 색을 덮지 않게(테두리만 바뀜) */
 .swatch.on, .swatch.on:hover:not(:disabled) { border-color: var(--text); }
 .color-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .color-preview .ini { min-width: 30px; height: 30px; padding: 0 4px; border-radius: 15px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--ini-fg, var(--muted)); background: var(--ini-bg, var(--panel2)); }
