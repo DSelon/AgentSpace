@@ -1,8 +1,9 @@
 import { Fragment, useMemo, useState, type MouseEvent } from 'react'
-import { AVATAR_PRESETS, EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
+import { EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
 import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, hasLaterSibling, modelLabel, statusView, subagentName, subagentTree, type LogFilter } from '../format'
 import { LogDialog, useDialogs } from './Dialogs'
 import { Icon } from './Icons'
+import { Initials } from './Initials'
 import { Popover } from './Popover'
 
 interface Props {
@@ -12,7 +13,7 @@ interface Props {
 }
 
 type LogCol = 'time' | 'kind' | 'agent'
-type Pop = { kind: 'avatar' | 'model' | 'effort' | 'filter'; id: string; rect: DOMRect } // filter의 id는 LogCol
+type Pop = { kind: 'model' | 'effort' | 'filter'; id: string; rect: DOMRect } // filter의 id는 LogCol
 
 /** datetime-local 입력값(로컬 시각) <-> ms epoch */
 const toMs = (v: string): number | undefined => (v ? new Date(v).getTime() : undefined)
@@ -97,9 +98,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
           {snap.agents.map((a: AgentMeta) => (
             <Fragment key={a.id}>
             <li className={a.id === selectedId ? 'agent selected' : 'agent'} onClick={() => onSelect(a.id)}>
-              <button className="agent-avatar" data-pop-trigger title="초상화 변경" aria-label="초상화 변경" onClick={(e) => open(e, 'avatar', a.id)}>
-                {a.avatar ? <span className="emoji">{a.avatar}</span> : <Icon name="bot" size={16} />}
-              </button>
+              <span className="agent-avatar"><Initials name={a.name} /></span>
               <span className="agent-info">
                 {editingId === a.id ? (
                   <input
@@ -152,7 +151,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                     </Fragment>
                   )
                 })}
-                <span className="agent-avatar"><Icon name="bot" size={16} /></span>
+                <span className="agent-avatar"><Initials name={subagentName(s)} /></span>
                 <span className="agent-info">
                   <span className="agent-name">{subagentName(s)}</span>
                   <span className="agent-meta">
@@ -189,7 +188,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
               <span className="log-time">{formatTime(l.ts)}</span>
               <span className={`log-kind ${l.kind}`} title={KIND_ICON[l.kind]?.label}><Icon name={KIND_ICON[l.kind]?.icon ?? 'alert'} size={12} /></span>
               <span className="log-text" title={l.text}>{logText(l)}</span>
-              <span className="log-agent">{l.agentName}</span>
+              <span className="log-agent" title={l.agentName}><Initials name={l.agentName} /></span>
             </li>
           ))}
         </ul>
@@ -225,7 +224,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
               <div className="filter-grid">
                 {logAgents.map((n) => (
                   <button key={n} className={filter.agents.includes(n) ? 'filter-opt on' : 'filter-opt'} aria-pressed={filter.agents.includes(n)} title={n} onClick={() => setFilter((f) => ({ ...f, agents: toggle(f.agents, n) }))}>
-                    <span className="ellipsis">{n}</span>
+                    <Initials name={n} /><span className="ellipsis">{n}</span>
                   </button>
                 ))}
                 {logAgents.length === 0 && <span className="filter-empty">—</span>}
@@ -235,17 +234,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
         </Popover>
       )}
       {pop && popAgent && (
-        <Popover anchor={pop.rect} onClose={() => setPop(undefined)} className={pop.kind === 'avatar' ? 'avatar-pop' : 'menu-pop'}>
-          {pop.kind === 'avatar' && (
-            <>
-              <button className={!popAgent.avatar ? 'avatar-opt on' : 'avatar-opt'} title="기본" onClick={() => update(popAgent.id, { avatar: null })}><Icon name="bot" size={18} /></button>
-              {AVATAR_PRESETS.map((p) => (
-                <button key={p} className={popAgent.avatar === p ? 'avatar-opt on' : 'avatar-opt'} onClick={() => update(popAgent.id, { avatar: p })}>
-                  <span className="emoji">{p}</span>
-                </button>
-              ))}
-            </>
-          )}
+        <Popover anchor={pop.rect} onClose={() => setPop(undefined)} className="menu-pop">
           {pop.kind === 'model' && (
             <>
               {MODEL_CHOICES.map((m) => option(popAgent.modelSetting === m, cap(m), () => update(popAgent.id, { model: m })))}

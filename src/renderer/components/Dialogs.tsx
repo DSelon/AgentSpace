@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type PointerEve
 import type { Account, ActivityEntry, LayoutSetting, Settings, Snapshot, ThemeSetting } from '../../shared/types'
 import { accountLabel, levelClass, LOG_KINDS, usageView } from '../format'
 import { Icon, type IconName } from './Icons'
+import { Initials } from './Initials'
 
 const modalStack: object[] = [] // 겹쳐 열린 모달 중 맨 위 것만 Esc로 닫는다
 
@@ -88,7 +89,7 @@ export function LogDialog({ entry, onClose }: { entry: ActivityEntry; onClose():
       </div>
       <div className="detail-meta">
         <span><Icon name="clock" />{new Date(entry.ts).toLocaleString()}</span>
-        <span><Icon name="bot" />{entry.agentName}</span>
+        <span><Initials name={entry.agentName} />{entry.agentName}</span>
       </div>
     </Modal>
   )

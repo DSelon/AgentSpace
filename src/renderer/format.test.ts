@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentName, subagentTree, hasLaterSibling } from './format'
+import { initials, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentName, subagentTree, hasLaterSibling } from './format'
 import type { ActivityEntry, ActivityKind } from '../shared/types'
 
 describe('formatReset', () => {
@@ -67,6 +67,16 @@ describe('subagentTree', () => {
   })
   it('순환이 있어도 끝난다', () => {
     expect(subagentTree([s('a', 'b'), s('b', 'a')])).toEqual([])
+  })
+})
+
+describe('initials', () => {
+  it('앞 2글자, 첫 글자만 대문자', () => {
+    expect(initials('worker')).toBe('Wo')
+    expect(initials('Agent 1')).toBe('Ag')
+    expect(initials('김철수')).toBe('김철')
+    expect(initials('a')).toBe('A')
+    expect(initials('😀😀x')).toBe('😀😀')
   })
 })
 

@@ -4,6 +4,7 @@ import { EXTERNAL_ACTOR } from '../../core/actor'
 import { formatAgo, formatWhen } from '../format'
 import { lastMarkRows } from '../treeMarks'
 import { Icon } from './Icons'
+import { Initials } from './Initials'
 import { Tip, type TipLine } from './Tooltip'
 
 interface Props {
@@ -37,16 +38,12 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
     })
 
   const lastRows = lastMarkRows(tree, expanded, marks)
-  const avatarOf = (name: string): ReactNode => {
-    const av = agents.find((a) => a.name === name)?.avatar
-    return av ? <span className="emoji">{av}</span> : <Icon name="bot" size={13} />
-  }
   // 작업 열: 작업 중(깜빡임) + 마지막 작업 위치(정적). 같은 에이전트는 한 번만 표시
   const renderWork = (rel: string, workers: string[]): { avatars: ReactNode; tip: TipLine[] } => {
     const lasts = (lastRows.get(rel) ?? []).filter((e) => !workers.includes(e.agentName))
     const avatars = [
-      ...workers.map((w) => <span key={w} className="worker-avatar working">{avatarOf(w)}</span>),
-      ...lasts.map((e) => <span key={e.agentName} className="worker-avatar last">{avatarOf(e.agentName)}</span>)
+      ...workers.map((w) => <span key={w} className="worker-avatar working"><Initials name={w} /></span>),
+      ...lasts.map((e) => <span key={e.agentName} className="worker-avatar last"><Initials name={e.agentName} /></span>)
     ]
     const tip: TipLine[] = [
       ...workers.map((w) => ({ title: w, sub: '작업 중' })),
@@ -98,10 +95,10 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
                   <span className="worker-avatar solid"><Icon name="user" size={12} /></span>
                 ) : (
                   (() => {
-                    const found = agents.find((a) => a.name === mark.lastBy)
+                    const found = agents.some((a) => a.name === mark.lastBy)
                     return (
                       <span className={found ? 'worker-avatar solid' : 'worker-avatar solid gone'}>
-                        {found?.avatar ? <span className="emoji">{found.avatar}</span> : <Icon name="bot" size={13} />}
+                        <Initials name={mark.lastBy!} />
                       </span>
                     )
                   })()
