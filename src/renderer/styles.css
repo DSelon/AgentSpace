@@ -188,6 +188,7 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .chat-head, .file-head { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--panel); min-height: 44px; }
 .file-head strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-head strong { font-size: 14px; }
+.chat-head .agent-avatar { width: 26px; height: 26px; font-size: 10px; } /* 26px: 헤더 최소 높이 44px(파일 헤더와 같음)를 넘지 않게 */
 .chat-head .spacer { flex: 1; }
 .ctx-chip { flex: none; font-size: 11px; padding: 1px 8px; border-radius: 9px; color: var(--muted); background: var(--accent-tint); font-variant-numeric: tabular-nums; }
 .ctx-chip.warn { color: var(--warn); background: var(--warn-tint); }

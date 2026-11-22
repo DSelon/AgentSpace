@@ -3,6 +3,7 @@ import { DEFAULT_PERMISSION, PERMISSION_MODES, type AgentMeta, type Attachment, 
 import { formatWhen, matchCommands, slashQuery, statusView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
+import { Initials } from './Initials'
 import { Popover } from './Popover'
 import { splitTables } from '../chatTable'
 import { MermaidView } from './Mermaid'
@@ -375,6 +376,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
   return (
     <div className="chat">
       <div className="chat-head">
+        <span className="agent-avatar"><Initials name={agent.name} /></span>
         <strong>{agent.name}</strong>
         <span className={`status ${statusView(agent.status, agent.awaiting).tone}`}>{statusView(agent.status, agent.awaiting).label}</span>
         {agent.waitUntil !== undefined && <span className="muted">재개 예정 {formatWhen(agent.waitUntil)}</span>}
