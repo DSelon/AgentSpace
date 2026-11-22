@@ -216,6 +216,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
   const fileInput = useRef<HTMLInputElement>(null)
   const messagesEl = useRef<HTMLDivElement>(null)
   const stick = useRef(true) // 맨 아래를 보고 있을 때만 새 내용을 따라간다
+  const lastTop = useRef(0)
   const busy = agent.status === 'running'
 
   useEffect(() => {
@@ -264,18 +265,27 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
     const el = messagesEl.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
   }
+  // 내용이 늘어난 뒤에 도착한 scroll 이벤트는 거리가 멀어 보여도 추적을 끊지 않는다(위로 올렸을 때만 해제)
   const onScroll = (): void => {
     const el = messagesEl.current
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 40
+    if (!el) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 40) stick.current = true
+    else if (el.scrollTop < lastTop.current) stick.current = false
+    lastTop.current = el.scrollTop
   }
-  useEffect(toBottom, [items, streaming, agent.questions?.length])
+  const ro = useRef<ResizeObserver>(undefined)
   useEffect(() => {
     const el = messagesEl.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => { if (el.clientHeight > 0) toBottom() })
-    ro.observe(el)
-    return () => ro.disconnect()
+    ro.current = new ResizeObserver(() => { if (el.clientHeight > 0) toBottom() })
+    ro.current.observe(el)
+    return () => ro.current?.disconnect()
   }, [])
+  // 렌더 뒤 메시지 내부 높이가 변해도(펼침·마크다운·이미지 등) 따라가도록 각 항목도 관찰한다
+  useEffect(() => {
+    toBottom()
+    for (const c of messagesEl.current?.children ?? []) ro.current?.observe(c)
+  }, [items, streaming, agent.questions?.length])
   const thinkBody = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (thinkBody.current) thinkBody.current.scrollTop = thinkBody.current.scrollHeight
