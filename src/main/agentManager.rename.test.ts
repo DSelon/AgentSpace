@@ -1,12 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
-import { AgentManager } from './agentManager'
-import type { Store } from './store'
+import { describe, expect, it } from 'vitest'
+import { fakeSession } from './testing/fakeSession'
 
 describe('에이전트 이름 변경 시 작업 기록 이름 반영', () => {
   function setup() {
-    const agent = { id: 'a1', name: 'A', items: [] }
     const data = {
-      agents: { p: [agent], q: [] },
       marks: {
         p: {
           'a.txt': { lastBy: 'A', lastAt: 1, lastWorks: [{ agentName: 'A', at: 1 }, { agentName: 'B', at: 2 }] },
@@ -19,11 +16,8 @@ describe('에이전트 이름 변경 시 작업 기록 이름 반영', () => {
         q: [{ id: '3', ts: 3, kind: 'file_created', text: '', agentName: 'A' }]
       }
     }
-    const save = vi.fn()
-    const snapshot = vi.fn()
-    const store = { data, save, findAgent: (id: string) => (id === 'a1' ? { project: 'p', agent } : undefined) }
-    const mgr = new AgentManager(store as unknown as Store, {} as never, {} as never, { snapshot, push: vi.fn() })
-    return { mgr, data, agent, save, snapshot }
+    const { mgr, agent, store, notify } = fakeSession({ project: 'p', agent: { id: 'a1' }, data })
+    return { mgr, data, agent, save: store.save, snapshot: notify.snapshot }
   }
 
   it('같은 프로젝트의 이전 이름만 새 이름으로 바꾸고 저장·스냅샷을 갱신한다', () => {

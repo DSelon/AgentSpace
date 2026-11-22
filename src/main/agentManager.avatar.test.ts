@@ -1,14 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
-import { AgentManager } from './agentManager'
-import type { Store } from './store'
+import { describe, expect, it } from 'vitest'
+import { fakeSession } from './testing/fakeSession'
 
 describe('배지 색 변경', () => {
   function setup() {
-    const agent: { id: string; name: string; items: never[]; avatarFg?: string; avatarBg?: string } = { id: 'a1', name: 'A', items: [] }
-    const save = vi.fn()
-    const store = { data: {}, save, findAgent: () => ({ project: 'p', agent }) }
-    const mgr = new AgentManager(store as unknown as Store, {} as never, {} as never, { snapshot: vi.fn(), push: vi.fn() })
-    return { mgr, agent, save }
+    const { mgr, agent, store } = fakeSession({ agent: { id: 'a1' } })
+    return { mgr, agent, save: store.save }
   }
 
   it('글자색·배경색을 따로 저장하고 null이면 기본값으로 되돌린다', () => {

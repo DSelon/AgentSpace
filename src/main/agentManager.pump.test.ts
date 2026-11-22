@@ -1,0 +1,344 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { ChatItem } from '../shared/types'
+import { FileService } from './fileService'
+import { fakeSession } from './testing/fakeSession'
+
+// 출력 처리(pump) 특성 테스트: 리팩토링 전 현재 동작을 그대로 고정한다. 메시지는 실제 SDK 형식(SDKMessage)을 따른다.
+const SID = 's1'
+const MAIN = 'claude-opus-5-5'
+const SUB = 'claude-sonnet-5-5'
+const init = { type: 'system', subtype: 'init', session_id: SID, model: MAIN }
+/** assistant 메시지(스트리밍에서는 블록 하나씩 온다). parent: 서브에이전트 안이면 그것을 띄운 Agent 호출 id */
+const assistant = (block: object, parent: string | null = null) => ({ type: 'assistant', parent_tool_use_id: parent, session_id: SID, message: { role: 'assistant', model: parent ? SUB : MAIN, content: [block] } })
+const say = (text: string, parent: string | null = null) => assistant({ type: 'text', text }, parent)
+const use = (id: string, name: string, input: object, parent: string | null = null) => assistant({ type: 'tool_use', id, name, input }, parent)
+const callAgent = (id: string, type: string, prompt: string, parent: string | null = null) => use(id, 'Agent', { description: type, prompt, subagent_type: type }, parent)
+const toolResult = (id: string, content: unknown, parent: string | null = null) => ({ type: 'user', parent_tool_use_id: parent, session_id: SID, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } })
+/** 다른 에이전트가 SendMessage로 보낸 메시지(replay-user-messages) */
+const peer = (name: string, body: string, parent: string | null = null) => ({ type: 'user', parent_tool_use_id: parent, session_id: SID, origin: { kind: 'peer', from: name, name, body }, message: { role: 'user', content: `<teammate-message teammate_id="${name}">${body}</teammate-message>` } })
+const delta = (text: string, parent: string | null = null) => ({ type: 'stream_event', parent_tool_use_id: parent, session_id: SID, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
+const sys = (subtype: string, o: object) => ({ type: 'system', subtype, session_id: SID, ...o })
+const started = (task: string, tool: string, type: string, parent?: string, background = false) =>
+  sys('task_started', { task_id: task, tool_use_id: tool, description: type, subagent_type: type, task_type: 'local_agent', is_backgrounded: background, ...(parent ? { parent_task_id: parent } : {}) })
+const updated = (task: string, status: string) => sys('task_updated', { task_id: task, patch: { status } })
+const notified = (task: string, tool: string, status: string, report?: string) =>
+  sys('task_notification', { task_id: task, tool_use_id: tool, status, output_file: '', summary: '', ...(report ? { handback: 'send', handback_report: { text: report } } : {}) })
+const bg = (...ids: string[]) => sys('background_tasks_changed', { tasks: ids.map((id) => ({ task_id: id, task_type: 'local_agent', subagent_type: id, description: id })) })
+const ok = { type: 'result', subtype: 'success', is_error: false, result: '완료', session_id: SID }
+const fail = (...errors: string[]) => ({ type: 'result', subtype: 'error_during_execution', is_error: true, errors, session_id: SID })
+/** 서브에이전트 보고(Handback) 원문: 머리말·들여쓰기·agentId·usage 포함 */
+const handback = (body: string) => `[Subagent hand-back] The text below is the final report. The report follows:\n  ${body}\nagentId: x1 (use SendMessage with to: 'x1')\n<usage>subagent_tokens: 1\ntool_uses: 0</usage>`
+/** 백그라운드로 띄운 Agent 호출: 도구 결과가 곧바로 돌아오고 서브는 계속 돈다 */
+const launchBg = (tool: string, task: string, type: string, prompt: string) => [callAgent(tool, type, prompt), started(task, tool, type, undefined, true), toolResult(tool, 'Async agent launched successfully.'), bg(task)]
+const EXIT = 'system: 에이전트 프로세스가 종료되었습니다. 다음 메시지를 보내면 다시 시작합니다.'
+
+/** 대화 한 줄을 '종류(보낸 쪽): 본문'으로. 도구 줄은 'tool(도구 이름)' */
+const line = (i: ChatItem) => (i.kind === 'tool' ? `tool(${i.tool})` : `${i.kind}${i.from ? `(${i.from})` : ''}: ${i.text}`)
+const lines = (items: ChatItem[]) => items.map(line)
+type Fake = ReturnType<typeof fakeSession>
+const meta = (t: Fake) => t.mgr.metas('p')[0]
+const subs = (t: Fake) => meta(t).subagents.map((s) => `${s.id}:${s.status}`)
+
+describe('pump: 턴 시작·종료 상태', () => {
+  it('init은 세션 id·모델을 기록하고, result가 오면 running → idle, 파일 작업 표시를 정리한다', async () => {
+    const t = fakeSession()
+    const seen: [string, number][] = []
+    const look = () => void seen.push([meta(t).status, vi.mocked(t.files.clearAgent).mock.calls.length])
+    await t.run([init, look, delta('안'), say('안녕하세요'), look, ok, look])
+    expect(seen).toEqual([['running', 0], ['running', 0], ['idle', 1]])
+    expect(t.agent).toMatchObject({ sessionId: SID, model: MAIN })
+    expect(t.notify.push).toHaveBeenCalledWith({ type: 'delta', agentId: 'a', text: '안' })
+    expect(lines(t.mgr.items('a'))).toEqual(['assistant: 안녕하세요', EXIT])
+  })
+
+  it('오류 result는 실행 실패 안내(본문이 없으면 알 수 없는 오류)를 남기고 idle', async () => {
+    const t = fakeSession()
+    const seen: string[] = []
+    const look = () => void seen.push(meta(t).status)
+    await t.run([fail('boom'), look, fail(), look])
+    expect(seen).toEqual(['idle', 'idle'])
+    expect(lines(t.mgr.items('a'))).toEqual(['system: 실행 실패: boom', 'system: 실행 실패: 알 수 없는 오류', EXIT])
+  })
+
+  it('중단 요청 뒤 오는 result는 실행 실패 대신 중단 안내를 남기고 idle', async () => {
+    const t = fakeSession()
+    const seen: string[] = []
+    await t.run([say('작업 중'), () => t.mgr.stop('a'), fail('interrupted'), () => void seen.push(meta(t).status)])
+    expect(seen).toEqual(['idle'])
+    expect(lines(t.mgr.items('a'))).toEqual(['assistant: 작업 중', 'system: 작업을 중단했습니다.', EXIT])
+  })
+
+  it('작업 중에 보낸 메시지는 대기했다가 result 뒤 다음 턴으로 보낸다(running 유지)', async () => {
+    const t = fakeSession()
+    const seen: [string, number][] = []
+    const look = () => void seen.push([meta(t).status, t.input.push.mock.calls.length])
+    await t.run([() => t.mgr.send('a', '둘째 요청'), look, ok, look, ok, look])
+    expect(seen).toEqual([['running', 0], ['running', 1], ['idle', 1]])
+    expect(t.input.push).toHaveBeenCalledWith({ type: 'user', message: { role: 'user', content: '둘째 요청' }, parent_tool_use_id: null })
+    expect(lines(t.mgr.items('a'))).toEqual(['user: 둘째 요청', EXIT])
+  })
+
+  it('스트림 오류(예외)는 오류 안내를 남기고 error로 바꾼 뒤 종료 안내 없이 idle로 끝난다', async () => {
+    const t = fakeSession()
+    const history = vi.spyOn(t.store.runtime, 'set')
+    await t.run([say('시작'), () => { throw new Error('연결 끊김') }])
+    expect(history.mock.calls.map(([, v]) => v.status)).toEqual(['running', 'error', 'idle'])
+    expect(lines(t.mgr.items('a'))).toEqual(['assistant: 시작', 'system: 오류: 연결 끊김'])
+    expect(t.alive()).toBe(false)
+  })
+})
+
+describe('pump: 승인·질문 대기(awaiting) 표시', () => {
+  it('대기 도구가 생기면 awaiting, 대기 중인 도구의 tool_result(거부 포함)가 모두 오면 해제', async () => {
+    const t = fakeSession()
+    const seen: boolean[] = []
+    const look = () => void seen.push(!!meta(t).awaiting)
+    await t.run([
+      use('b1', 'Bash', { command: 'rm a' }),
+      use('b2', 'Bash', { command: 'rm b' }),
+      () => { t.awaiting.add('b1'); t.awaiting.add('b2') }, // PermissionRequest 훅
+      look,
+      toolResult('b1', 'requires approval'),
+      look,
+      toolResult('b2', 'ok'),
+      look
+    ])
+    expect(seen).toEqual([true, true, false])
+  })
+
+  it('result(상태 변경)가 대기 표시를 지운다', async () => {
+    const t = fakeSession()
+    const seen: boolean[] = []
+    const look = () => void seen.push(!!meta(t).awaiting)
+    await t.run([() => t.awaiting.add('b1'), look, ok, look])
+    expect(seen).toEqual([true, false])
+  })
+
+  it('idle일 때 생긴 대기는 표시하지 않는다', async () => {
+    const t = fakeSession()
+    const seen: boolean[] = []
+    await t.run([ok, () => t.awaiting.add('b1'), () => void seen.push(!!meta(t).awaiting)])
+    expect(seen).toEqual([false])
+  })
+})
+
+describe('pump: 서브에이전트 대화 연결', () => {
+  it('Agent 호출 → task_started 뒤 parent_tool_use_id 메시지는 그 서브 대화로, 메인 대화에는 Agent 도구 줄만 남는다', async () => {
+    const t = fakeSession()
+    const seen: unknown[] = []
+    await t.run([
+      say('계획을 맡길게요'),
+      callAgent('tu1', 'planner', '계획을 세워 줘'),
+      started('t1', 'tu1', 'planner'),
+      delta('계', 'tu1'),
+      say('계획 중', 'tu1'),
+      use('r1', 'Read', { file_path: 'a.ts' }, 'tu1'),
+      toolResult('r1', 'x', 'tu1'),
+      () => void seen.push(structuredClone(meta(t).subagents))
+    ])
+    expect(seen).toEqual([[{ id: 't1', description: 'planner', type: 'planner', status: 'running', model: SUB }]])
+    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 계획을 세워 줘', 'assistant: 계획 중', 'tool(Read)'])
+    expect(lines(t.pushed('t1'))).toEqual(lines(t.mgr.items('t1')))
+    expect(lines(t.mgr.items('a'))).toEqual(['assistant: 계획을 맡길게요', 'tool(Agent)', EXIT])
+    expect(t.notify.push).toHaveBeenCalledWith({ type: 'delta', agentId: 't1', text: '계' })
+  })
+
+  it('연결되지 않은 parent_tool_use_id의 메시지(모르는 호출, task_started보다 먼저 온 것)는 버린다', async () => {
+    const t = fakeSession()
+    const seen: number[] = []
+    await t.run([
+      say('모르는 호출', 'tu9'),
+      delta('x', 'tu9'),
+      () => void seen.push(t.notify.push.mock.calls.length),
+      callAgent('tu1', 'planner', '계획을 세워 줘'),
+      say('이른 응답', 'tu1'),
+      started('t1', 'tu1', 'planner'),
+      say('계획 중', 'tu1')
+    ])
+    expect(seen).toEqual([0])
+    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 계획을 세워 줘', 'assistant: 계획 중'])
+    expect(lines(t.mgr.items('a'))).toEqual(['tool(Agent)', EXIT])
+  })
+
+  it('서브에이전트 상태: task_updated(killed→stopped)·task_notification의 종료 상태를 반영하고, 같은 id의 task_started는 다시 만들지 않는다', async () => {
+    const t = fakeSession()
+    const seen: string[][] = []
+    const look = () => void seen.push(subs(t))
+    await t.run([
+      callAgent('tu1', 'planner', '가'), started('t1', 'tu1', 'planner'),
+      callAgent('tu2', 'worker', '나'), started('t2', 'tu2', 'worker'),
+      callAgent('tu3', 'verifier', '다'), started('t3', 'tu3', 'verifier'),
+      started('t1', 'tu1', 'planner'),
+      look,
+      updated('t1', 'completed'), notified('t1', 'tu1', 'completed'),
+      notified('t2', 'tu2', 'failed'),
+      updated('t3', 'killed'),
+      look
+    ])
+    expect(seen).toEqual([['t1:running', 't2:running', 't3:running'], ['t1:completed', 't2:failed', 't3:stopped']])
+  })
+})
+
+describe('pump: 지시 말풍선 순서', () => {
+  it('서브 대화는 지시가 먼저, 그다음 서브의 응답: task_started가 Agent 호출보다 먼저 와도 같다', async () => {
+    const t = fakeSession()
+    await t.run([started('t1', 'tu1', 'planner'), callAgent('tu1', 'planner', '계획을 세워 줘'), say('계획 중', 'tu1')])
+    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 계획을 세워 줘', 'assistant: 계획 중'])
+  })
+
+  it('서브 안의 Agent 호출 지시는 하위 서브 대화 맨 앞에 들어가고 보낸 쪽은 상위 서브(type)다', async () => {
+    const t = fakeSession()
+    await t.run([
+      callAgent('tuP', 'planner', '계획해'), started('P', 'tuP', 'planner'),
+      say('워커에게 맡김', 'tuP'), callAgent('tuW', 'worker', '구현해', 'tuP'), started('W', 'tuW', 'worker', 'P'),
+      say('구현 중', 'tuW')
+    ])
+    expect(lines(t.mgr.items('W'))).toEqual(['peer(planner): 구현해', 'assistant: 구현 중'])
+    expect(lines(t.mgr.items('P'))).toEqual(['peer(A): 계획해', 'assistant: 워커에게 맡김', 'tool(Agent)'])
+    expect(meta(t).subagents.map((s) => [s.id, s.parentId])).toEqual([['P', undefined], ['W', 'P']])
+  })
+
+  it('지시(prompt)가 비어 있으면 지시 말풍선을 만들지 않는다', async () => {
+    const t = fakeSession()
+    await t.run([callAgent('tu1', 'planner', '  '), started('t1', 'tu1', 'planner'), say('계획 중', 'tu1')])
+    expect(lines(t.mgr.items('t1'))).toEqual(['assistant: 계획 중'])
+  })
+})
+
+describe('pump: 중첩 보고(52d6bda·1977055·4371faa·dcb93fb)', () => {
+  const nest = [callAgent('tuP', 'planner', '계획해'), started('P', 'tuP', 'planner'), callAgent('tuW', 'worker', '구현해', 'tuP'), started('W', 'tuW', 'worker', 'P')]
+  const peers = (t: Fake, id: string) => lines(t.mgr.items(id)).filter((l) => l.startsWith('peer'))
+
+  it('서브 안에서 받은 SendMessage(origin.peer)는 그 서브 대화에 peer로 들어간다(보낸 쪽 origin.name)', async () => {
+    const t = fakeSession()
+    await t.run([...nest, peer('worker', '진행 상황 공유', 'tuP')])
+    expect(lines(t.mgr.items('P'))).toEqual(['peer(A): 계획해', 'tool(Agent)', 'peer(worker): 진행 상황 공유'])
+  })
+
+  it('서브 안의 하위 서브 Handback tool_result는 상위 서브 대화에 본문만 peer로, 보낸 쪽은 그 호출의 서브(type), 모르는 호출이면 서브에이전트', async () => {
+    const t = fakeSession()
+    await t.run([...nest, toolResult('tuW', [{ type: 'text', text: handback('구현 끝') }], 'tuP'), toolResult('tuX', handback('출처 모름'), 'tuP'), toolResult('tuY', '일반 결과', 'tuP')])
+    expect(peers(t, 'P')).toEqual(['peer(A): 계획해', 'peer(worker): 구현 끝', 'peer(서브에이전트): 출처 모름'])
+    expect(peers(t, 'a')).toEqual([])
+  })
+
+  it('task_notification의 handback_report는 상위 서브 대화에 peer로(task_updated가 먼저 와도), 최상위 서브의 보고는 만들지 않는다', async () => {
+    const t = fakeSession()
+    const seen: string[][] = []
+    await t.run([...nest, updated('W', 'completed'), notified('W', 'tuW', 'completed', '구현 끝'), updated('P', 'completed'), notified('P', 'tuP', 'completed', '계획 끝'), () => void seen.push(subs(t))])
+    expect(peers(t, 'P')).toEqual(['peer(A): 계획해', 'peer(worker): 구현 끝'])
+    expect(peers(t, 'a')).toEqual([])
+    expect(seen).toEqual([['P:completed', 'W:completed']])
+  })
+
+  it('같은 보고가 tool_result로 온 뒤 task_notification으로 또 오면 한 번만 넣는다', async () => {
+    const t = fakeSession()
+    await t.run([...nest, toolResult('tuW', handback('구현 끝'), 'tuP'), notified('W', 'tuW', 'completed', '구현 끝')])
+    expect(peers(t, 'P')).toEqual(['peer(A): 계획해', 'peer(worker): 구현 끝'])
+  })
+
+  it('현재 동작: task_notification 보고 뒤 같은 tool_result 보고가 오면 두 번 넣는다(중복 확인은 task_notification 쪽에만 있다)', async () => {
+    const t = fakeSession()
+    await t.run([...nest, notified('W', 'tuW', 'completed', '구현 끝'), toolResult('tuW', handback('구현 끝'), 'tuP')])
+    expect(peers(t, 'P')).toEqual(['peer(A): 계획해', 'peer(worker): 구현 끝', 'peer(worker): 구현 끝'])
+  })
+
+  it('메인 대화의 peer 보고는 머리말·agentId·usage 줄 없이 본문만 보인다(origin.body·봉투 모두)', async () => {
+    const t = fakeSession()
+    const envelope = { type: 'user', parent_tool_use_id: null, session_id: SID, origin: { kind: 'peer', from: 'w1', name: 'worker' }, message: { role: 'user', content: `<teammate-message teammate_id="w1">${handback('구현 보고')}</teammate-message>` } }
+    await t.run([peer('planner', handback('계획 보고')), envelope])
+    expect(peers(t, 'a')).toEqual(['peer(planner): 계획 보고', 'peer(worker): 구현 보고'])
+  })
+})
+
+describe('pump: 프로세스 종료(스트림 끝)', () => {
+  it('턴 도중 스트림이 끝나면 종료 안내·idle, running 서브는 stopped(대화는 남김), 대기 표시·백그라운드 목록을 비우고 세션을 지운다', async () => {
+    const t = fakeSession()
+    const seen: unknown[] = []
+    const look = () => void seen.push([meta(t).status, !!meta(t).awaiting, t.mgr.runningNames('p'), subs(t), t.alive()])
+    await t.run([...launchBg('tu1', 't1', 'planner', '계획해'), say('계획 중', 'tu1'), use('b1', 'Bash', { command: 'ls' }), () => t.awaiting.add('b1'), look])
+    look()
+    expect(seen).toEqual([
+      ['running', true, ['A'], ['t1:running'], true],
+      ['idle', false, [], ['t1:stopped'], false]
+    ])
+    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 계획해', 'assistant: 계획 중'])
+    expect(lines(t.mgr.items('a')).at(-1)).toBe(EXIT)
+    expect(t.files.clearAgent).toHaveBeenCalledWith('a')
+  })
+
+  it('result 뒤(idle) 스트림이 끝나도 종료 안내를 남기고 세션을 지운다', async () => {
+    const t = fakeSession()
+    const seen: unknown[] = []
+    await t.run([ok, () => void seen.push([meta(t).status, t.alive()])])
+    expect(seen).toEqual([['idle', true]])
+    expect(lines(t.mgr.items('a'))).toEqual([EXIT])
+    expect([meta(t).status, t.alive()]).toEqual(['idle', false])
+  })
+
+  it('우리가 닫으면(closeSession) 남은 메시지는 처리하지 않고 종료 안내도 없다. 상태는 그대로 두고 대기 표시와 running 서브만 정리한다', async () => {
+    const t = fakeSession()
+    await t.run([callAgent('tu1', 'planner', '가'), started('t1', 'tu1', 'planner'), () => t.awaiting.add('b1'), () => t.closeSession('a'), say('늦은 응답'), say('늦은 서브 응답', 'tu1')])
+    expect(lines(t.mgr.items('a'))).toEqual(['tool(Agent)'])
+    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 가'])
+    expect([meta(t).status, !!meta(t).awaiting, subs(t), t.alive()]).toEqual(['running', false, ['t1:stopped'], false])
+    expect(t.input.end).toHaveBeenCalled()
+  })
+})
+
+describe('pump: 현재 동작(기존 문제)', () => {
+  it('현재 동작(기존 문제): result가 오면 아직 도는 백그라운드 서브를 stopped로 표시하고 그 서브의 Write 작업 표시를 지운다', async () => {
+    let service: FileService | undefined
+    const t = fakeSession({ files: (running, st) => (service = new FileService(st, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: running })) })
+    const seen: unknown[] = []
+    const look = () => void seen.push([subs(t), service!.marks('p')['src/x.ts']?.workers, t.mgr.runningNames('p')])
+    const write = { file_path: 'src/x.ts', content: 'x' }
+    await t.run([
+      ...launchBg('tu1', 't1', 'worker', '구현해'),
+      use('w1', 'Write', write, 'tu1'),
+      () => service!.onToolStart('p', { id: 'a', name: 'A' }, 'Write', write, 'w1'), // PreToolUse 훅: 서브 안의 호출도 상위 에이전트로 온다
+      look,
+      ok,
+      look,
+      say('계속 작업', 'tu1'),
+      notified('t1', 'tu1', 'completed'),
+      look
+    ])
+    expect(seen).toEqual([
+      [['t1:running'], ['A'], ['A']],
+      [['t1:stopped'], [], ['A']],
+      [['t1:completed'], [], ['A']]
+    ])
+    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'tool(Write)', 'assistant: 계속 작업'])
+  })
+
+  it('현재 동작(기존 문제): 새 메시지를 보내면 아직 도는 백그라운드 서브의 목록·대화·연결을 지워 그 서브의 이후 메시지를 버린다', async () => {
+    const t = fakeSession()
+    const seen: unknown[] = []
+    const look = () => void seen.push([meta(t).status, subs(t), lines(t.mgr.items('t1')), t.mgr.runningNames('p')])
+    await t.run([...launchBg('tu1', 't1', 'worker', '구현해'), say('작업 1', 'tu1'), ok, look, () => t.mgr.send('a', '다른 질문'), say('작업 2', 'tu1'), notified('t1', 'tu1', 'completed'), look])
+    expect(seen).toEqual([
+      ['idle', ['t1:stopped'], ['peer(A): 구현해', 'assistant: 작업 1'], ['A']],
+      ['running', [], [], ['A']]
+    ])
+    expect(lines(t.pushed('t1'))).toEqual(['peer(A): 구현해', 'assistant: 작업 1'])
+  })
+
+  it('현재 동작(기존 문제): 백그라운드 서브가 끝난 뒤 CLI가 스스로 이어 가는 후속 턴은 idle로 보이고 실행 중 이름에서도 빠진다', async () => {
+    const t = fakeSession()
+    const seen: unknown[] = []
+    const look = () => void seen.push([meta(t).status, t.mgr.runningNames('p')])
+    await t.run([
+      ...launchBg('tu1', 't1', 'worker', '구현해'),
+      ok,
+      look,
+      updated('t1', 'completed'), notified('t1', 'tu1', 'completed'), bg(),
+      delta('워'), say('워커가 구현을 마쳤습니다'), use('e1', 'Edit', { file_path: 'src/x.ts', old_string: 'a', new_string: 'b' }),
+      look,
+      ok,
+      look
+    ])
+    expect(seen).toEqual([['idle', ['A']], ['idle', []], ['idle', []]])
+    expect(lines(t.mgr.items('a'))).toEqual(['tool(Agent)', 'assistant: 워커가 구현을 마쳤습니다', 'tool(Edit)', EXIT])
+  })
+})
