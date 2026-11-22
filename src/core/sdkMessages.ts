@@ -76,7 +76,8 @@ function peerOf(msg: Obj): AgentEvent | undefined {
   if (!isObj(origin) || origin.kind !== 'peer') return undefined
   const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
   const from = str(origin.name) || str(origin.from) || '알 수 없음'
-  const text = typeof origin.body === 'string' && origin.body.trim() ? origin.body.trim() : stripEnvelope(userText(msg))
+  const raw = typeof origin.body === 'string' && origin.body.trim() ? origin.body.trim() : stripEnvelope(userText(msg))
+  const text = handbackReport(raw) || raw // 서브에이전트 보고 머리말은 본문만 표시
   const sub = subOf(msg)
   return text ? { kind: 'peer', from, text, ...(sub ? { sub } : {}) } : undefined
 }

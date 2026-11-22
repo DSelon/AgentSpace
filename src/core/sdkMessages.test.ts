@@ -156,6 +156,14 @@ describe('normalizeSdkMessage', () => {
     expect(normalizeSdkMessage({ ...base, origin: { kind: 'peer', from: 'a1' }, message: { role: 'user', content: '<teammate-message teammate_id="a1">hi</teammate-message>' } })).toEqual([{ kind: 'peer', from: 'a1', text: 'hi' }])
     expect(normalizeSdkMessage({ ...base, origin: { kind: 'human' }, message: { role: 'user', content: 'hi' } })).toEqual([])
   })
+  it('peer 텍스트가 Handback 머리말이면 본문만 표시(body·봉투 양쪽), 머리말 없으면 그대로', () => {
+    const hb = "[Subagent hand-back] The text below is the final report. The report follows:\n  pong\n  둘째\nagentId: a1 (use SendMessage with to: 'a1')\n<usage>subagent_tokens: 1</usage>"
+    const base = { type: 'user', origin: { kind: 'peer', from: 'a1', name: 'worker' } }
+    expect(normalizeSdkMessage({ ...base, origin: { ...base.origin, body: hb }, message: { role: 'user', content: 'x' } })).toEqual([{ kind: 'peer', from: 'worker', text: 'pong\n둘째' }])
+    expect(normalizeSdkMessage({ ...base, message: { role: 'user', content: `<teammate-message teammate_id="a1">${hb}</teammate-message>` } })).toEqual([{ kind: 'peer', from: 'worker', text: 'pong\n둘째' }])
+    expect(normalizeSdkMessage({ ...base, origin: { ...base.origin, body: '[Subagent hand-back] 프레임만' }, message: { role: 'user', content: 'x' } })).toEqual([{ kind: 'peer', from: 'worker', text: '[Subagent hand-back] 프레임만' }])
+  })
+
   it('서브 안의 tool_result Handback은 toolResult와 함께 보고 본문만 peer 이벤트로(fromTool 포함)', () => {
     const text = "[Subagent hand-back] The text below is the final report. The report follows:\n  pong\n  둘째 줄\nagentId: a6a2 (use SendMessage with to: 'a6a2')\n<usage>subagent_tokens: 1\ntool_uses: 0</usage>"
     const mk = (content: unknown, parent?: string) => ({ type: 'user', ...(parent ? { parent_tool_use_id: parent } : {}), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_child', content }] } })
