@@ -7,8 +7,8 @@ export type AgentEvent =
   | { kind: 'title'; title: string }
   /** sub: 서브에이전트 안의 메시지면 그것을 띄운 도구 호출 id(task_started.tool_use_id) */
   | { kind: 'delta'; text: string; sub?: string }
-  /** 모델이 생각 중인 내용(요약)의 조각 */
-  | { kind: 'thinking'; text: string; sub?: string }
+  /** 최상위 응답의 출력 토큰 수(응답 하나 안에서 누적). start: 새 응답이 시작됨 */
+  | { kind: 'outTokens'; tokens: number; start?: boolean }
   | { kind: 'text'; text: string; sub?: string }
   | { kind: 'tool'; name: string; summary: string; input?: unknown; sub?: string; id?: string }
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
@@ -157,8 +157,10 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
       const ev = msg.event
       if (isObj(ev) && ev.type === 'content_block_delta' && isObj(ev.delta) && ev.delta.type === 'text_delta' && typeof ev.delta.text === 'string') {
         out.push(sub ? { kind: 'delta', text: ev.delta.text, sub } : { kind: 'delta', text: ev.delta.text })
-      } else if (isObj(ev) && ev.type === 'content_block_delta' && isObj(ev.delta) && ev.delta.type === 'thinking_delta' && typeof ev.delta.thinking === 'string' && ev.delta.thinking !== '') {
-        out.push(sub ? { kind: 'thinking', text: ev.delta.thinking, sub } : { kind: 'thinking', text: ev.delta.thinking })
+      } else if (!sub && isObj(ev) && (ev.type === 'message_start' || ev.type === 'message_delta')) {
+        const u = ev.type === 'message_start' && isObj(ev.message) ? ev.message.usage : ev.usage
+        const tokens = isObj(u) && typeof u.output_tokens === 'number' ? u.output_tokens : 0
+        out.push(ev.type === 'message_start' ? { kind: 'outTokens', tokens, start: true } : { kind: 'outTokens', tokens })
       }
       break
     }

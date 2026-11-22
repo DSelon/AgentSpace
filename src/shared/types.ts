@@ -263,8 +263,8 @@ export type PushEvent =
   | { type: 'snapshot'; snapshot: Snapshot }
   | { type: 'item'; agentId: string; item: ChatItem }
   | { type: 'delta'; agentId: string; text: string }
-  /** 모델이 생각 중인 내용의 조각(실행 중에만 보여 준다) */
-  | { type: 'thinking'; agentId: string; text: string }
+  /** 이번 응답의 출력 토큰 수(응답 안에서 누적). start: 새 응답이 시작됨 */
+  | { type: 'tokens'; agentId: string; tokens: number; start?: boolean }
   | { type: 'cleared'; agentId: string }
   | { type: 'files' }
 

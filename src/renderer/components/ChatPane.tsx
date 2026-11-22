@@ -6,7 +6,8 @@ import { Icon } from './Icons'
 import { Popover } from './Popover'
 import { splitTables } from '../chatTable'
 import { MermaidView } from './Mermaid'
-import { ctxTip, toolPhase } from '../toolPhase'
+import { ctxTip } from '../toolPhase'
+import { SPINNER_VERBS } from '../spinnerVerbs'
 import { isExternalLink, renderMarkdown } from '../markdown'
 import { formatInput, toolDiff } from '../../core/toolDetail'
 
@@ -190,14 +191,42 @@ const readBase64 = (file: File): Promise<string> =>
     r.readAsDataURL(file)
   })
 
+const VERB_MS = 4000
+const randomVerb = (): string => SPINNER_VERBS[Math.floor(Math.random() * SPINNER_VERBS.length)]
+const fmtElapsed = (sec: number): string => (sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${sec % 60}s`)
+const fmtTokens = (n: number): string => (n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`)
+
+/** 실행 중 표시: Claude CLI식 스피너 동사(무작위, 수 초마다 교체)와 경과 시간·출력 토큰. 실행 중에만 마운트한다 */
+function Spinner({ tokens }: { tokens: number }) {
+  const [verb, setVerb] = useState(randomVerb)
+  const [sec, setSec] = useState(0)
+  useEffect(() => {
+    const t0 = Date.now()
+    const tick = setInterval(() => setSec(Math.floor((Date.now() - t0) / 1000)), 1000)
+    const swap = setInterval(() => setVerb(randomVerb), VERB_MS)
+    return () => {
+      clearInterval(tick)
+      clearInterval(swap)
+    }
+  }, [])
+  return (
+    <div className="spinner">
+      <Icon name="sparkle" size={13} className="spinner-ico" />
+      <span className="spinner-verb">{verb}…</span>
+      <span className="spinner-meta">({fmtElapsed(sec)}{tokens > 0 ? ` · ↓ ${fmtTokens(tokens)} tokens` : ''})</span>
+    </div>
+  )
+}
+
 /** readOnly: 서브에이전트 대화처럼 보기만 하는 창(중단·입력 없음) */
 export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; readOnly?: boolean; dark: boolean }) {
   const api = window.api
   const { notify } = useDialogs()
   const [items, setItems] = useState<ChatItem[]>([])
   const [streaming, setStreaming] = useState('')
-  const [thinking, setThinking] = useState('') // 생각 중인 내용(실행 중에만)
-  const [thinkOpen, setThinkOpen] = useState(false)
+  const [outTokens, setOutTokens] = useState(0) // 이번 턴에 모델이 낸 출력 토큰(실행 중에만)
+  const tokBase = useRef(0) // 끝난 응답들의 합
+  const tokCur = useRef(0) // 진행 중인 응답의 값
   const [text, setText] = useState('')
   const area = useRef<HTMLTextAreaElement>(null)
   // 입력 내용에 맞춰 높이를 늘린다(최대 160px, 넘으면 내부 스크롤)
@@ -234,18 +263,17 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
         setItems((prev) => (prev.some((i) => i.id === e.item.id) ? prev : [...prev, e.item]))
         if (e.item.kind !== 'user') {
           setStreaming('')
-          setThinking('')
         }
       } else if (e.type === 'cleared' && e.agentId === agent.id) {
         stick.current = true
         setItems([])
         setStreaming('')
-        setThinking('')
       } else if (e.type === 'delta' && e.agentId === agent.id) {
         setStreaming((s) => s + e.text)
-        setThinking('') // 답이 나오기 시작하면 생각 표시는 끝
-      } else if (e.type === 'thinking' && e.agentId === agent.id) {
-        setThinking((s) => s + e.text)
+      } else if (e.type === 'tokens' && e.agentId === agent.id) {
+        if (e.start) tokBase.current += tokCur.current
+        tokCur.current = e.tokens
+        setOutTokens(tokBase.current + tokCur.current)
       }
     })
     return () => {
@@ -257,7 +285,9 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
   useEffect(() => {
     if (!busy) {
       setStreaming('')
-      setThinking('')
+      tokBase.current = 0
+      tokCur.current = 0
+      setOutTokens(0)
     }
   }, [busy])
 
@@ -286,28 +316,6 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
     toBottom()
     for (const c of messagesEl.current?.children ?? []) ro.current?.observe(c)
   }, [items, streaming, agent.questions?.length])
-  const thinkBody = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (thinkBody.current) thinkBody.current.scrollTop = thinkBody.current.scrollHeight
-  }, [thinking, thinkOpen])
-  const thinkLine = thinking.trim().split('\n').pop() ?? ''
-  const hasThinking = thinking.trim() !== ''
-  // 생각 텍스트가 없을 때(도구 실행 중 등) 보여 줄 현재 단계: 마지막 항목이 도구 호출이면 그것
-  const last = items[items.length - 1]
-  const lastTool = last?.kind === 'tool' ? last : undefined
-
-  const thinkingEl = busy && (
-      <div className={hasThinking && thinkOpen ? 'thinking open' : 'thinking'}>
-        <button className="think-head" disabled={!hasThinking} aria-expanded={hasThinking && thinkOpen} title={hasThinking ? (thinkOpen ? '접기' : '펼치기') : undefined} onClick={() => setThinkOpen((o) => !o)}>
-          <Icon name="sparkle" size={13} className="think-ico" />
-          <span className="think-label">{hasThinking ? '생각 중' : toolPhase(lastTool?.tool)}</span>
-          {hasThinking && !thinkOpen && <span className="think-line ellipsis">{thinkLine}</span>}
-          {hasThinking && <Icon name="chevron" size={12} className="think-caret" />}
-        </button>
-        {hasThinking && thinkOpen && <div ref={thinkBody} className="think-body">{thinking.trim()}</div>}
-      </div>
-  )
-
   const query = slashQuery(text)
   const matches = useMemo(() => (query === undefined || !commands ? [] : matchCommands(commands, query)), [commands, query])
   const menuOpen = matches.length > 0 && closedFor !== text
@@ -423,7 +431,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
         {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} dark={dark} /></div>}
         {!readOnly && (agent.questions ?? []).map((r) => <QuestionCard key={r.id} req={r} onAnswer={(a) => void api.answerQuestion(agent.id, r.id, a)} />)}
       </div>
-      {readOnly && busy && <div className="composer-box" style={{ paddingBottom: 10 }}>{thinkingEl}</div>}
+      {readOnly && busy && <div className="composer-box" style={{ paddingBottom: 10 }}>{busy && <Spinner tokens={outTokens} />}</div>}
       {!readOnly && <div className={dragging ? 'composer-box drop' : 'composer-box'} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false) }} onDrop={onDrop}>
         {(agent.approvals ?? []).map((r) => (
           <div key={r.id} className="approval">
@@ -436,7 +444,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
             </div>
           </div>
         ))}
-        {thinkingEl}
+        {busy && <Spinner tokens={outTokens} />}
         {menuOpen && (
           <ul className="slash-menu" role="listbox">
             {matches.map((c, i) => (

@@ -190,7 +190,6 @@ export class AgentManager {
       includePartialMessages: true,
       // 서브에이전트의 대화(텍스트)를 받는다. 이것이 없으면 손자 이상(서브가 띄운 서브)의 메시지는 아예 오지 않아 대화·모델이 비어 있다.
       forwardSubagentText: true,
-      thinking: { type: 'adaptive', display: 'summarized' }, // 생각 내용을 받아 입력란 위에 보여 주기 위해 요약본을 요청한다
       permissionMode: (agent.permissionSetting ?? DEFAULT_PERMISSION) as PermissionMode,
       allowedTools: ['Read', 'Glob', 'Grep'],
       // 승인이 필요한 도구 호출은 대화 창에 승인 요청으로 올린다(수동=모든 변경, 편집 자동 수락=편집 외, 자동=분류기가 못 정한 것).
@@ -530,11 +529,9 @@ export class AgentManager {
               if (target) this.notify.push({ type: 'delta', agentId: target, text: ev.text })
               break
             }
-            case 'thinking': {
-              const target = ev.sub ? this.subByTool.get(ev.sub) : agent.id
-              if (target) this.notify.push({ type: 'thinking', agentId: target, text: ev.text })
+            case 'outTokens':
+              this.notify.push({ type: 'tokens', agentId: agent.id, tokens: ev.tokens, start: ev.start })
               break
-            }
             case 'text':
             case 'tool': {
               const kind = ev.kind === 'text' ? 'assistant' : 'tool'

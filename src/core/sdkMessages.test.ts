@@ -51,14 +51,14 @@ describe('normalizeSdkMessage', () => {
     const base = { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: '안' } } }
     expect(normalizeSdkMessage({ ...base, parent_tool_use_id: null })).toEqual([{ kind: 'delta', text: '안' }])
     expect(normalizeSdkMessage({ ...base, parent_tool_use_id: 'x' })).toEqual([{ kind: 'delta', text: '안', sub: 'x' }])
-    expect(normalizeSdkMessage({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start' } })).toEqual([])
+    expect(normalizeSdkMessage({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start' } })).toEqual([])
   })
-  it('thinking_delta 스트림 이벤트는 thinking으로, 서브에이전트 것은 sub 표시', () => {
-    const base = { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: '먼저 파일을' } } }
-    expect(normalizeSdkMessage({ ...base, parent_tool_use_id: null })).toEqual([{ kind: 'thinking', text: '먼저 파일을' }])
-    expect(normalizeSdkMessage({ ...base, parent_tool_use_id: 'x' })).toEqual([{ kind: 'thinking', text: '먼저 파일을', sub: 'x' }])
-    const empty = { type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: '' } } }
-    expect(normalizeSdkMessage(empty)).toEqual([])
+  it('message_start/message_delta의 output_tokens는 outTokens로, 서브에이전트 것은 제외', () => {
+    const start = { type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { usage: { output_tokens: 1 } } } }
+    expect(normalizeSdkMessage(start)).toEqual([{ kind: 'outTokens', tokens: 1, start: true }])
+    const delta = { type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', usage: { output_tokens: 42 } } }
+    expect(normalizeSdkMessage(delta)).toEqual([{ kind: 'outTokens', tokens: 42 }])
+    expect(normalizeSdkMessage({ ...delta, parent_tool_use_id: 'x' })).toEqual([])
   })
   it('assistant: 텍스트와 도구 호출을 순서대로', () => {
     const events = normalizeSdkMessage({
