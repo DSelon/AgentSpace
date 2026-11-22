@@ -1,0 +1,131 @@
+import { randomUUID } from 'node:crypto'
+import type { AgentEvent } from '../core/sdkMessages'
+import { promptSender } from '../core/promptSender'
+import type { ChatItem, PushEvent, SubagentMeta } from '../shared/types'
+
+const MAX_SUB_ITEMS = 500
+
+/**
+ * 에이전트별 서브에이전트 목록과 서브에이전트 대화(런타임 전용, 저장하지 않는다).
+ * 상시 프로세스 출력의 서브에이전트 이벤트·parent_tool_use_id 메시지를 서브에이전트에 귀속하고, 바뀌면 notify로 알린다.
+ */
+export class SubagentTracker {
+  /** 에이전트별 서브에이전트(런타임 전용. setStatus가 runtime을 덮어쓰므로 따로 둔다) */
+  private subagents = new Map<string, SubagentMeta[]>()
+  /** 서브에이전트 대화(런타임 전용, 서브에이전트 id별). 저장하지 않으며 새 실행/삭제 때 부모 목록과 함께 지운다 */
+  private subItems = new Map<string, ChatItem[]>()
+  /** 서브에이전트를 띄운 도구 호출 id(task_started.tool_use_id) -> 서브에이전트 id. 메시지의 parent_tool_use_id로 귀속한다 */
+  private subByTool = new Map<string, string>()
+  /** 서브에이전트가 아직 시작되지 않은 Agent 호출의 지시(도구 호출 id → 지시) */
+  private agentPrompts = new Map<string, { text: string; from: string }>()
+
+  constructor(private notify: { snapshot(): void; push(e: PushEvent): void }) {}
+
+  /** 에이전트의 서브에이전트 목록(없으면 빈 목록) */
+  list(agentId: string): SubagentMeta[] {
+    return this.subagents.get(agentId) ?? []
+  }
+
+  /** 서브에이전트 대화. 서브에이전트가 아니거나 대화가 없으면 undefined */
+  items(subId: string): ChatItem[] | undefined {
+    return this.subItems.get(subId)
+  }
+
+  /** 도구 호출 id로 띄운 서브에이전트 id(아직 시작되지 않았거나 모르면 undefined) */
+  subIdOf(toolUseId: string): string | undefined {
+    return this.subByTool.get(toolUseId)
+  }
+
+  onSubagent(agentId: string, ev: Extract<AgentEvent, { kind: 'subagent' }>): void {
+    const list = this.subagents.get(agentId) ?? []
+    if (ev.phase === 'started') {
+      if (list.some((s) => s.id === ev.id)) return
+      list.push({ id: ev.id, description: ev.description, type: ev.type, status: 'running', parentId: ev.parentId })
+      this.subagents.set(agentId, list)
+      if (ev.toolUseId) {
+        this.subByTool.set(ev.toolUseId, ev.id)
+        this.flushPrompt(ev.toolUseId)
+      }
+    } else {
+      const sub = list.find((s) => s.id === ev.id)
+      // 보고는 task_updated(completed)가 먼저 와 상태가 같아져도 처리해야 한다
+      if (sub && ev.report) this.deliverReport(sub, ev.report, list)
+      if (!sub || sub.status === ev.status) return
+      sub.status = ev.status
+    }
+    this.notify.snapshot()
+  }
+
+  /** 중첩 서브에이전트의 보고를 부모 서브에이전트 대화에 peer 말풍선으로 넣는다(최상위 서브의 보고는 origin.peer로 따로 온다) */
+  private deliverReport(sub: SubagentMeta, report: string, list: SubagentMeta[]): void {
+    if (!sub.parentId) return
+    const parent = list.find((s) => s.id === sub.parentId)
+    let parentTool: string | undefined
+    for (const [tool, id] of this.subByTool) if (id === sub.parentId) parentTool = tool
+    if (!parent || !parentTool) return
+    const last = (this.subItems.get(parent.id) ?? []).at(-1)
+    if (last?.kind === 'peer' && last.text === report) return
+    this.subItem(parentTool, 'peer', report, undefined, undefined, promptSender(sub, '서브에이전트'))
+  }
+
+  clearSubagents(agentId: string): void {
+    const ids = new Set((this.subagents.get(agentId) ?? []).map((s) => s.id))
+    for (const id of ids) this.subItems.delete(id)
+    for (const [tool, id] of this.subByTool) if (ids.has(id)) this.subByTool.delete(tool)
+    this.subagents.delete(agentId)
+  }
+
+  /** 서브에이전트 표시 이름(목록과 같은 규칙: type 우선, 없으면 설명). 못 찾으면 '서브에이전트' */
+  subagentLabel(agentId: string, toolUseId: string): string {
+    const id = this.subByTool.get(toolUseId)
+    const meta = id ? (this.subagents.get(agentId) ?? []).find((s) => s.id === id) : undefined
+    return meta ? promptSender(meta, '서브에이전트') : '서브에이전트'
+  }
+
+  /** 서브에이전트 대화 한 줄을 만들어 알린다(귀속 못 하는 메시지는 버린다) */
+  subItem(toolUseId: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string): void {
+    const id = this.subByTool.get(toolUseId)
+    if (!id) return
+    const list = this.subItems.get(id) ?? []
+    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input, from }
+    list.push(item)
+    if (list.length > MAX_SUB_ITEMS) list.splice(0, list.length - MAX_SUB_ITEMS)
+    this.subItems.set(id, list)
+    this.notify.push({ type: 'item', agentId: id, item })
+  }
+
+  /** Agent 도구 호출의 지시(prompt)를 그 서브에이전트 자신의 대화에 peer 말풍선으로 넣는다. 서브에이전트 시작 알림이 더 늦으면 그때 넣는다. */
+  onAgentCall(agent: { id: string; name: string }, toolUseId: string, parentTool: string | undefined, input: unknown): void {
+    const prompt = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).prompt : undefined
+    if (typeof prompt !== 'string' || prompt.trim() === '') return
+    const parentId = parentTool ? this.subByTool.get(parentTool) : undefined
+    const parent = parentId ? (this.subagents.get(agent.id) ?? []).find((s) => s.id === parentId) : undefined
+    this.agentPrompts.set(toolUseId, { text: prompt, from: promptSender(parent, agent.name) })
+    this.flushPrompt(toolUseId)
+  }
+
+  private flushPrompt(toolUseId: string): void {
+    const p = this.agentPrompts.get(toolUseId)
+    if (!p || !this.subByTool.has(toolUseId)) return
+    this.agentPrompts.delete(toolUseId)
+    this.subItem(toolUseId, 'peer', p.text, undefined, undefined, p.from)
+  }
+
+  /** 서브에이전트 하나를 고쳐 쓰고, 바뀌었으면(변경 함수가 true) 스냅샷을 보낸다 */
+  setSubagent(agentId: string, subId: string | undefined, change: (s: SubagentMeta) => boolean): void {
+    const sub = subId ? (this.subagents.get(agentId) ?? []).find((s) => s.id === subId) : undefined
+    if (sub && change(sub)) this.notify.snapshot()
+  }
+
+  setSubEffort(agentId: string, subId: string, level: string): void {
+    this.setSubagent(agentId, subId, (s) => (s.effort === level ? false : ((s.effort = level), true)))
+  }
+
+  /** 실행이 끝났는데 아직 running인 서브에이전트는 중지로 표시 */
+  stopSubagents(agentId: string): void {
+    const running = (this.subagents.get(agentId) ?? []).filter((s) => s.status === 'running')
+    if (running.length === 0) return
+    for (const s of running) s.status = 'stopped'
+    this.notify.snapshot()
+  }
+}

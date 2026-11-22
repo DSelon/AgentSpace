@@ -10,9 +10,8 @@ import { decideOnLimit } from '../core/limitFlow'
 import { nextResetAt } from '../core/resets'
 import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
-import { normalizeSdkMessage, type AgentEvent } from '../core/sdkMessages'
-import { promptSender } from '../core/promptSender'
-import { AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION, EFFORT_LEVELS, MODEL_CHOICES, PERMISSION_MODES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent, type SubagentMeta } from '../shared/types'
+import { normalizeSdkMessage } from '../core/sdkMessages'
+import { AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION, EFFORT_LEVELS, MODEL_CHOICES, PERMISSION_MODES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
 import { AwaitingTracker, buildToolHooks } from './toolHooks'
@@ -20,6 +19,7 @@ import { ApprovalQueue } from './approvals'
 import { QuestionQueue } from './questions'
 import { hasSession, transferSession } from './sessionTransfer'
 import type { AgentRecord, Store } from './store'
+import { SubagentTracker } from './subagentTracker'
 
 interface Located {
   project: string
@@ -47,7 +47,6 @@ interface Session {
   dirs: Set<string>
 }
 
-const MAX_SUB_ITEMS = 500
 const MAX_TIMER_MS = 2 ** 31 - 1
 const START_STAGGER_MS = 150
 const INTERRUPT_GRACE_MS = 8000
@@ -61,14 +60,8 @@ export class AgentManager {
   private unsent = new Map<string, Outgoing>()
   /** 작업 중에 연속으로 보낸 사용자 메시지. 현재 실행이 끝나면 차례로 보낸다. */
   private queue = new Map<string, Outgoing[]>()
-  /** 에이전트별 서브에이전트(런타임 전용. setStatus가 runtime을 덮어쓰므로 따로 둔다) */
-  private subagents = new Map<string, SubagentMeta[]>()
-  /** 서브에이전트 대화(런타임 전용, 서브에이전트 id별). 저장하지 않으며 새 실행/삭제 때 부모 목록과 함께 지운다 */
-  private subItems = new Map<string, ChatItem[]>()
-  /** 서브에이전트를 띄운 도구 호출 id(task_started.tool_use_id) -> 서브에이전트 id. 메시지의 parent_tool_use_id로 귀속한다 */
-  private subByTool = new Map<string, string>()
-  /** 서브에이전트가 아직 시작되지 않은 Agent 호출의 지시(도구 호출 id → 지시) */
-  private agentPrompts = new Map<string, { text: string; from: string }>()
+  /** 서브에이전트 목록·대화(런타임 전용) */
+  private subs: SubagentTracker
   /** 에이전트별 살아 있는 백그라운드 서브에이전트 id(background_tasks_changed마다 교체). 프로세스가 끝나거나 닫히면 비운다 */
   private backgroundAgents = new Map<string, string[]>()
   private resetTimer: NodeJS.Timeout | undefined
@@ -88,14 +81,16 @@ export class AgentManager {
     private accounts: AccountService,
     private files: FileService,
     private notify: { snapshot(): void; push(e: PushEvent): void }
-  ) {}
+  ) {
+    this.subs = new SubagentTracker(notify)
+  }
 
   // ---------- 조회/관리 ----------
 
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatarFg: a.avatarFg, avatarBg: a.avatarBg, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT, permissionSetting: a.permissionSetting ?? DEFAULT_PERMISSION, approvals: this.approvals.list(a.id), questions: this.questions.list(a.id) }
+      return { id: a.id, name: a.name, subagents: this.subs.list(a.id), status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatarFg: a.avatarFg, avatarBg: a.avatarBg, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT, permissionSetting: a.permissionSetting ?? DEFAULT_PERMISSION, approvals: this.approvals.list(a.id), questions: this.questions.list(a.id) }
     })
   }
 
@@ -105,7 +100,7 @@ export class AgentManager {
   }
 
   items(agentId: string): ChatItem[] {
-    return this.subItems.get(agentId) ?? this.store.findAgent(agentId)?.agent.items ?? []
+    return this.subs.items(agentId) ?? this.store.findAgent(agentId)?.agent.items ?? []
   }
 
   create(project: string, name: string): string {
@@ -209,7 +204,7 @@ export class AgentManager {
         holder.child = child
         return child
       },
-      hooks: buildToolHooks(this.files, project, agent, (level) => this.setEffort(agent, level), (subId, level) => this.setSubEffort(agent.id, subId, level), awaiting)
+      hooks: buildToolHooks(this.files, project, agent, (level) => this.setEffort(agent, level), (subId, level) => this.subs.setSubEffort(agent.id, subId, level), awaiting)
     }
     const session: Session = { account, q: query({ prompt: input, options }), input, proc: holder, busy: false, interrupted: false, closing: false, dirs: new Set() }
     this.sessions.set(agent.id, session)
@@ -323,7 +318,7 @@ export class AgentManager {
     this.store.runtime.delete(agentId)
     this.unsent.delete(agentId)
     this.queue.delete(agentId)
-    this.clearSubagents(agentId)
+    this.subs.clearSubagents(agentId)
     this.store.save()
     this.notify.snapshot()
   }
@@ -476,7 +471,7 @@ export class AgentManager {
 
   private beginTurn(loc: Located, s: Session, out: Outgoing): void {
     const { agent } = loc
-    this.clearSubagents(agent.id) // 새 턴: 이전 서브에이전트 목록·대화 초기화
+    this.subs.clearSubagents(agent.id) // 새 턴: 이전 서브에이전트 목록·대화 초기화
     s.busy = true
     s.interrupted = false
     this.setStatus(agent.id, 'running')
@@ -500,7 +495,7 @@ export class AgentManager {
     const id = loc.agent.id
     s.busy = false
     this.files.clearAgent(id)
-    this.stopSubagents(id)
+    this.subs.stopSubagents(id)
     if (s.interrupted) {
       s.interrupted = false
       this.item(loc, 'system', '작업을 중단했습니다.')
@@ -531,7 +526,7 @@ export class AgentManager {
               this.setName(agent, ev.title)
               break
             case 'delta': {
-              const target = ev.sub ? this.subByTool.get(ev.sub) : agent.id
+              const target = ev.sub ? this.subs.subIdOf(ev.sub) : agent.id
               if (target) this.notify.push({ type: 'delta', agentId: target, text: ev.text })
               break
             }
@@ -545,22 +540,22 @@ export class AgentManager {
               const tool = ev.kind === 'tool' ? ev.name : undefined
               const input = ev.kind === 'tool' ? ev.input : undefined
               if (!ev.sub) this.item(loc, kind, text, tool, undefined, undefined, undefined, input)
-              else this.subItem(ev.sub, kind, text, tool, input)
-              if (ev.kind === 'tool' && ev.name === 'Agent' && ev.id) this.onAgentCall(loc, ev.id, ev.sub, ev.input)
+              else this.subs.subItem(ev.sub, kind, text, tool, input)
+              if (ev.kind === 'tool' && ev.name === 'Agent' && ev.id) this.subs.onAgentCall(agent, ev.id, ev.sub, ev.input)
               break
             }
             case 'peer':
-              if (ev.sub) this.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.fromTool ? this.subagentLabel(agent.id, ev.fromTool) : ev.from)
+              if (ev.sub) this.subs.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.fromTool ? this.subs.subagentLabel(agent.id, ev.fromTool) : ev.from)
               else this.item(loc, 'peer', ev.text, undefined, undefined, undefined, ev.from)
               break
             case 'toolResult':
               awaiting.remove(ev.id)
               break
             case 'subModel':
-              this.setSubagent(agent.id, this.subByTool.get(ev.sub), (x) => (x.model === ev.model ? false : ((x.model = ev.model), true)))
+              this.subs.setSubagent(agent.id, this.subs.subIdOf(ev.sub), (x) => (x.model === ev.model ? false : ((x.model = ev.model), true)))
               break
             case 'subagent':
-              this.onSubagent(agent.id, ev)
+              this.subs.onSubagent(agent.id, ev)
               break
             case 'backgroundAgents':
               this.backgroundAgents.set(agent.id, ev.ids)
@@ -605,7 +600,7 @@ export class AgentManager {
     } finally {
       if (this.sessions.get(agent.id) === s) this.backgroundAgents.delete(agent.id) // 닫은 경우는 closeSession이 비웠고, 새 프로세스 것일 수 있다
       this.files.clearAgent(agent.id)
-      this.stopSubagents(agent.id)
+      this.subs.stopSubagents(agent.id)
       this.approvals.clear(agent.id)
       this.questions.clear(agent.id)
       this.setAwaiting(agent.id, false)
@@ -774,99 +769,6 @@ export class AgentManager {
 
   private setStatus(agentId: string, status: AgentStatus, waitUntil?: number): void {
     this.store.runtime.set(agentId, { status, waitUntil })
-    this.notify.snapshot()
-  }
-
-  private onSubagent(agentId: string, ev: Extract<AgentEvent, { kind: 'subagent' }>): void {
-    const list = this.subagents.get(agentId) ?? []
-    if (ev.phase === 'started') {
-      if (list.some((s) => s.id === ev.id)) return
-      list.push({ id: ev.id, description: ev.description, type: ev.type, status: 'running', parentId: ev.parentId })
-      this.subagents.set(agentId, list)
-      if (ev.toolUseId) {
-        this.subByTool.set(ev.toolUseId, ev.id)
-        this.flushPrompt(ev.toolUseId)
-      }
-    } else {
-      const sub = list.find((s) => s.id === ev.id)
-      // 보고는 task_updated(completed)가 먼저 와 상태가 같아져도 처리해야 한다
-      if (sub && ev.report) this.deliverReport(sub, ev.report, list)
-      if (!sub || sub.status === ev.status) return
-      sub.status = ev.status
-    }
-    this.notify.snapshot()
-  }
-
-  /** 중첩 서브에이전트의 보고를 부모 서브에이전트 대화에 peer 말풍선으로 넣는다(최상위 서브의 보고는 origin.peer로 따로 온다) */
-  private deliverReport(sub: SubagentMeta, report: string, list: SubagentMeta[]): void {
-    if (!sub.parentId) return
-    const parent = list.find((s) => s.id === sub.parentId)
-    let parentTool: string | undefined
-    for (const [tool, id] of this.subByTool) if (id === sub.parentId) parentTool = tool
-    if (!parent || !parentTool) return
-    const last = (this.subItems.get(parent.id) ?? []).at(-1)
-    if (last?.kind === 'peer' && last.text === report) return
-    this.subItem(parentTool, 'peer', report, undefined, undefined, promptSender(sub, '서브에이전트'))
-  }
-
-  private clearSubagents(agentId: string): void {
-    const ids = new Set((this.subagents.get(agentId) ?? []).map((s) => s.id))
-    for (const id of ids) this.subItems.delete(id)
-    for (const [tool, id] of this.subByTool) if (ids.has(id)) this.subByTool.delete(tool)
-    this.subagents.delete(agentId)
-  }
-
-  /** 서브에이전트 표시 이름(목록과 같은 규칙: type 우선, 없으면 설명). 못 찾으면 '서브에이전트' */
-  private subagentLabel(agentId: string, toolUseId: string): string {
-    const id = this.subByTool.get(toolUseId)
-    const meta = id ? (this.subagents.get(agentId) ?? []).find((s) => s.id === id) : undefined
-    return meta ? promptSender(meta, '서브에이전트') : '서브에이전트'
-  }
-
-  /** 서브에이전트 대화 한 줄을 만들어 알린다(귀속 못 하는 메시지는 버린다) */
-  private subItem(toolUseId: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string): void {
-    const id = this.subByTool.get(toolUseId)
-    if (!id) return
-    const list = this.subItems.get(id) ?? []
-    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input, from }
-    list.push(item)
-    if (list.length > MAX_SUB_ITEMS) list.splice(0, list.length - MAX_SUB_ITEMS)
-    this.subItems.set(id, list)
-    this.notify.push({ type: 'item', agentId: id, item })
-  }
-
-  /** Agent 도구 호출의 지시(prompt)를 그 서브에이전트 자신의 대화에 peer 말풍선으로 넣는다. 서브에이전트 시작 알림이 더 늦으면 그때 넣는다. */
-  private onAgentCall(loc: Located, toolUseId: string, parentTool: string | undefined, input: unknown): void {
-    const prompt = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).prompt : undefined
-    if (typeof prompt !== 'string' || prompt.trim() === '') return
-    const parentId = parentTool ? this.subByTool.get(parentTool) : undefined
-    const parent = parentId ? (this.subagents.get(loc.agent.id) ?? []).find((s) => s.id === parentId) : undefined
-    this.agentPrompts.set(toolUseId, { text: prompt, from: promptSender(parent, loc.agent.name) })
-    this.flushPrompt(toolUseId)
-  }
-
-  private flushPrompt(toolUseId: string): void {
-    const p = this.agentPrompts.get(toolUseId)
-    if (!p || !this.subByTool.has(toolUseId)) return
-    this.agentPrompts.delete(toolUseId)
-    this.subItem(toolUseId, 'peer', p.text, undefined, undefined, p.from)
-  }
-
-  /** 서브에이전트 하나를 고쳐 쓰고, 바뀌었으면(변경 함수가 true) 스냅샷을 보낸다 */
-  private setSubagent(agentId: string, subId: string | undefined, change: (s: SubagentMeta) => boolean): void {
-    const sub = subId ? (this.subagents.get(agentId) ?? []).find((s) => s.id === subId) : undefined
-    if (sub && change(sub)) this.notify.snapshot()
-  }
-
-  private setSubEffort(agentId: string, subId: string, level: string): void {
-    this.setSubagent(agentId, subId, (s) => (s.effort === level ? false : ((s.effort = level), true)))
-  }
-
-  /** 실행이 끝났는데 아직 running인 서브에이전트는 중지로 표시 */
-  private stopSubagents(agentId: string): void {
-    const running = (this.subagents.get(agentId) ?? []).filter((s) => s.status === 'running')
-    if (running.length === 0) return
-    for (const s of running) s.status = 'stopped'
     this.notify.snapshot()
   }
 

@@ -6,6 +6,7 @@ import { Icon } from './Icons'
 import { Initials } from './Initials'
 import { Popover } from './Popover'
 import { splitTables } from '../chatTable'
+import { cardScrollDelta, nextStick } from '../chatScroll'
 import { MermaidView } from './Mermaid'
 import { ctxTip } from '../toolPhase'
 import { SPINNER_VERBS } from '../spinnerVerbs'
@@ -81,8 +82,8 @@ export function QuestionCard({ req, onAnswer }: { req: QuestionRequest; onAnswer
     const c = card.getBoundingClientRect()
     const b = box.getBoundingClientRect()
     const pad = parseFloat(getComputedStyle(box).paddingBottom) || 0
-    const down = c.bottom - (b.bottom - pad)
-    if (down > 0) box.scrollTop += Math.max(0, Math.min(down, c.top - b.top))
+    const d = cardScrollDelta(c, b, pad)
+    if (d > 0) box.scrollTop += d
   }, [step])
   const go = (i: number): void => {
     setStep(Math.min(Math.max(i, 0), qs.length - 1))
@@ -300,8 +301,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
   const onScroll = (): void => {
     const el = messagesEl.current
     if (!el) return
-    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 40) stick.current = true
-    else if (el.scrollTop < lastTop.current) stick.current = false
+    stick.current = nextStick(el, lastTop.current, stick.current)
     lastTop.current = el.scrollTop
   }
   const ro = useRef<ResizeObserver>(undefined)
