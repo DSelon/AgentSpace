@@ -23,6 +23,8 @@ export type AgentEvent =
   | { kind: 'usage'; tokens: number }
   | { kind: 'subagent'; phase: 'started'; id: string; description: string; type?: string; toolUseId?: string; parentId?: string }
   | { kind: 'subagent'; phase: 'ended'; id: string; status: 'completed' | 'failed' | 'stopped'; report?: string }
+  /** 살아 있는 백그라운드 서브에이전트(local_agent, ambient 제외) 전체(교체 의미). 상위 턴이 끝난 뒤에도 돈다. 셸(local_bash) 등은 dev 서버처럼 오래 살 수 있어 뺀다 */
+  | { kind: 'backgroundAgents'; ids: string[] }
 
 type Obj = Record<string, unknown>
 
@@ -122,6 +124,9 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
         out.push({ kind: 'init', sessionId: msg.session_id, model: typeof msg.model === 'string' && msg.model ? msg.model : undefined })
       } else if (msg.subtype === 'session_title_changed' && typeof msg.title === 'string' && msg.title.trim()) {
         out.push({ kind: 'title', title: msg.title.trim() }) // /rename 등으로 세션 제목이 바뀜
+      } else if (msg.subtype === 'background_tasks_changed' && Array.isArray(msg.tasks)) {
+        const ids = msg.tasks.filter((t) => isObj(t) && typeof t.task_id === 'string' && t.task_type === 'local_agent' && t.ambient !== true).map((t) => (t as Obj).task_id as string)
+        out.push({ kind: 'backgroundAgents', ids })
       } else if (typeof msg.task_id === 'string') {
         const id = msg.task_id
         if (msg.subtype === 'task_started') {

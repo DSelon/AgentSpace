@@ -69,6 +69,8 @@ export class AgentManager {
   private subByTool = new Map<string, string>()
   /** 서브에이전트가 아직 시작되지 않은 Agent 호출의 지시(도구 호출 id → 지시) */
   private agentPrompts = new Map<string, { text: string; from: string }>()
+  /** 에이전트별 살아 있는 백그라운드 서브에이전트 id(background_tasks_changed마다 교체). 프로세스가 끝나거나 닫히면 비운다 */
+  private backgroundAgents = new Map<string, string[]>()
   private resetTimer: NodeJS.Timeout | undefined
   /** 도구 사용 승인 요청 대기열(canUseTool). 대기 중이면 에이전트 표시를 '승인 대기'로 바꾼다 */
   private approvals = new ApprovalQueue((id) => {
@@ -97,8 +99,9 @@ export class AgentManager {
     })
   }
 
+  /** 감시기 변경의 주체 추정용: 턴이 실행 중이거나, 턴이 끝났어도 백그라운드 서브에이전트가 살아 있는 에이전트(백그라운드 셸만 있으면 아님) */
   runningNames(project: string): string[] {
-    return this.store.agentsOf(project).filter((a) => this.store.runtime.get(a.id)?.status === 'running').map((a) => a.name)
+    return this.store.agentsOf(project).filter((a) => this.store.runtime.get(a.id)?.status === 'running' || (this.backgroundAgents.get(a.id)?.length ?? 0) > 0).map((a) => a.name)
   }
 
   items(agentId: string): ChatItem[] {
@@ -250,6 +253,7 @@ export class AgentManager {
   private closeSession(agentId: string): void {
     this.approvals.clear(agentId)
     this.questions.clear(agentId)
+    this.backgroundAgents.delete(agentId)
     const s = this.sessions.get(agentId)
     if (!s) return
     this.sessions.delete(agentId)
@@ -558,6 +562,9 @@ export class AgentManager {
             case 'subagent':
               this.onSubagent(agent.id, ev)
               break
+            case 'backgroundAgents':
+              this.backgroundAgents.set(agent.id, ev.ids)
+              break
             case 'rateLimit':
               this.accounts.updateUsage(account.id, ev.info, Date.now())
               if (ev.info.status === 'rejected') {
@@ -596,6 +603,7 @@ export class AgentManager {
         this.setStatus(agent.id, 'error')
       }
     } finally {
+      if (this.sessions.get(agent.id) === s) this.backgroundAgents.delete(agent.id) // 닫은 경우는 closeSession이 비웠고, 새 프로세스 것일 수 있다
       this.files.clearAgent(agent.id)
       this.stopSubagents(agent.id)
       this.approvals.clear(agent.id)

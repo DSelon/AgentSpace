@@ -44,6 +44,19 @@ describe('normalizeSdkMessage', () => {
     expect(normalizeSdkMessage({ ...u, patch: { status: 'running' } })).toEqual([])
     expect(normalizeSdkMessage({ ...u, patch: { description: 'x' } })).toEqual([])
   })
+  it('background_tasks_changed는 살아 있는 백그라운드 서브에이전트 id 목록으로(local_agent만, ambient·셸 제외, 빈 목록 포함)', () => {
+    const tasks = [
+      { task_id: 'p', task_type: 'local_agent', subagent_type: 'planner', description: 'planner' },
+      { task_id: 'w', task_type: 'local_agent', description: 'watch', ambient: true },
+      { task_id: 'b', task_type: 'local_bash', description: 'npm run dev', parent_task_id: 'p' }
+    ]
+    const msg = { type: 'system', subtype: 'background_tasks_changed', session_id: 's1' }
+    expect(normalizeSdkMessage({ ...msg, tasks })).toEqual([{ kind: 'backgroundAgents', ids: ['p'] }])
+    expect(normalizeSdkMessage({ ...msg, tasks: [] })).toEqual([{ kind: 'backgroundAgents', ids: [] }])
+    expect(normalizeSdkMessage({ ...msg, tasks: [tasks[1]] })).toEqual([{ kind: 'backgroundAgents', ids: [] }])
+    expect(normalizeSdkMessage({ ...msg, tasks: [tasks[2]] })).toEqual([{ kind: 'backgroundAgents', ids: [] }])
+    expect(normalizeSdkMessage(msg)).toEqual([])
+  })
   it('다른 system 서브타입은 무시', () => {
     expect(normalizeSdkMessage({ type: 'system', subtype: 'hook_started', session_id: 's1' })).toEqual([])
   })
