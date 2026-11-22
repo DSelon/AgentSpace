@@ -130,8 +130,9 @@ export interface AgentMeta {
   model?: string
   /** 실행에서 확인한 추론 강도(훅 입력의 effort.level). 모델이 지원하지 않거나 아직 도구를 쓰지 않았으면 없음 */
   effort?: string
-  /** 초상화 프리셋(AVATAR_PRESETS 중 하나). 없으면 기본 아이콘 */
-  avatar?: string
+  /** 이니셜 배지 글자색·배경색(AVATAR_COLORS 중 하나). 없으면 기본색 */
+  avatarFg?: string
+  avatarBg?: string
   /** 컨텍스트 사용률(0~100). SDK getContextUsage의 percentage를 실행 뒤 저장하고, 실행 중에는 usage로 근사. 모르면 없음 */
   contextPercent?: number
   /** 컨텍스트 최대 토큰. 모르면 없음 */
@@ -176,8 +177,8 @@ export interface QuestionItem {
 /** 질문에 대한 사용자 답. null이면 건너뛰기. answers[i]는 questions[i]의 선택 라벨들(기타는 입력문) */
 export type QuestionAnswer = string[][] | null
 
-/** 에이전트 목록에서 고를 수 있는 초상화(이모지 프리셋). 코딩 에이전트의 역할에 어울리는 것만 둔다 */
-export const AVATAR_PRESETS = ['🤖', '🧑‍💻', '🧠', '🛠️', '🔍', '🧪', '📝', '🎨', '🛡️', '📊', '⚙️', '🧭', '📦', '🚀'] as const
+/** 이니셜 배지에서 고를 수 있는 색 프리셋 id. 라이트/다크별 실제 값은 theme.css의 --pc-<id>(글자)·--pb-<id>(배경) */
+export const AVATAR_COLORS = ['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'violet', 'pink'] as const
 
 /** Agent SDK ModelInfo(supportedModels)의 별칭 행. 'default'(미지정)는 목록에 두지 않는다 */
 export const MODEL_CHOICES = ['opus', 'sonnet', 'fable', 'haiku'] as const
@@ -207,7 +208,8 @@ export const DEFAULT_PERMISSION: PermissionModeId = 'auto'
 
 /** 에이전트 설정 변경. null은 기본값으로 되돌림, 생략한 키는 그대로 */
 export interface AgentPatch {
-  avatar?: string | null
+  avatarFg?: string | null
+  avatarBg?: string | null
   model?: string | null
   effort?: string | null
   permission?: string | null

@@ -14,7 +14,8 @@ export interface AgentRecord {
   /** 마지막 실행에서 확인한 모델/추론 강도 */
   model?: string
   effort?: string
-  avatar?: string
+  avatarFg?: string
+  avatarBg?: string
   /** 마지막으로 안 컨텍스트 사용률(%)과 윈도우 크기(실행 중 근사용). /clear 하면 지운다 */
   contextPercent?: number
   contextMax?: number

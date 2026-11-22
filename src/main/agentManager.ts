@@ -12,7 +12,7 @@ import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
 import { normalizeSdkMessage, type AgentEvent } from '../core/sdkMessages'
 import { promptSender } from '../core/promptSender'
-import { AVATAR_PRESETS, DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION, EFFORT_LEVELS, MODEL_CHOICES, PERMISSION_MODES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent, type SubagentMeta } from '../shared/types'
+import { AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION, EFFORT_LEVELS, MODEL_CHOICES, PERMISSION_MODES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent, type SubagentMeta } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
 import { AwaitingTracker, buildToolHooks } from './toolHooks'
@@ -93,7 +93,7 @@ export class AgentManager {
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatar: a.avatar, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT, permissionSetting: a.permissionSetting ?? DEFAULT_PERMISSION, approvals: this.approvals.list(a.id), questions: this.questions.list(a.id) }
+      return { id: a.id, name: a.name, subagents: this.subagents.get(a.id) ?? [], status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatarFg: a.avatarFg, avatarBg: a.avatarBg, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT, permissionSetting: a.permissionSetting ?? DEFAULT_PERMISSION, approvals: this.approvals.list(a.id), questions: this.questions.list(a.id) }
     })
   }
 
@@ -275,22 +275,24 @@ export class AgentManager {
     this.notify.snapshot()
   }
 
-  /** 초상화/모델/추론 강도 변경. 모델·추론 강도는 이미 실행 중인 작업에는 영향이 없고 다음 실행부터 적용된다. */
+  /** 배지 색/모델/추론 강도 변경. 모델·추론 강도는 이미 실행 중인 작업에는 영향이 없고 다음 실행부터 적용된다. */
   update(agentId: string, patch: AgentPatch): void {
     const loc = this.locate(agentId)
     const check = (value: string | null | undefined, allowed: readonly string[], label: string): void => {
       if (typeof value === 'string' && !allowed.includes(value)) throw new Error(`지원하지 않는 ${label}입니다.`)
     }
-    check(patch.avatar, AVATAR_PRESETS, '초상화')
+    check(patch.avatarFg, AVATAR_COLORS, '글자색')
+    check(patch.avatarBg, AVATAR_COLORS, '배경색')
     check(patch.model, MODEL_CHOICES, '모델')
     check(patch.effort, EFFORT_LEVELS, '추론 강도')
     check(patch.permission, PERMISSION_MODES.map((p) => p.id), '권한 모드')
-    const apply = (key: 'avatar' | 'modelSetting' | 'effortSetting' | 'permissionSetting', value: string | null | undefined): void => {
+    const apply = (key: 'avatarFg' | 'avatarBg' | 'modelSetting' | 'effortSetting' | 'permissionSetting', value: string | null | undefined): void => {
       if (value === undefined) return
       if (value === null) delete loc.agent[key]
       else loc.agent[key] = value
     }
-    apply('avatar', patch.avatar)
+    apply('avatarFg', patch.avatarFg)
+    apply('avatarBg', patch.avatarBg)
     apply('modelSetting', patch.model)
     apply('effortSetting', patch.effort)
     apply('permissionSetting', patch.permission)

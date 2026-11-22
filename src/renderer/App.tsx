@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { CENTER_MIN, EDGE_DEFAULT, EDGE_MIN, clampEdge, fitSizes, resolveLayout, type PanelEdge } from '../core/panelSizes'
 import type { AgentMeta, PanelSizes, Snapshot } from '../shared/types'
 import { AccountDialog, SettingsDialog, useDialogs } from './components/Dialogs'
@@ -8,6 +8,7 @@ import { FileTree } from './components/FileTree'
 import { Icon } from './components/Icons'
 import { LeftPanel } from './components/LeftPanel'
 import { TabBar, type Row } from './components/TabBar'
+import { AvatarColorContext } from './components/Initials'
 import { TopBar } from './components/TopBar'
 import { subagentName } from './format'
 import { useTheme } from './theme'
@@ -185,6 +186,7 @@ export default function App() {
       .finally(() => setRefreshing((l) => l.filter((x) => x !== id)))
   }
 
+  const avatarColors = useMemo(() => new Map((snap?.agents ?? []).map((a) => [a.name, { fg: a.avatarFg, bg: a.avatarBg }])), [snap?.agents])
   if (!snap) return <div className="loading">…</div>
 
   const layout = resolveLayout(snap.settings.layout, win.w, win.h)
@@ -239,6 +241,7 @@ export default function App() {
   const dark = theme === 'dark'
 
   return (
+    <AvatarColorContext.Provider value={avatarColors}>
     <div className="app">
       <TopBar snap={snap} now={now} refreshing={refreshing} onRefresh={refreshAccount} onOpenSettings={() => setDialog('settings')} onOpenAccounts={() => setDialog('accounts')} />
       <div ref={bodyRef} className={`body ${layout}`} style={bodyStyle}>
@@ -289,5 +292,6 @@ export default function App() {
       {dialog === 'settings' && <SettingsDialog settings={snap.settings} onClose={() => setDialog(null)} />}
       {dialog === 'accounts' && <AccountDialog snap={snap} now={now} refreshing={refreshing} onRefresh={refreshAccount} onClose={() => setDialog(null)} />}
     </div>
+    </AvatarColorContext.Provider>
   )
 }

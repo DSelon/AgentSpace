@@ -171,3 +171,28 @@
   --msg-table-stripe: #f1f5ed;
   --msg-table-line: #a9b8a2;
 }
+
+/* 이니셜 배지 색 프리셋: --pc-<id>=글자, --pb-<id>=배경(투명 틴트라 어떤 글자색과 조합해도 면 위에서 읽힌다) */
+:root,
+:root[data-theme='dark'] {
+  --pc-gray: #c3cdc6; --pb-gray: rgba(195, 205, 198, 0.16);
+  --pc-red: #f08a84; --pb-red: rgba(236, 106, 98, 0.2);
+  --pc-orange: #f2a86a; --pb-orange: rgba(240, 150, 70, 0.2);
+  --pc-yellow: #e8cf6a; --pb-yellow: rgba(227, 190, 58, 0.2);
+  --pc-green: #7fd49a; --pb-green: rgba(127, 212, 154, 0.18);
+  --pc-teal: #5fd0d8; --pb-teal: rgba(79, 190, 200, 0.2);
+  --pc-blue: #7db4f5; --pb-blue: rgba(76, 151, 240, 0.22);
+  --pc-violet: #b69af0; --pb-violet: rgba(150, 110, 235, 0.22);
+  --pc-pink: #f19ac6; --pb-pink: rgba(235, 100, 170, 0.2);
+}
+:root[data-theme='light'] {
+  --pc-gray: #4a5650; --pb-gray: rgba(70, 85, 76, 0.14);
+  --pc-red: #b02f29; --pb-red: rgba(207, 58, 51, 0.14);
+  --pc-orange: #a8520e; --pb-orange: rgba(220, 110, 20, 0.15);
+  --pc-yellow: #7a6410; --pb-yellow: rgba(200, 160, 20, 0.2);
+  --pc-green: #1f6b36; --pb-green: rgba(46, 125, 70, 0.15);
+  --pc-teal: #0f6f78; --pb-teal: rgba(20, 150, 160, 0.16);
+  --pc-blue: #1f5fb8; --pb-blue: rgba(43, 125, 224, 0.15);
+  --pc-violet: #6a43c2; --pb-violet: rgba(110, 70, 200, 0.14);
+  --pc-pink: #b0286f; --pb-pink: rgba(210, 50, 130, 0.14);
+}

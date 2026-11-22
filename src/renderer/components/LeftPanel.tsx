@@ -1,5 +1,5 @@
-import { Fragment, useMemo, useState, type MouseEvent } from 'react'
-import { EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
+import { Fragment, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
+import { AVATAR_COLORS, EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
 import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, hasLaterSibling, modelLabel, statusView, subagentName, subagentTree, type LogFilter } from '../format'
 import { LogDialog, useDialogs } from './Dialogs'
 import { Icon } from './Icons'
@@ -13,7 +13,7 @@ interface Props {
 }
 
 type LogCol = 'time' | 'kind' | 'agent'
-type Pop = { kind: 'model' | 'effort' | 'filter'; id: string; rect: DOMRect } // filter의 id는 LogCol
+type Pop = { kind: 'model' | 'effort' | 'filter' | 'color'; id: string; rect: DOMRect } // filter의 id는 LogCol
 
 /** datetime-local 입력값(로컬 시각) <-> ms epoch */
 const toMs = (v: string): number | undefined => (v ? new Date(v).getTime() : undefined)
@@ -98,7 +98,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
           {snap.agents.map((a: AgentMeta) => (
             <Fragment key={a.id}>
             <li className={a.id === selectedId ? 'agent selected' : 'agent'} onClick={() => onSelect(a.id)}>
-              <span className="agent-avatar"><Initials name={a.name} /></span>
+              <button className="agent-avatar pick" data-pop-trigger title="배지 색" aria-label="배지 색" onClick={(e) => open(e, 'color', a.id)}><Initials name={a.name} /></button>
               <span className="agent-info">
                 {editingId === a.id ? (
                   <input
@@ -233,7 +233,36 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
           )}
         </Popover>
       )}
-      {pop && popAgent && (
+      {pop?.kind === 'color' && popAgent && (
+        <Popover anchor={pop.rect} onClose={() => setPop(undefined)} className="color-pop">
+          {([['avatarFg', '글자색', 'pc'], ['avatarBg', '배경색', 'pb']] as const).map(([key, label, prefix]) => {
+            const cur = key === 'avatarFg' ? popAgent.avatarFg : popAgent.avatarBg
+            return (
+              <div key={key} className="color-sec">
+                <span className="color-title">{label}</span>
+                <div className="color-grid">
+                  {AVATAR_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      className={`swatch ${key === 'avatarFg' ? 'fg' : 'bg'}${cur === c ? ' on' : ''}`}
+                      style={{ '--sw': `var(--${prefix}-${c})` } as CSSProperties}
+                      title={c}
+                      aria-label={`${label} ${c}`}
+                      aria-pressed={cur === c}
+                      onClick={() => run(api.updateAgent(popAgent.id, { [key]: c }))}
+                    />
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+          <div className="color-foot">
+            <span className="color-preview"><Initials name={popAgent.name} /></span>
+            <button disabled={!popAgent.avatarFg && !popAgent.avatarBg} onClick={() => run(api.updateAgent(popAgent.id, { avatarFg: null, avatarBg: null }))}>기본값</button>
+          </div>
+        </Popover>
+      )}
+      {pop && popAgent && pop.kind !== 'color' && (
         <Popover anchor={pop.rect} onClose={() => setPop(undefined)} className="menu-pop">
           {pop.kind === 'model' && (
             <>
