@@ -3,12 +3,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 import { coalesce } from '../core/coalesce'
+import { resolveInside } from '../core/paths'
 import { nextUsageReset } from '../core/limits'
 import { API_METHODS, EVENT_CHANNEL, type InvokeApi, type PushEvent, type Snapshot } from '../shared/types'
 import { AccountService } from './accountService'
 import { AgentManager } from './agentManager'
 import { CommandService } from './commandService'
 import { FileService } from './fileService'
+import { restoreTabs } from './tabs'
 import { Store } from './store'
 
 const here = import.meta.dirname
@@ -51,7 +53,8 @@ const files: FileService = new FileService(store, {
   onFilesChange: () => push({ type: 'files' }),
   runningAgentNames: (project) => agents.runningNames(project),
   runningSubagents: (project) => agents.runningSubagents(project),
-  subagentName: (agentId, subId) => agents.subagentName(agentId, subId)
+  subagentName: (agentId, subId) => agents.subagentName(agentId, subId),
+  trashItem: (abs) => shell.trashItem(abs)
 })
 const commands = new CommandService()
 const agents: AgentManager = new AgentManager(store, accounts, files, { snapshot: pushSnapshot, push })
@@ -215,6 +218,39 @@ const impl: InvokeApi = {
 
   async writeFile(rel, content) {
     await files.write(requireProject(), rel, content)
+  },
+
+  async getTabs(project) {
+    const saved = store.data.tabs?.[project]
+    if (!saved) return undefined
+    return restoreTabs(saved, new Set(store.agentsOf(project).map((a) => a.id)), (rel) => {
+      try {
+        return fs.statSync(resolveInside(project, rel), { throwIfNoEntry: false })?.isFile() ?? false
+      } catch {
+        return false
+      }
+    })
+  },
+
+  async setTabs(project, tabs) {
+    ;(store.data.tabs ??= {})[project] = tabs
+    store.save()
+  },
+
+  async createEntry(parentRel, name, isDir) {
+    return files.createEntry(requireProject(), parentRel, name, isDir)
+  },
+
+  async renameEntry(rel, name) {
+    return files.renameEntry(requireProject(), rel, name)
+  },
+
+  async deleteEntry(rel, permanent) {
+    await files.deleteEntry(requireProject(), rel, permanent === true)
+  },
+
+  async pasteEntry(srcRel, destDirRel, move) {
+    return files.pasteEntry(requireProject(), srcRel, destDirRel, move)
   },
 
   async readImage(mdRel, src) {

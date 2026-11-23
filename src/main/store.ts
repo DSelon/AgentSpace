@@ -3,7 +3,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { migrateUsage } from '../core/limits'
 import { normalizeMarks } from './marks'
-import { DEFAULT_SETTINGS, type Account, type ActivityEntry, type AgentStatus, type ChatItem, type Settings } from '../shared/types'
+import { DEFAULT_SETTINGS, type Account, type ActivityEntry, type AgentStatus, type ChatItem, type Settings, type TabState } from '../shared/types'
 
 export interface AgentRecord {
   id: string
@@ -47,6 +47,8 @@ interface PersistedState {
   agents: Record<string, AgentRecord[]>
   logs: Record<string, ActivityEntry[]>
   marks: Record<string, Record<string, MarkRecord>>
+  /** 프로젝트별 열린 탭(예전 저장 파일에는 없음) */
+  tabs?: Record<string, TabState>
 }
 
 const MAX_LOGS = 500

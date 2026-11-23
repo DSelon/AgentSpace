@@ -94,15 +94,37 @@ export default function App() {
   }, [])
 
   const project = snap?.currentProject
-  // 프로젝트가 바뀌면 열린 탭 초기화
+  // 프로젝트가 바뀌면 열린 탭을 비우고 그 프로젝트에 저장된 탭을 복원한다. 복원이 끝나기 전에는 저장하지 않는다(빈 상태로 덮어쓰기 방지).
+  const [tabsReadyFor, setTabsReadyFor] = useState<string>()
   useEffect(() => {
+    setTabsReadyFor(undefined)
     setOpenAgents([])
     setActiveAgent(undefined)
     setOpenFiles([])
     setActiveFile(undefined)
     setDirty({})
     setRow('chat')
+    if (!project) return
+    let cancelled = false
+    void window.api.getTabs(project).then((t) => {
+      if (cancelled) return
+      if (t) {
+        setOpenAgents(t.agents)
+        setActiveAgent(t.activeAgent)
+        setOpenFiles(t.files)
+        setActiveFile(t.activeFile)
+        setRow(t.row)
+      }
+      setTabsReadyFor(project)
+    })
+    return () => {
+      cancelled = true
+    }
   }, [project])
+  useEffect(() => {
+    if (!project || tabsReadyFor !== project) return
+    void window.api.setTabs(project, { agents: openAgents, activeAgent, files: openFiles, activeFile, row })
+  }, [project, tabsReadyFor, openAgents, activeAgent, openFiles, activeFile, row])
 
   // 서브에이전트도 같은 탭으로 연다(읽기 전용). 이름·상태는 에이전트 행과 같은 모양으로 맞춘 AgentMeta로 바꿔 쓴다.
   const subs: (AgentMeta & { parent: string })[] = snap?.agents.flatMap((a) => a.subagents.map((s) => subAsAgent(s, a))) ?? []
@@ -165,6 +187,21 @@ export default function App() {
       delete next[rel]
       return next
     })
+  }
+
+  // 파일 디렉토리에서 이름이 바뀌거나 옮겨지거나 지워진 경로(폴더면 그 아래 전체)를 열린 파일 탭에 반영한다.
+  const underPath = (r: string, rel: string): boolean => r === rel || r.startsWith(rel + '/')
+  const hasDirtyUnder = (rel: string): boolean => Object.keys(dirty).some((r) => underPath(r, rel))
+  const onMoved = (from: string, to: string): void => {
+    const map = (r: string): string => (underPath(r, from) ? to + r.slice(from.length) : r)
+    setOpenFiles((l) => l.map(map))
+    setActiveFile((a) => a && map(a))
+  }
+  const onRemoved = (rel: string): void => {
+    const rest = openFiles.filter((r) => !underPath(r, rel))
+    if (activeFile && underPath(activeFile, rel)) setActiveFile(rest[Math.min(Math.max(openFiles.indexOf(activeFile), 0), rest.length - 1)])
+    setOpenFiles(rest)
+    setDirty((d) => Object.fromEntries(Object.entries(d).filter(([r]) => !underPath(r, rel))))
   }
 
   const refreshAccount = (id: string): void => {
@@ -274,6 +311,9 @@ export default function App() {
           activeRel={treeActiveRel(shown, activeFile)}
           hasProject={!!project}
           onOpen={pickFile}
+          hasDirtyUnder={hasDirtyUnder}
+          onMoved={onMoved}
+          onRemoved={onRemoved}
         />
         {resizer(e0)}
         {resizer(e1)}

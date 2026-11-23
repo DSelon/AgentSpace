@@ -285,6 +285,15 @@ export type FileReadResult =
   | { ok: true; content: string }
   | { ok: false; reason: 'too_large' | 'binary' | 'error'; message: string }
 
+/** 프로젝트별로 저장하는 열린 탭(서브에이전트 탭은 실행 중에만 있어 저장하지 않는다) */
+export interface TabState {
+  agents: string[]
+  activeAgent?: string
+  files: string[]
+  activeFile?: string
+  row: 'chat' | 'file'
+}
+
 export interface InvokeApi {
   getState(): Promise<Snapshot>
   addProject(): Promise<void>
@@ -314,6 +323,16 @@ export interface InvokeApi {
   fileTree(): Promise<FileNode[]>
   readFile(rel: string): Promise<FileReadResult>
   writeFile(rel: string, content: string): Promise<void>
+  /** 저장된 열린 탭. 사라진 에이전트·파일은 뺀다. 없으면 undefined */
+  getTabs(project: string): Promise<TabState | undefined>
+  setTabs(project: string, tabs: TabState): Promise<void>
+  /** 파일 디렉토리 편집(경로는 프로젝트 상대, 프로젝트 밖은 거부). 새로 생긴 경로를 돌려준다 */
+  createEntry(parentRel: string, name: string, isDir: boolean): Promise<string>
+  renameEntry(rel: string, name: string): Promise<string>
+  /** permanent가 아니면 휴지통으로 보낸다(실패하면 예외) */
+  deleteEntry(rel: string, permanent?: boolean): Promise<void>
+  /** srcRel을 destDirRel 폴더로 이동(move)하거나 복사. 이름이 겹치면 ' 복사' 접미로 피한다 */
+  pasteEntry(srcRel: string, destDirRel: string, move: boolean): Promise<string>
   /** 마크다운 미리보기용: mdRel 파일 기준 상대 경로의 프로젝트 내 이미지를 data URL로. 허용되지 않거나 없으면 undefined */
   readImage(mdRel: string, src: string): Promise<string | undefined>
   /** 마크다운 미리보기용: 각 경로(mdRel 폴더 → 프로젝트 루트 순으로 해석)가 프로젝트 안의 파일이면 프로젝트 상대 경로, 아니면 undefined */
@@ -354,6 +373,12 @@ export const API_METHODS = [
   'fileTree',
   'readFile',
   'writeFile',
+  'getTabs',
+  'setTabs',
+  'createEntry',
+  'renameEntry',
+  'deleteEntry',
+  'pasteEntry',
   'readImage',
   'resolveFileLinks',
   'openExternal'

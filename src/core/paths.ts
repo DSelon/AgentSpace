@@ -69,3 +69,22 @@ export function fileLinkCandidates(mdRel: string, target: string): string[] {
   const list = [resolveImageRel(mdRel, target), resolveImageRel('', target)]
   return [...new Set(list)].filter((r): r is string => r !== undefined && r !== '..' && !r.startsWith('../'))
 }
+
+/** 새 파일·폴더 이름이 쓸 수 없는 것이면 사유, 괜찮으면 undefined */
+export function validateEntryName(name: string): string | undefined {
+  if (name.trim() === '') return '이름을 입력하세요.'
+  if (name === '.' || name === '..') return '쓸 수 없는 이름입니다.'
+  if (/[\\/:*?"<>|\x00]/.test(name)) return '이름에 \ / : * ? " < > | 문자는 쓸 수 없습니다.'
+  if (/[. ]$/.test(name)) return '이름은 점이나 공백으로 끝날 수 없습니다.'
+  return undefined
+}
+
+/** 복사본 이름: 'a.txt' → 'a 복사.txt' → 'a 복사 2.txt'. taken이 true인 이름은 피한다 */
+export function copyName(name: string, isDir: boolean, taken: (candidate: string) => boolean): string {
+  const ext = isDir ? '' : path.extname(name)
+  const base = name.slice(0, name.length - ext.length)
+  for (let n = 1; ; n++) {
+    const candidate = `${base} 복사${n === 1 ? '' : ` ${n}`}${ext}`
+    if (!taken(candidate)) return candidate
+  }
+}

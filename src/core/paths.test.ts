@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { encodeCwd, fileLinkCandidates, isIgnoredRel, isInside, matchesProjectDirName, resolveInside, toProjectRel, resolveImageRel } from './paths'
+import { encodeCwd, fileLinkCandidates, isIgnoredRel, isInside, matchesProjectDirName, resolveInside, validateEntryName, copyName, toProjectRel, resolveImageRel } from './paths'
 
 const root = path.resolve('proj-root')
 
@@ -96,5 +96,28 @@ describe('fileLinkCandidates', () => {
     expect(fileLinkCandidates('a.md', 'https://e.com/x.md')).toEqual([])
     expect(fileLinkCandidates('a.md', '//server/share/x.md')).toEqual([])
     expect(fileLinkCandidates('a.md', '#top')).toEqual([])
+  })
+})
+
+describe('validateEntryName', () => {
+  it('보통 이름은 통과', () => {
+    expect(validateEntryName('a.txt')).toBeUndefined()
+    expect(validateEntryName('새 폴더')).toBeUndefined()
+  })
+  it('빈 이름, ., .., 경로 구분자·예약 문자, 끝의 점/공백은 거부', () => {
+    for (const bad of ['', '  ', '.', '..', 'a/b', 'a\\b','a:b', 'a*', 'a?', 'a"', 'a<', 'a>', 'a|', 'a\0', 'a.', 'a ']) {
+      expect(validateEntryName(bad), JSON.stringify(bad)).toBeTypeOf('string')
+    }
+  })
+})
+
+describe('copyName', () => {
+  it('확장자 앞에 복사 접미를 붙이고 겹치면 번호를 올린다', () => {
+    expect(copyName('a.txt', false, () => false)).toBe('a 복사.txt')
+    expect(copyName('a.txt', false, (c) => c === 'a 복사.txt')).toBe('a 복사 2.txt')
+    expect(copyName('a.txt', false, (c) => c === 'a 복사.txt' || c === 'a 복사 2.txt')).toBe('a 복사 3.txt')
+  })
+  it('폴더는 점이 있어도 확장자로 보지 않는다', () => {
+    expect(copyName('v1.2', true, () => false)).toBe('v1.2 복사')
   })
 })

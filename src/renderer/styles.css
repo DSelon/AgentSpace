@@ -351,6 +351,14 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .tree-row:hover { background: var(--hover); }
 .tree-row.alt { background: var(--stripe); }
 .tree-row.alt:hover { background: var(--hover); }
+.tree-row.ctx { background: var(--select); }
+.tree-row.editing { cursor: default; }
+.tree-input { flex: 1; min-width: 0; padding: 0 4px; font: inherit; line-height: 1.4; background: var(--bg); color: var(--text); border: 1px solid var(--accent); border-radius: 4px; outline: none; }
+.tree-menu { min-width: 150px; }
+.tree-menu .tree-menu-item { justify-content: flex-start; gap: 10px; text-align: left; }
+.tree-menu .tree-menu-item.danger { color: var(--err); }
+.tree-menu .tree-menu-item.danger:hover:not(:disabled) { background: var(--err-tint); color: var(--err); }
+.menu-sep { height: 1px; margin: 3px 4px; background: var(--border); }
 .tree-row.active { background: var(--select); border-left-color: var(--accent); }
 .tree-left { color: var(--ok); font-size: 11px; display: flex; align-items: center; justify-content: flex-start; gap: 4px; min-width: 0; overflow: hidden; }
 .worker-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0; box-sizing: border-box; border-radius: 10px; background: var(--accent-tint); color: var(--accent); }

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { actorKey, attributeActor, isAgentActor } from '../core/actor'
 import { extractToolTarget } from '../core/fileTools'
-import { fileLinkCandidates, isIgnoredRel, isInside, resolveImageRel, resolveInside, toProjectRel } from '../core/paths'
+import { copyName, fileLinkCandidates, isIgnoredRel, isInside, resolveImageRel, resolveInside, toProjectRel, validateEntryName } from '../core/paths'
 import type { Actor, ActivityKind, FileMark, FileNode, FileReadResult } from '../shared/types'
 import { normalizeMarks, setLastWork } from './marks'
 import type { Store } from './store'
@@ -80,6 +80,8 @@ export interface FileServiceHooks {
   runningSubagents?(project: string): Actor[]
   /** 에이전트(agentId)의 서브에이전트(subId) 표시 이름. 모르면 undefined */
   subagentName?(agentId: string, subId: string): string | undefined
+  /** 휴지통으로 보낸다. 없으면 휴지통 삭제는 지원하지 않는다 */
+  trashItem?(abs: string): Promise<void>
 }
 
 /** 파일 트리/읽기/쓰기, 변경 감시, 에이전트 도구 호출 기반의 작업 중·수정 이력 추적 */
@@ -217,6 +219,106 @@ export class FileService {
     await fs.promises.writeFile(abs, content, 'utf-8')
     this.suppress(rel)
     this.recordChange(project, rel, existed ? 'file_modified' : 'file_created', { agentName: '사용자' })
+    this.hooks.onFilesChange()
+  }
+
+  // ---------- 파일 디렉토리 편집(사용자 동작) ----------
+
+  private static readonly USER: Actor = { agentName: '사용자' }
+
+  /** 경로(rel)가 가리키는 항목 아래의 파일들을 {rel}로. 파일이면 자신 하나 */
+  private filesUnder(abs: string, rel: string): string[] {
+    const stat = fs.lstatSync(abs, { throwIfNoEntry: false })
+    if (!stat) return []
+    if (!stat.isDirectory()) return [rel]
+    return fs.readdirSync(abs).flatMap((n) => this.filesUnder(path.join(abs, n), `${rel}/${n}`))
+  }
+
+  private exists(abs: string): boolean {
+    return fs.lstatSync(abs, { throwIfNoEntry: false }) !== undefined
+  }
+
+  private async entryAbs(project: string, rel: string, notRoot = false): Promise<string> {
+    if (notRoot && !rel) throw new Error('프로젝트 폴더 자체는 바꿀 수 없습니다.')
+    const abs = resolveInside(project, rel)
+    await this.assertRealInside(project, abs)
+    return abs
+  }
+
+  async createEntry(project: string, parentRel: string, name: string, isDir: boolean): Promise<string> {
+    const invalid = validateEntryName(name)
+    if (invalid) throw new Error(invalid)
+    const rel = parentRel ? `${parentRel}/${name}` : name
+    const abs = await this.entryAbs(project, rel)
+    if (this.exists(abs)) throw new Error(`'${name}' 이름이 이미 있습니다.`)
+    this.suppress(rel)
+    if (isDir) await fs.promises.mkdir(abs)
+    else {
+      await fs.promises.writeFile(abs, '', { flag: 'wx' })
+      this.recordChange(project, rel, 'file_created', FileService.USER)
+    }
+    this.hooks.onFilesChange()
+    return rel
+  }
+
+  async renameEntry(project: string, rel: string, name: string): Promise<string> {
+    const invalid = validateEntryName(name)
+    if (invalid) throw new Error(invalid)
+    const abs = await this.entryAbs(project, rel, true)
+    const dir = path.posix.dirname(rel)
+    const destRel = dir === '.' ? name : `${dir}/${name}`
+    const destAbs = await this.entryAbs(project, destRel)
+    // Windows는 대소문자만 바꾸는 이름 변경이 같은 파일을 가리키므로 허용한다
+    if (this.exists(destAbs) && destAbs.toLowerCase() !== abs.toLowerCase()) throw new Error(`'${name}' 이름이 이미 있습니다.`)
+    await this.relocate(project, rel, destRel, abs, destAbs, (from, to) => fs.promises.rename(from, to))
+    return destRel
+  }
+
+  /** srcRel을 destDirRel 폴더 안으로 옮기거나(move) 복사한다. 같은 이름이 있으면 덮어쓰지 않고 ' 복사' 접미를 붙인다 */
+  async pasteEntry(project: string, srcRel: string, destDirRel: string, move: boolean): Promise<string> {
+    const srcAbs = await this.entryAbs(project, srcRel, true)
+    const dirAbs = await this.entryAbs(project, destDirRel)
+    const srcStat = await fs.promises.lstat(srcAbs)
+    if (!(await fs.promises.stat(dirAbs)).isDirectory()) throw new Error('붙여넣을 위치가 폴더가 아닙니다.')
+    if (srcStat.isDirectory() && (destDirRel === srcRel || destDirRel.startsWith(srcRel + '/'))) throw new Error('폴더를 자기 자신 안으로 옮기거나 복사할 수 없습니다.')
+    const name = path.posix.basename(srcRel)
+    const sameDir = (path.posix.dirname(srcRel) === '.' ? '' : path.posix.dirname(srcRel)) === destDirRel
+    if (move && sameDir) return srcRel
+    const finalName = this.exists(path.join(dirAbs, name)) ? copyName(name, srcStat.isDirectory(), (c) => this.exists(path.join(dirAbs, c))) : name
+    const destRel = destDirRel ? `${destDirRel}/${finalName}` : finalName
+    const destAbs = path.join(dirAbs, finalName)
+    if (move) await this.relocate(project, srcRel, destRel, srcAbs, destAbs, (from, to) => fs.promises.rename(from, to))
+    else await this.relocate(project, srcRel, destRel, srcAbs, destAbs, (from, to) => fs.promises.cp(from, to, { recursive: true, errorOnExist: true, force: false }), true)
+    return destRel
+  }
+
+  /** from을 to로 옮기거나(keepSource가 아니면) 복사하고, 영향 받은 파일을 활동 로그·감시 억제에 반영한다 */
+  private async relocate(project: string, srcRel: string, destRel: string, srcAbs: string, destAbs: string, op: (from: string, to: string) => Promise<void>, keepSource = false): Promise<void> {
+    const before = this.filesUnder(srcAbs, srcRel)
+    this.suppress(srcRel)
+    this.suppress(destRel)
+    for (const f of before) {
+      this.suppress(f)
+      this.suppress(destRel + f.slice(srcRel.length))
+    }
+    await op(srcAbs, destAbs)
+    if (!keepSource) for (const f of before) this.recordChange(project, f, 'file_removed', FileService.USER)
+    for (const f of before) this.recordChange(project, destRel + f.slice(srcRel.length), 'file_created', FileService.USER)
+    this.hooks.onFilesChange()
+  }
+
+  async deleteEntry(project: string, rel: string, permanent: boolean): Promise<void> {
+    const abs = await this.entryAbs(project, rel, true)
+    if (!this.exists(abs)) throw new Error('이미 없는 항목입니다.')
+    const before = this.filesUnder(abs, rel)
+    this.suppress(rel)
+    for (const f of before) this.suppress(f)
+    if (permanent) await fs.promises.rm(abs, { recursive: true, force: true })
+    else {
+      if (!this.hooks.trashItem) throw new Error('휴지통을 사용할 수 없습니다.')
+      await this.hooks.trashItem(abs)
+    }
+    for (const f of before) this.recordChange(project, f, 'file_removed', FileService.USER)
     this.hooks.onFilesChange()
   }
 
