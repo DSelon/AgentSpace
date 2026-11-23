@@ -5,6 +5,7 @@ import { Icon, type IconName } from './Icons'
 import { Initials } from './Initials'
 
 const modalStack: object[] = [] // 겹쳐 열린 모달 중 맨 위 것만 Esc로 닫는다
+export const modalOpen = (): boolean => modalStack.length > 0
 
 export function Modal({ title, onClose, wide, small, children }: { title: string; onClose(): void; wide?: boolean; small?: boolean; children: ReactNode }) {
   const closeRef = useRef(onClose)

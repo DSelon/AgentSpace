@@ -55,10 +55,11 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
   const { notify, ask } = useDialogs()
   const [projectPop, setProjectPop] = useState<DOMRect>()
   const run = (p: Promise<unknown>): void => void p.catch((e: Error) => notify(e.message))
-  const removeProject = (): void => {
-    if (!current) return
-    void ask('프로젝트 목록에서 제거할까요? 폴더와 파일은 삭제되지 않습니다.', { title: '프로젝트 제거', confirmLabel: '제거', danger: true }).then((ok) => ok && run(api.removeProject(current)))
+  // 드롭다운 항목의 제거 버튼: 그 프로젝트를 선택하지 않고, 드롭다운도 닫지 않는다
+  const removeProject = (p: string): void => {
+    void ask('프로젝트 목록에서 제거할까요? 폴더와 파일은 삭제되지 않습니다.', { title: '프로젝트 제거', confirmLabel: '제거', danger: true }).then((ok) => ok && run(api.removeProject(p)))
   }
+  if (projectPop && snap.projects.length === 0) setProjectPop(undefined) // 마지막 프로젝트를 지우면 빈 드롭다운을 남기지 않는다
 
   return (
     <header className="topbar">
@@ -83,15 +84,6 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
               <Icon name="down" size={12} className="project-caret" />
             </button>
             <button className="icon-btn" title="폴더 추가" aria-label="폴더 추가" onClick={() => run(api.addProject())}><Icon name="plus" /></button>
-            <button
-              className="icon-btn"
-              title="목록에서 제거"
-              aria-label="목록에서 제거"
-              disabled={!current}
-              onClick={removeProject}
-            >
-              <Icon name="close" />
-            </button>
           </>
         )}
         <span className="top-sep" />
@@ -119,24 +111,28 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
           {snap.projects.map((p) => {
             const { name, parent } = splitPath(p)
             return (
-              <button
-                key={p}
-                role="option"
-                aria-selected={p === current}
-                className={p === current ? 'opt project-opt on' : 'opt project-opt'}
-                title={p}
-                onClick={() => {
-                  setProjectPop(undefined)
-                  if (p !== current) run(api.selectProject(p))
-                }}
-              >
-                <Icon name="folder" size={14} />
-                <span className="project-text">
-                  <b className="ellipsis">{name}</b>
-                  <span className="ellipsis">{parent}</span>
-                </span>
-                {p === current && <Icon name="check" size={13} />}
-              </button>
+              <div key={p} className={p === current ? 'opt project-opt on' : 'opt project-opt'}>
+                <button
+                  role="option"
+                  aria-selected={p === current}
+                  className="project-pick"
+                  title={p}
+                  onClick={() => {
+                    setProjectPop(undefined)
+                    if (p !== current) run(api.selectProject(p))
+                  }}
+                >
+                  <Icon name="folder" size={14} />
+                  <span className="project-text">
+                    <b className="ellipsis">{name}</b>
+                    <span className="ellipsis">{parent}</span>
+                  </span>
+                  {p === current && <Icon name="check" size={13} />}
+                </button>
+                <button className="icon-btn ghost" title="프로젝트 제거" aria-label="프로젝트 제거" onClick={() => removeProject(p)}>
+                  <Icon name="trash" size={13} />
+                </button>
+              </div>
             )
           })}
         </Popover>

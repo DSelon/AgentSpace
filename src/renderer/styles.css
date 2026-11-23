@@ -125,7 +125,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .chip:hover:not(:disabled) { background: var(--active); border-color: transparent; color: var(--text); }
 .chip .icon { opacity: 0.6; }
 .agent input { flex: 1; min-width: 0; padding: 3px 6px; }
-.agent .icon-btn { opacity: 0; }
+.agent .icon-btn, .project-opt .icon-btn { opacity: 0; }
 .agent.sub { position: relative; gap: 6px; border-left-color: transparent; }
 /* 종속 연결선: 부모 아바타 중심에서 내려와 자식 아바타 왼쪽으로 잇는다(조상 단계마다 세로선) */
 .tg { position: absolute; top: -2px; width: 0; border-left: 1px solid var(--faint); pointer-events: none; }
@@ -134,7 +134,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .agent.sub .agent-avatar { width: 26px; height: 26px; letter-spacing: -0.5px; border: 1px solid transparent; }
 .chip.ro { cursor: inherit; display: inline-flex; align-items: center; border: 1px solid transparent; }
 .agent.sub .sub-gap { flex: none; width: 25px; visibility: hidden; }
-.agent:hover .icon-btn, .agent.selected .icon-btn { opacity: 1; }
+.agent:hover .icon-btn, .agent.selected .icon-btn, .project-opt:hover .icon-btn, .project-opt.on .icon-btn { opacity: 1; }
 .status { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
 .status.running { color: var(--ok); background: var(--ok-tint); }
 .status.rest { color: var(--err); background: var(--err-tint); }
@@ -372,7 +372,7 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .tip-line { display: flex; flex-direction: column; gap: 1px; }
 .tip-line b { font-size: 12px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .tip-line span { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-.backdrop { position: fixed; inset: 0; background: var(--backdrop); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.backdrop { position: fixed; inset: 0; background: var(--backdrop); display: flex; align-items: center; justify-content: center; z-index: 25; }
 .modal { width: min(560px, 92vw); max-height: 86vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 16px 48px var(--shadow); }
 .modal.wide { width: min(700px, 94vw); }
 .modal.small { width: min(400px, 92vw); }
@@ -419,9 +419,11 @@ button.danger.solid:hover:not(:disabled) { filter: brightness(1.1); }
 .opt:hover:not(:disabled) { border-color: transparent; background: var(--hover); }
 .opt.on, .opt.on:hover:not(:disabled) { color: var(--accent); background: var(--select); font-weight: 600; }
 .project-pop { display: flex; flex-direction: column; gap: 2px; width: 300px; max-width: calc(100vw - 8px); max-height: 60vh; overflow: auto; }
-.project-opt { justify-content: flex-start; gap: 10px; text-align: left; padding: 8px 10px; font-size: 13px; font-weight: 400; }
-.project-opt > .icon:first-child { color: var(--folder); }
-.project-opt > .icon:last-child:not(:first-child) { margin-left: auto; }
+.project-opt { display: flex; align-items: center; gap: 0; padding: 0 6px 0 0; font-size: 13px; font-weight: 400; }
+.project-pick { flex: 1; min-width: 0; justify-content: flex-start; gap: 10px; text-align: left; padding: 8px 10px; border-color: transparent; background: transparent; }
+.project-pick:hover:not(:disabled), .project-pick:active:not(:disabled) { border-color: transparent; background: transparent; }
+.project-pick > .icon:first-child { color: var(--folder); }
+.project-pick > .icon:last-child:not(:first-child) { margin-left: auto; }
 .project-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }
 .project-text b { font-weight: 600; }
 .project-text span { font-size: 11px; font-weight: 400; color: var(--muted); }
