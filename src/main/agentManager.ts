@@ -765,7 +765,8 @@ export class AgentManager {
     }
     const out = this.unsent.get(id) ?? { text: settings.resumeMessage, attachments: [] }
     this.unsent.delete(id)
-    this.item(loc, 'system', `한도가 초기화되어 작업을 재개합니다: ${out.text}`)
+    this.item(loc, 'system', `한도가 초기화되어 작업을 재개합니다
+${out.text}`)
     void this.dispatch(loc, out)
   }
 
