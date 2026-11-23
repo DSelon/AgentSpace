@@ -10,7 +10,7 @@ import { LeftPanel } from './components/LeftPanel'
 import { TabBar, type Row } from './components/TabBar'
 import { AvatarColorContext } from './components/Initials'
 import { TopBar } from './components/TopBar'
-import { subagentName } from './format'
+import { subAsAgent } from './format'
 import { useTheme } from './theme'
 
 type DialogKind = 'settings' | 'accounts' | null
@@ -104,19 +104,7 @@ export default function App() {
   }, [project])
 
   // 서브에이전트도 같은 탭으로 연다(읽기 전용). 이름·상태는 에이전트 행과 같은 모양으로 맞춘 AgentMeta로 바꿔 쓴다.
-  const subs: (AgentMeta & { parent: string })[] =
-    snap?.agents.flatMap((a) =>
-      a.subagents.map((s) => ({
-        id: s.id,
-        parent: a.id,
-        name: subagentName(s),
-        subagents: [],
-        status: s.status === 'running' ? ('running' as const) : s.status === 'failed' ? ('error' as const) : ('idle' as const),
-        modelSetting: '',
-        effortSetting: '',
-        permissionSetting: ''
-      }))
-    ) ?? []
+  const subs: (AgentMeta & { parent: string })[] = snap?.agents.flatMap((a) => a.subagents.map((s) => subAsAgent(s, a))) ?? []
   const subIds = new Set(subs.map((s) => s.id))
   const tabAgents: AgentMeta[] = [...(snap?.agents ?? []), ...subs]
   const parentOf = useRef(new Map<string, string>())

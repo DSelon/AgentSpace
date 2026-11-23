@@ -151,7 +151,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                     </Fragment>
                   )
                 })}
-                <span className="agent-avatar"><Initials name={subagentName(s)} /></span>
+                <span className="agent-avatar"><Initials name={subagentName(s)} colors={{ fg: a.avatarFg, bg: a.avatarBg }} /></span>
                 <span className="agent-info">
                   <span className="agent-name">{subagentName(s)}</span>
                   <span className="agent-meta">

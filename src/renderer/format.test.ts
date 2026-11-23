@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { initials, isLatin, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
-import type { ActivityEntry, ActivityKind, UsageWindow } from '../shared/types'
+import { initials, isLatin, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subAsAgent, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
+import type { ActivityEntry, ActivityKind, AgentMeta, UsageWindow } from '../shared/types'
 
 describe('formatReset', () => {
   const now = new Date(2026, 10, 15, 14, 0).getTime()
@@ -120,6 +120,24 @@ describe('subagentName', () => {
     expect(subagentName({ type: 'worker', description: '테스트 실행' })).toBe('worker')
     expect(subagentName({ description: '테스트 실행' })).toBe('테스트 실행')
     expect(subagentName({ description: '' })).toBe('서브에이전트')
+  })
+})
+
+describe('subAsAgent', () => {
+  const agent = (name: string, over: Partial<AgentMeta> = {}): AgentMeta => ({ id: name, name, subagents: [], status: 'idle', modelSetting: 'opus', effortSetting: 'medium', permissionSetting: 'auto', ...over })
+  it('초상화 색은 부모를 따른다(서브 이름이 다른 에이전트와 같아도)', () => {
+    const parent = agent('작업', { avatarFg: 'red', avatarBg: 'blue' })
+    const other = agent('기획', { avatarFg: 'green' })
+    const s = subAsAgent({ id: 's1', type: other.name, description: '', status: 'running' }, parent)
+    expect(s).toMatchObject({ id: 's1', parent: '작업', name: '기획', avatarFg: 'red', avatarBg: 'blue', status: 'running' })
+  })
+  it('부모가 기본색이면 서브도 기본색', () => {
+    const s = subAsAgent({ id: 's1', description: '조사', status: 'completed' }, agent('작업'))
+    expect([s.avatarFg, s.avatarBg]).toEqual([undefined, undefined])
+  })
+  it('상태는 실행 중·실패·그 외(휴식)로', () => {
+    const st = (status: 'running' | 'completed' | 'failed' | 'stopped') => subAsAgent({ id: 's', description: '', status }, agent('a')).status
+    expect([st('running'), st('failed'), st('completed'), st('stopped')]).toEqual(['running', 'error', 'idle', 'idle'])
   })
 })
 

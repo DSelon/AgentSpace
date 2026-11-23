@@ -1,4 +1,4 @@
-import { AVATAR_COLORS, type Account, type ActivityEntry, type ActivityKind, type AgentStatus, type SubagentMeta, type UsageWindow } from '../shared/types'
+import { AVATAR_COLORS, type Account, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentStatus, type SubagentMeta, type UsageWindow } from '../shared/types'
 import type { IconName } from './components/Icons'
 import { accountLabel } from '../core/accountLabel'
 
@@ -170,6 +170,22 @@ export function subagentTree(list: SubagentMeta[]): { sub: SubagentMeta; depth: 
 /** 서브에이전트 표시 이름: subagent_type 우선, 없으면 설명. 목록과 대화 탭이 같은 규칙을 쓴다. */
 export function subagentName(s: Pick<SubagentMeta, 'type' | 'description'>): string {
   return s.type || s.description || '서브에이전트'
+}
+
+/** 서브에이전트를 대화 탭용 AgentMeta로. 초상화 색은 부모(최상위) 에이전트를 따른다 */
+export function subAsAgent(s: SubagentMeta, parent: AgentMeta): AgentMeta & { parent: string } {
+  return {
+    id: s.id,
+    parent: parent.id,
+    name: subagentName(s),
+    subagents: [],
+    status: s.status === 'running' ? 'running' : s.status === 'failed' ? 'error' : 'idle',
+    modelSetting: '',
+    effortSetting: '',
+    permissionSetting: '',
+    avatarFg: parent.avatarFg,
+    avatarBg: parent.avatarBg
+  }
 }
 
 /** 트리 표시용: 이 행(i) 아래에서 깊이 level의 다음 형제가 이어지는지(연결선을 계속 그릴지) */
