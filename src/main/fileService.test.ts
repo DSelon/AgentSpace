@@ -343,6 +343,32 @@ describe('FileService 서브에이전트 귀속', () => {
     expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ kind: 'file_created', agentName: 'A', sub: 'Explore' }))
   })
 
+  it('깊이 0/1/2 귀속: 훅 호출은 각자 이름으로, 서브가 서브를 기다리는 중 Bash로 바뀐 파일은 가장 안쪽 서브 이름으로 기록된다', async () => {
+    vi.useRealTimers()
+    names.s4 = 'Plan' // s1(Explore)이 띄운 깊이 2 서브
+    const subs = [{ agentName: 'A', sub: 'Explore' }, { agentName: 'A', sub: 'Plan' }]
+    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => ['A'], runningSubagents: () => subs, subagentName: (_a, id) => names[id] })
+    service.onToolStart(project, A, 'Write', { file_path: 'd0.txt', content: 'x' }, 'w0')
+    service.onToolStart(project, A, 'Write', { file_path: 'd1.txt', content: 'x' }, 'w1', 's1')
+    service.onToolStart(project, A, 'Write', { file_path: 'd2.txt', content: 'x' }, 'w2', 's4')
+    const marks = service.marks(project)
+    expect(marks['d0.txt'].workers).toEqual([{ agentName: 'A' }])
+    expect(marks['d1.txt'].workers).toEqual([{ agentName: 'A', sub: 'Explore' }])
+    expect(marks['d2.txt'].workers).toEqual([{ agentName: 'A', sub: 'Plan' }])
+    for (const t of ['w0', 'w1', 'w2']) service.onToolEnd(t, true)
+    store.addLog.mockClear()
+    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => ['A'], runningSubagents: () => subs, subagentName: (_a, id) => names[id] }) // 최근 호출 기록 초기화
+    await service.startWatch(project)
+    service.onToolStart(project, A, 'Agent', { prompt: 'x' }, 'ta') // 깊이 1이 깊이 2를 띄움
+    service.onToolStart(project, A, 'Bash', { command: 'echo' }, 'b2', 's4') // 깊이 2만 도구 사용, 깊이 1은 기다리는 중
+    fs.writeFileSync(path.join(project, 'nested.txt'), 'x')
+    await new Promise((r) => setTimeout(r, 1200))
+    service.stopWatch()
+    const created = store.addLog.mock.calls.map((c) => c[1]).filter((l) => l.kind === 'file_created')
+    expect(created.length).toBeGreaterThan(0)
+    expect(created.every((l) => l.agentName === 'A' && l.sub === 'Plan')).toBe(true)
+  })
+
   it('알 수 없음 회귀: 부모의 Agent 도구 호출(시작·종료)이 최근 호출로 잡혀도 서브가 한 변경은 서브 이름으로 기록된다', async () => {
     vi.useRealTimers()
     const subs = [{ agentName: 'A', sub: 'Explore' }]

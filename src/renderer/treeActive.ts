@@ -2,3 +2,8 @@
 export function treeActiveRel(shown: 'chat' | 'file' | undefined, activeFile: string | undefined): string | undefined {
   return shown === 'file' ? activeFile : undefined
 }
+
+/** 폴더·빈 곳을 눌러 선택을 해제했으면(cleared) 열린 파일이어도 선택 표시하지 않는다(열린 탭은 그대로). */
+export function visibleActiveRel(activeRel: string | undefined, cleared: boolean): string | undefined {
+  return cleared ? undefined : activeRel
+}

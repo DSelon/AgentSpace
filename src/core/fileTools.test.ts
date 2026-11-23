@@ -56,12 +56,24 @@ describe('attributeActor', () => {
     expect(attributeActor([], [E])).toEqual(E)
   })
 
-  it('후보가 한 에이전트 소속이면(서브가 여럿이거나 에이전트도 방금 도구를 썼으면) 서브는 못 가려도 그 에이전트로 본다', () => {
-    const E = { agentName: 'A', sub: 'Explore' }
-    const W = { agentName: 'A', sub: 'worker' }
-    expect(attributeActor(['A'], [], [E, W])).toEqual(A)
-    expect(attributeActor(['A'], [A, E])).toEqual(A)
-    expect(attributeActor([], [E, W])).toEqual(A)
+  it('서브가 후보에 있으면 상위 에이전트로 귀속하지 않는다: 가장 최근에 쓴 서브, 없으면 가장 늦게 시작한(깊은) 서브', () => {
+    const D1 = { agentName: 'A', sub: 'Explore' }
+    const D2 = { agentName: 'A', sub: 'Plan' }
+    expect(attributeActor(['A'], [], [D1, D2])).toEqual(D2)
+    expect(attributeActor(['A'], [D1, D2], [D1, D2])).toEqual(D2)
+    expect(attributeActor(['A'], [D2, D1], [D1, D2])).toEqual(D1)
+    expect(attributeActor(['A'], [A, D2], [D1, D2])).toEqual(D2)
+    expect(attributeActor(['A'], [A, D1], [D1])).toEqual(D1)
+    expect(attributeActor([], [D1, D2])).toEqual(D2)
+  })
+
+  it('중첩 서브(서브가 다른 서브를 기다리는 중)의 변경은 서브가 한 일이지 상위 에이전트가 아니다', () => {
+    const D1 = { agentName: 'A', sub: 'worker' }
+    const D2 = { agentName: 'A', sub: 'Explore' }
+    expect(attributeActor(['A'], [D1], [D1])).toEqual(D1)
+    expect(attributeActor(['A'], [D2], [D1, D2])).toEqual(D2)
+    // D1이 도구를 쓴 직후 D2를 띄우고 D2가 Bash로 바꿈(D2는 아직 호출 기록 없음): 상위 에이전트가 아니다
+    expect(attributeActor(['A'], [D1], [D1, D2]).sub).toBeDefined()
   })
 
   it('서로 다른 에이전트가 후보에 섞이면 모호하므로 알 수 없음', () => {

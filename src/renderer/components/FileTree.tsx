@@ -4,6 +4,7 @@ import { actorKey, actorLabel, EXTERNAL_ACTOR } from '../../core/actor'
 import { promptSender } from '../../core/promptSender'
 import { formatAgo, formatWhen } from '../format'
 import { lastMarkRows } from '../treeMarks'
+import { visibleActiveRel } from '../treeActive'
 import { useDialogs } from './Dialogs'
 import { Icon, type IconName } from './Icons'
 import { Initials } from './Initials'
@@ -44,6 +45,8 @@ const underPath = (r: string, rel: string): boolean => r === rel || r.startsWith
 const errText = (e: unknown): string => (e as Error).message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '')
 /** 다른 선택 항목의 하위에 있는 항목은 뺀다(상위만 처리하면 하위도 함께 처리되므로) */
 const topLevel = (rels: string[]): string[] => rels.filter((r) => !rels.some((o) => o !== r && underPath(r, o)))
+/** 한 행에 겹쳐 보여줄 초상화 최대 개수 */
+const STACK_MAX = 3
 const DIRTY_MSG = '저장하지 않은 변경이 있는 파일이 열려 있습니다. 저장한 뒤 다시 시도하세요.'
 
 /** 트리 안에서 이름을 입력하는 칸. Enter 확정, Esc·바깥 클릭 취소 */
@@ -87,6 +90,8 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
   const [clip, setClip] = useState<Clip>()
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [dropDir, setDropDir] = useState<string>()
+  /** 폴더·빈 곳을 눌러 해제한 열린 파일 선택 표시(다른 파일이 열리면 풀린다. 열린 탭은 그대로) */
+  const [clearedActive, setClearedActive] = useState(false)
   const anchor = useRef<string | undefined>(undefined)
   const dragRels = useRef<string[]>([])
   const visible: string[] = [] // 보이는 행 순서(렌더 중 채움, Shift 범위 선택용)
@@ -99,6 +104,8 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
     }
     void window.api.fileTree().then(setTree)
   }, [version, hasProject])
+
+  useEffect(() => setClearedActive(false), [activeRel])
 
   const toggle = (rel: string): void =>
     setExpanded((prev) => {
@@ -244,10 +251,18 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
   // 작업 열: 작업 중(깜빡임) + 마지막 작업 위치(정적). 같은 에이전트는 한 번만 표시
   const renderWork = (rel: string, workers: Actor[]): { avatars: ReactNode; tip: TipLine[] } => {
     const lasts = (lastRows.get(rel) ?? []).filter((e) => !workers.some((w) => actorKey(w) === actorKey(e)))
-    const avatars = [
+    const all = [
       ...workers.map((w) => <span key={actorKey(w)} className="worker-avatar working"><Initials name={w.sub ?? w.agentName} colorOf={w.agentName} /></span>),
       ...lasts.map((e) => <span key={actorKey(e)} className="worker-avatar last"><Initials name={e.sub ?? e.agentName} colorOf={e.agentName} /></span>)
     ]
+    // 여럿이면 왼쪽으로 일부 겹쳐 쌓는다(겹침은 CSS .avatar-stack). 최대 STACK_MAX개, 넘으면 마지막 칸을 '+개수'로
+    const shown = all.length > STACK_MAX ? all.slice(0, STACK_MAX - 1) : all
+    const avatars = all.length === 0 ? null : (
+      <span className="avatar-stack">
+        {shown}
+        {all.length > STACK_MAX && <span className="worker-avatar more">+{all.length - STACK_MAX + 1}</span>}
+      </span>
+    )
     const tip: TipLine[] = [
       ...workers.map((w) => ({ title: actorLabel(w), sub: '작업 중' })),
       ...lasts.map((e) => ({ title: actorLabel(e), sub: `마지막 작업 · ${formatWhen(e.at)}${e.rel === rel ? '' : ` · ${e.rel}`}` }))
@@ -291,7 +306,7 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
       const dirWork = renderWork(n.rel, [])
       return (
         <div key={n.rel}>
-          <div className={`tree-row dir${ctx}${dropDir === n.rel ? ' drop' : ''}${stripe()}`} style={indent} {...drag} onDragOver={(e) => dragOver(e, n.rel)} onDrop={(e) => drop(e, n.rel)} onClick={(e) => { if (!select(e, n.rel)) toggle(n.rel) }} onContextMenu={(e) => openMenu(e, n)}>
+          <div className={`tree-row dir${ctx}${dropDir === n.rel ? ' drop' : ''}${stripe()}`} style={indent} {...drag} onDragOver={(e) => dragOver(e, n.rel)} onDrop={(e) => drop(e, n.rel)} onClick={(e) => { if (!select(e, n.rel)) { toggle(n.rel); setClearedActive(true) } }} onContextMenu={(e) => openMenu(e, n)}>
             <Tip className="tree-left" lines={dirWork.tip}>{dirWork.avatars}</Tip>
             <span className="tree-name">
               <span className={open ? 'caret open' : 'caret'}><Icon name="chevron" size={11} /></span>
@@ -308,7 +323,7 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
     const fileWork = renderWork(n.rel, mark?.workers ?? [])
     const hasLast = mark?.lastBy !== undefined && mark.lastAt !== undefined
     return (
-      <div key={n.rel} className={`${n.rel === activeRel ? 'tree-row active' : 'tree-row'}${ctx}${stripe()}`} style={indent} {...drag} onDragOver={(e) => e.stopPropagation()} onClick={(e) => { if (!select(e, n.rel)) onOpen(n.rel) }} onContextMenu={(e) => openMenu(e, n)} title={n.rel}>
+      <div key={n.rel} className={`${n.rel === visibleActiveRel(activeRel, clearedActive) ? 'tree-row active' : 'tree-row'}${ctx}${stripe()}`} style={indent} {...drag} onDragOver={(e) => e.stopPropagation()} onClick={(e) => { if (!select(e, n.rel)) { setClearedActive(false); onOpen(n.rel) } }} onContextMenu={(e) => openMenu(e, n)} title={n.rel}>
         <Tip className="tree-left" lines={fileWork.tip}>{fileWork.avatars}</Tip>
         <span className="tree-name">
           <Icon name="file" size={13} />
@@ -357,7 +372,7 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
         <span>파일</span>
         <span className="end">수정</span>
       </div>
-      <div className={dropDir === '' ? 'tree drop' : 'tree'} onDragOver={(e) => dragOver(e, '')} onDrop={(e) => drop(e, '')} onDragLeave={(e) => { if (e.currentTarget === e.target) setDropDir(undefined) }} onContextMenu={(e) => hasProject && openMenu(e)}>
+      <div className={dropDir === '' ? 'tree drop' : 'tree'} onClick={(e) => { if (e.target === e.currentTarget) { setSelected(new Set()); setClearedActive(true) } }} onDragOver={(e) => dragOver(e, '')} onDrop={(e) => drop(e, '')} onDragLeave={(e) => { if (e.currentTarget === e.target) setDropDir(undefined) }} onContextMenu={(e) => hasProject && openMenu(e)}>
         {renderNodes(tree, 0, '')}
       </div>
       {menu && (

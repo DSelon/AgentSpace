@@ -353,7 +353,7 @@ export class FileService {
   /** 최근 RECENT_MS 안에 도구를 호출했거나 끝낸 에이전트·서브에이전트들 */
   private recentActors(project: string): Actor[] {
     const now = Date.now()
-    return [...(this.lastTool.get(project)?.values() ?? [])].filter((e) => now - e.at <= RECENT_MS).map((e) => e.actor)
+    return [...(this.lastTool.get(project)?.values() ?? [])].filter((e) => now - e.at <= RECENT_MS).sort((x, y) => x.at - y.at).map((e) => e.actor)
   }
 
   /** subId: 서브에이전트 안의 호출이면 그 서브에이전트 id(훅 입력의 agent_id) */
