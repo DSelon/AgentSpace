@@ -13,6 +13,7 @@ import { TopBar } from './components/TopBar'
 import { subAsAgent } from './format'
 import { useTheme } from './theme'
 import { treeActiveRel } from './treeActive'
+import { removeOpenFiles } from './removeOpenFiles'
 
 type DialogKind = 'settings' | 'accounts' | null
 
@@ -32,6 +33,8 @@ export default function App() {
   const [activeAgent, setActiveAgent] = useState<string>()
   const [openFiles, setOpenFiles] = useState<string[]>([])
   const [activeFile, setActiveFile] = useState<string>()
+  const filesRef = useRef(openFiles)
+  filesRef.current = openFiles
   const [row, setRow] = useState<Row>('chat')
   const [dirty, setDirty] = useState<Record<string, boolean>>({})
   const [dialog, setDialog] = useState<DialogKind>(null)
@@ -194,12 +197,16 @@ export default function App() {
   const hasDirtyUnder = (rel: string): boolean => Object.keys(dirty).some((r) => underPath(r, rel))
   const onMoved = (from: string, to: string): void => {
     const map = (r: string): string => (underPath(r, from) ? to + r.slice(from.length) : r)
+    filesRef.current = filesRef.current.map(map)
     setOpenFiles((l) => l.map(map))
     setActiveFile((a) => a && map(a))
   }
   const onRemoved = (rel: string): void => {
-    const rest = openFiles.filter((r) => !underPath(r, rel))
-    if (activeFile && underPath(activeFile, rel)) setActiveFile(rest[Math.min(Math.max(openFiles.indexOf(activeFile), 0), rest.length - 1)])
+    // 연속 호출(다중 삭제)에서도 앞선 결과 위에서 계산하도록 ref의 최신 목록을 쓴다
+    const prev = filesRef.current
+    const { rest } = removeOpenFiles(prev, undefined, rel)
+    filesRef.current = rest
+    setActiveFile((a) => (a && underPath(a, rel) ? removeOpenFiles(prev, a, rel).active : a))
     setOpenFiles(rest)
     setDirty((d) => Object.fromEntries(Object.entries(d).filter(([r]) => !underPath(r, rel))))
   }
@@ -309,6 +316,7 @@ export default function App() {
           version={filesVersion}
           now={now}
           activeRel={treeActiveRel(shown, activeFile)}
+          showSelection={shown !== 'chat'}
           hasProject={!!project}
           onOpen={pickFile}
           hasDirtyUnder={hasDirtyUnder}

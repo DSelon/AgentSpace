@@ -352,6 +352,9 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .tree-row.alt { background: var(--stripe); }
 .tree-row.alt:hover { background: var(--hover); }
 .tree-row.ctx { background: var(--select); }
+.tree-row.sel { background: var(--select); }
+.tree-row.drop { background: var(--select); box-shadow: inset 0 0 0 1px var(--accent); }
+.tree.drop { box-shadow: inset 0 0 0 1px var(--accent); }
 .tree-row.editing { cursor: default; }
 .tree-input { flex: 1; min-width: 0; padding: 0 4px; font: inherit; line-height: 1.4; background: var(--bg); color: var(--text); border: 1px solid var(--accent); border-radius: 4px; outline: none; }
 .tree-menu { min-width: 150px; }

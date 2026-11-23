@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import type { Actor, AgentMeta, FileMark, FileNode } from '../../shared/types'
 import { actorKey, actorLabel, EXTERNAL_ACTOR } from '../../core/actor'
 import { promptSender } from '../../core/promptSender'
@@ -16,6 +16,8 @@ interface Props {
   version: number
   now: number
   activeRel: string | undefined
+  /** 대화 탭을 보는 동안은 선택 표시를 숨긴다 */
+  showSelection: boolean
   hasProject: boolean
   onOpen(rel: string): void
   /** rel 또는 그 아래에 저장하지 않은 변경이 있는 열린 파일이 있는지 */
@@ -32,7 +34,7 @@ interface Menu {
   target?: FileNode
 }
 interface Clip {
-  rel: string
+  rels: string[]
   cut: boolean
 }
 
@@ -40,6 +42,8 @@ const parentOf = (rel: string): string => (rel.includes('/') ? rel.slice(0, rel.
 const underPath = (r: string, rel: string): boolean => r === rel || r.startsWith(rel + '/')
 /** IPC 오류 앞에 붙는 'Error invoking remote method ...' 접두를 뗀다 */
 const errText = (e: unknown): string => (e as Error).message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '')
+/** 다른 선택 항목의 하위에 있는 항목은 뺀다(상위만 처리하면 하위도 함께 처리되므로) */
+const topLevel = (rels: string[]): string[] => rels.filter((r) => !rels.some((o) => o !== r && underPath(r, o)))
 const DIRTY_MSG = '저장하지 않은 변경이 있는 파일이 열려 있습니다. 저장한 뒤 다시 시도하세요.'
 
 /** 트리 안에서 이름을 입력하는 칸. Enter 확정, Esc·바깥 클릭 취소 */
@@ -75,12 +79,17 @@ function NameInput({ initial, isDir, onSubmit, onCancel }: { initial: string; is
   )
 }
 
-export function FileTree({ agents, marks, version, now, activeRel, hasProject, onOpen, hasDirtyUnder, onMoved, onRemoved }: Props) {
+export function FileTree({ agents, marks, version, now, activeRel, showSelection, hasProject, onOpen, hasDirtyUnder, onMoved, onRemoved }: Props) {
   const [tree, setTree] = useState<FileNode[]>([])
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<Menu>()
   const [edit, setEdit] = useState<Edit>()
   const [clip, setClip] = useState<Clip>()
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [dropDir, setDropDir] = useState<string>()
+  const anchor = useRef<string | undefined>(undefined)
+  const dragRels = useRef<string[]>([])
+  const visible: string[] = [] // 보이는 행 순서(렌더 중 채움, Shift 범위 선택용)
   const { notify, ask } = useDialogs()
 
   useEffect(() => {
@@ -98,6 +107,29 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
       else next.add(rel)
       return next
     })
+  const select = (e: MouseEvent, rel: string): boolean => {
+    if (e.shiftKey && anchor.current && visible.includes(anchor.current)) {
+      const a = visible.indexOf(anchor.current)
+      const b = visible.indexOf(rel)
+      setSelected(new Set(visible.slice(Math.min(a, b), Math.max(a, b) + 1)))
+      return true
+    }
+    if (e.ctrlKey || e.metaKey) {
+      anchor.current = rel
+      setSelected((prev) => {
+        const next = new Set(prev)
+        if (next.has(rel)) next.delete(rel)
+        else next.add(rel)
+        return next
+      })
+      return true
+    }
+    anchor.current = rel
+    setSelected(new Set([rel]))
+    return false
+  }
+  /** 우클릭·드래그의 대상: 선택된 항목을 누르면 선택 전체, 아니면 그 항목만 */
+  const targetsOf = (rel: string): string[] => (selected.has(rel) ? topLevel([...selected]) : [rel])
   const expand = (rel: string): void => setExpanded((prev) => new Set(prev).add(rel))
 
   // ---------- 우클릭 메뉴 동작 ----------
@@ -136,39 +168,74 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
       if (hasDirtyUnder(node.rel)) throw new Error(DIRTY_MSG)
       const to = await window.api.renameEntry(node.rel, name)
       setExpanded((prev) => new Set([...prev].map((r) => (underPath(r, node.rel) ? to + r.slice(node.rel.length) : r))))
-      setClip((c) => (c && underPath(c.rel, node.rel) ? undefined : c))
+      setClip((c) => (c && c.rels.some((r) => underPath(r, node.rel)) ? undefined : c))
+      setSelected(new Set())
       onMoved(node.rel, to)
     })
   }
+  const moveTo = (rels: string[], dir: string, cut: boolean): Promise<void> =>
+    attempt(async () => {
+      const list = topLevel(rels)
+      if (cut && list.some((r) => hasDirtyUnder(r))) throw new Error(DIRTY_MSG)
+      if (dir) expand(dir)
+      for (const rel of list) {
+        const to = await window.api.pasteEntry(rel, dir, cut)
+        if (cut && to !== rel) {
+          setExpanded((prev) => new Set([...prev].map((r) => (underPath(r, rel) ? to + r.slice(rel.length) : r))))
+          onMoved(rel, to)
+        }
+      }
+      setSelected(new Set())
+    })
   const paste = (target?: FileNode): Promise<void> => {
     if (!clip) return Promise.resolve()
-    const { rel, cut } = clip
-    const dir = destDir(target)
-    return attempt(async () => {
-      if (cut && hasDirtyUnder(rel)) throw new Error(DIRTY_MSG)
-      if (dir) expand(dir)
-      const to = await window.api.pasteEntry(rel, dir, cut)
-      if (cut) {
-        setClip(undefined)
-        if (to !== rel) onMoved(rel, to)
-      }
-    })
+    const { rels, cut } = clip
+    if (cut) setClip(undefined)
+    return moveTo(rels, destDir(target), cut)
   }
-  const remove = async (node: FileNode): Promise<void> => {
-    const extra = [node.isDir ? '폴더 안의 모든 항목이 함께 삭제됩니다.' : '', hasDirtyUnder(node.rel) ? '저장하지 않은 변경도 사라집니다.' : ''].filter(Boolean).join(' ')
-    const ok = await ask(`'${node.name}'을(를) 삭제할까요?${extra ? `\n${extra}` : ''}`, { title: '삭제', confirmLabel: '삭제', danger: true })
-    if (!ok) return
-    await attempt(async () => {
-      try {
-        await window.api.deleteEntry(node.rel)
-      } catch (e) {
-        const again = await ask(`휴지통으로 보낼 수 없습니다.\n${errText(e)}\n영구 삭제하면 되돌릴 수 없습니다. 영구 삭제할까요?`, { title: '영구 삭제', confirmLabel: '영구 삭제', danger: true })
-        if (!again) return
-        await window.api.deleteEntry(node.rel, true)
+  const remove = (rels: string[]): Promise<void> =>
+    attempt(async () => {
+      for (const rel of topLevel(rels)) {
+        try {
+          await window.api.deleteEntry(rel)
+        } catch (e) {
+          const again = await ask(`'${rel}'을(를) 휴지통으로 보낼 수 없습니다.\n${errText(e)}\n영구 삭제하면 되돌릴 수 없습니다. 영구 삭제할까요?`, { title: '영구 삭제', confirmLabel: '영구 삭제', danger: true })
+          if (!again) continue
+          await window.api.deleteEntry(rel, true)
+        }
+        setClip((c) => (c && c.rels.some((r) => underPath(r, rel)) ? undefined : c))
+        onRemoved(rel)
       }
-      setClip((c) => (c && underPath(c.rel, node.rel) ? undefined : c))
-      onRemoved(node.rel)
+      setSelected(new Set())
     })
+
+  // ---------- 드래그 앤 드롭 ----------
+
+  const canDrop = (dir: string): boolean => dragRels.current.length > 0 && !dragRels.current.some((r) => underPath(dir, r))
+  const dragStart = (e: DragEvent, n: FileNode): void => {
+    const rels = targetsOf(n.rel)
+    if (!selected.has(n.rel)) setSelected(new Set([n.rel]))
+    dragRels.current = rels
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', rels.join('\n'))
+  }
+  const dragEnd = (): void => {
+    dragRels.current = []
+    setDropDir(undefined)
+  }
+  const dragOver = (e: DragEvent, dir: string): void => {
+    e.stopPropagation()
+    if (!canDrop(dir)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    setDropDir(dir)
+  }
+  const drop = (e: DragEvent, dir: string): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    const rels = dragRels.current
+    dragEnd()
+    if (rels.length > 0 && !rels.some((r) => underPath(dir, r))) void moveTo(rels, dir, true)
   }
 
   // ---------- 표시 ----------
@@ -216,13 +283,15 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
   )
   const renderNode = (n: FileNode, depth: number): ReactNode => {
     const indent = { paddingLeft: 4 + depth * 12 }
-    const ctx = menu?.target?.rel === n.rel ? ' ctx' : ''
+    visible.push(n.rel)
+    const ctx = (menu?.target?.rel === n.rel ? ' ctx' : '') + (showSelection && selected.has(n.rel) ? ' sel' : '')
+    const drag = edit?.kind === 'rename' && edit.rel === n.rel ? {} : { draggable: true, onDragStart: (e: DragEvent) => dragStart(e, n), onDragEnd: dragEnd }
     if (n.isDir) {
       const open = expanded.has(n.rel)
       const dirWork = renderWork(n.rel, [])
       return (
         <div key={n.rel}>
-          <div className={`tree-row dir${ctx}${stripe()}`} style={indent} onClick={() => toggle(n.rel)} onContextMenu={(e) => openMenu(e, n)}>
+          <div className={`tree-row dir${ctx}${dropDir === n.rel ? ' drop' : ''}${stripe()}`} style={indent} {...drag} onDragOver={(e) => dragOver(e, n.rel)} onDrop={(e) => drop(e, n.rel)} onClick={(e) => { if (!select(e, n.rel)) toggle(n.rel) }} onContextMenu={(e) => openMenu(e, n)}>
             <Tip className="tree-left" lines={dirWork.tip}>{dirWork.avatars}</Tip>
             <span className="tree-name">
               <span className={open ? 'caret open' : 'caret'}><Icon name="chevron" size={11} /></span>
@@ -239,7 +308,7 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
     const fileWork = renderWork(n.rel, mark?.workers ?? [])
     const hasLast = mark?.lastBy !== undefined && mark.lastAt !== undefined
     return (
-      <div key={n.rel} className={`${n.rel === activeRel ? 'tree-row active' : 'tree-row'}${ctx}${stripe()}`} style={indent} onClick={() => onOpen(n.rel)} onContextMenu={(e) => openMenu(e, n)} title={n.rel}>
+      <div key={n.rel} className={`${n.rel === activeRel ? 'tree-row active' : 'tree-row'}${ctx}${stripe()}`} style={indent} {...drag} onDragOver={(e) => e.stopPropagation()} onClick={(e) => { if (!select(e, n.rel)) onOpen(n.rel) }} onContextMenu={(e) => openMenu(e, n)} title={n.rel}>
         <Tip className="tree-left" lines={fileWork.tip}>{fileWork.avatars}</Tip>
         <span className="tree-name">
           <Icon name="file" size={13} />
@@ -288,7 +357,7 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
         <span>파일</span>
         <span className="end">수정</span>
       </div>
-      <div className="tree" onContextMenu={(e) => hasProject && openMenu(e)}>
+      <div className={dropDir === '' ? 'tree drop' : 'tree'} onDragOver={(e) => dragOver(e, '')} onDrop={(e) => drop(e, '')} onDragLeave={(e) => { if (e.currentTarget === e.target) setDropDir(undefined) }} onContextMenu={(e) => hasProject && openMenu(e)}>
         {renderNodes(tree, 0, '')}
       </div>
       {menu && (
@@ -296,12 +365,12 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
           {item('folderPlus', '새 폴더', () => startNew(target, true))}
           {item('filePlus', '새 파일', () => startNew(target, false))}
           <div className="menu-sep" />
-          {target && item('scissors', '잘라내기', () => setClip({ rel: target.rel, cut: true }))}
-          {target && item('copy', '복사', () => setClip({ rel: target.rel, cut: false }))}
+          {target && item('scissors', '잘라내기', () => setClip({ rels: targetsOf(target.rel), cut: true }))}
+          {target && item('copy', '복사', () => setClip({ rels: targetsOf(target.rel), cut: false }))}
           {item('paste', '붙여넣기', () => void paste(target), { disabled: !clip })}
           {target && <div className="menu-sep" />}
           {target && item('pencil', '이름 바꾸기', () => setEdit({ kind: 'rename', rel: target.rel }))}
-          {target && item('trash', '삭제', () => void remove(target), { danger: true })}
+          {target && item('trash', '삭제', () => void remove(targetsOf(target.rel)), { danger: true })}
         </Popover>
       )}
     </aside>
