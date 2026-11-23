@@ -405,31 +405,39 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
         )}
       </div>
       <div className="messages" ref={messagesEl} onScroll={onScroll}>
-        {items.map((i) => (
-          <div key={i.id} className={`msg ${i.kind}`}>
-            {i.kind === 'tool' ? (
-              <ToolItem item={i} />
-            ) : (
-              <>
-                {i.kind === 'peer' && <span className="peer-from" title="SendMessage로 받은 메시지">{i.from ?? '알 수 없음'}</span>}
-                {i.images && (
-                  <span className="msg-images">
-                    {i.images.map((src, k) => <img key={k} src={src} alt="첨부 이미지" onLoad={toBottom} />)}
-                  </span>
-                )}
-                {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} dark={dark} /> : i.text}
-                {i.files && (
-                  <span className="msg-files">
-                    {i.files.map((n, k) => (
-                      <span key={k} className="file-chip"><Icon name="file" size={11} /><span className="ellipsis">{n}</span></span>
-                    ))}
-                  </span>
-                )}
-                {(i.kind === 'user' || i.kind === 'assistant' || i.kind === 'peer') && <time className="msg-time" title={new Date(i.ts).toLocaleString()}>{formatWhen(i.ts)}</time>}
-              </>
-            )}
-          </div>
-        ))}
+        {items.map((i) => {
+          const bubble = (
+            <div key={i.id} className={`msg ${i.kind}`}>
+              {i.kind === 'tool' ? (
+                <ToolItem item={i} />
+              ) : (
+                <>
+                  {i.kind === 'peer' && <span className="peer-from" title="SendMessage로 받은 메시지">{i.from ?? '알 수 없음'}</span>}
+                  {i.images && (
+                    <span className="msg-images">
+                      {i.images.map((src, k) => <img key={k} src={src} alt="첨부 이미지" onLoad={toBottom} />)}
+                    </span>
+                  )}
+                  {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} dark={dark} /> : i.text}
+                  {i.files && (
+                    <span className="msg-files">
+                      {i.files.map((n, k) => (
+                        <span key={k} className="file-chip"><Icon name="file" size={11} /><span className="ellipsis">{n}</span></span>
+                      ))}
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
+          )
+          // 전송 시각은 말풍선 바깥 아래에 둔다(사용자는 왼쪽, 에이전트·받은 메시지는 오른쪽)
+          return i.kind === 'user' || i.kind === 'assistant' || i.kind === 'peer' ? (
+            <div key={i.id} className={`msg-row ${i.kind}`}>
+              {bubble}
+              <time className="msg-time" title={new Date(i.ts).toLocaleString()}>{formatWhen(i.ts)}</time>
+            </div>
+          ) : bubble
+        })}
         {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} dark={dark} /></div>}
         {!readOnly && (agent.questions ?? []).map((r) => <QuestionCard key={r.id} req={r} onAnswer={(a) => void api.answerQuestion(agent.id, r.id, a)} />)}
       </div>

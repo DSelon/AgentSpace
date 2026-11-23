@@ -291,7 +291,12 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .diff-line.del { background: var(--err-tint); }
 .diff-line.del .diff-sign { color: var(--err); }
 .msg.streaming { opacity: 0.85; }
-.msg-time { display: block; margin-top: 3px; font-size: 10.5px; line-height: 1.2; opacity: 0.6; text-align: right; font-variant-numeric: tabular-nums; }
+/* 전송 시각: 말풍선 바깥 아래. 사용자(오른쪽)는 말풍선 왼쪽, Claude·다른 에이전트는 오른쪽(꼬리 반대편). 폭이 모자라면 말풍선이 줄어든다 */
+.msg-row { display: flex; align-items: flex-end; gap: 6px; }
+.msg-row.user { flex-direction: row-reverse; }
+.msg-row > .msg { min-width: 0; align-self: auto; }
+.msg-row > .msg.assistant { flex-grow: 1; } /* 행으로 감싸기 전처럼 최대 폭(85%)까지 채운다 */
+.msg-time { flex: none; font-size: 10.5px; line-height: 1.2; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .composer-box { position: relative; border-top: 1px solid var(--border); background: var(--panel); }
 .composer-box.drop { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-tint); }
 @keyframes think-pulse { 50% { opacity: 0.35; } }
