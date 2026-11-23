@@ -30,6 +30,11 @@ describe('lastMarkRows', () => {
   })
 
   it('lasts가 비었거나 마크가 없으면 표시하지 않는다', () => {
-    expect(lastMarkRows(tree, new Set(), { 'c.ts': { workers: ['A'], lasts: [] } }).size).toBe(0)
+    expect(lastMarkRows(tree, new Set(), { 'c.ts': { workers: [{ agentName: 'A' }], lasts: [] } }).size).toBe(0)
+  })
+  it('같은 에이전트의 서브에이전트는 별도 행 항목으로 묶는다', () => {
+    const marks = { 'src/b.ts': { workers: [], lasts: [{ agentName: 'A', at: 1 }, { agentName: 'A', sub: 'Explore', at: 2 }] } }
+    const rows = lastMarkRows([{ name: 'src', rel: 'src', isDir: true, children: [{ name: 'b.ts', rel: 'src/b.ts', isDir: false }] }], new Set(['src']), marks)
+    expect(rows.get('src/b.ts')).toEqual([{ agentName: 'A', at: 1, rel: 'src/b.ts' }, { agentName: 'A', sub: 'Explore', at: 2, rel: 'src/b.ts' }])
   })
 })

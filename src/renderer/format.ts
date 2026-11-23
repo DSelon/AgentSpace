@@ -1,4 +1,5 @@
-import { AVATAR_COLORS, type Account, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentStatus, type SubagentMeta, type UsageWindow } from '../shared/types'
+import { actorKey } from '../core/actor'
+import { AVATAR_COLORS, type Account, type Actor, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentStatus, type SubagentMeta, type UsageWindow } from '../shared/types'
 import type { IconName } from './components/Icons'
 import { accountLabel } from '../core/accountLabel'
 
@@ -124,10 +125,18 @@ export function filterLogs(logs: ActivityEntry[], f: LogFilter): ActivityEntry[]
   return logs.filter(
     (l) =>
       (f.kinds.length === 0 || f.kinds.includes(l.kind)) &&
-      (f.agents.length === 0 || f.agents.includes(l.agentName)) &&
+      (f.agents.length === 0 || f.agents.includes(actorKey(l))) &&
       (f.from === undefined || l.ts >= f.from) &&
       (f.to === undefined || l.ts <= f.to)
   )
+}
+
+/** 에이전트 필터에 둘 선택지: 에이전트마다 그 아래에, 로그에 기록된 그 서브에이전트들(이미 끝났거나 지워진 서브도 기록 기준) */
+export function logActorOptions(agents: { name: string }[], logs: Pick<ActivityEntry, 'agentName' | 'sub'>[]): Actor[] {
+  return agents.flatMap((a) => {
+    const subs = [...new Set(logs.filter((l) => l.agentName === a.name && l.sub !== undefined).map((l) => l.sub!))]
+    return [{ agentName: a.name }, ...subs.map((sub) => ({ agentName: a.name, sub }))]
+  })
 }
 
 /** 적용 중인 필터 조건 개수(시각은 시작·종료 중 하나라도 있으면 1) */

@@ -291,14 +291,14 @@ describe('pump: 프로세스 종료(스트림 끝)', () => {
 describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)', () => {
   it('메인 턴이 끝나도 살아 있는 백그라운드 서브는 작업 중이고 그 서브의 Write 작업 표시도 남는다. 서브가 끝나고 목록이 비면 정리한다', async () => {
     let service: FileService | undefined
-    const t = fakeSession({ files: (running, st) => (service = new FileService(st, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: running })) })
+    const t = fakeSession({ files: (running, st, subs) => (service = new FileService(st, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: running, ...subs })) })
     const seen: unknown[] = []
     const look = () => void seen.push([meta(t).status, subs(t), service!.marks('p')['src/x.ts']?.workers, t.mgr.runningNames('p')])
     const write = { file_path: 'src/x.ts', content: 'x' }
     await t.run([
       ...launchBg('tu1', 't1', 'worker', '구현해'),
       use('w1', 'Write', write, 'tu1'),
-      () => service!.onToolStart('p', { id: 'a', name: 'A' }, 'Write', write, 'w1'), // PreToolUse 훅: 서브 안의 호출도 상위 에이전트로 온다
+      () => service!.onToolStart('p', { id: 'a', name: 'A' }, 'Write', write, 'w1', 't1'), // PreToolUse 훅: 서브 안의 호출은 agent_id(=서브 id)가 함께 온다
       look,
       ok,
       look,
@@ -308,8 +308,8 @@ describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)'
       look
     ])
     expect(seen).toEqual([
-      ['running', ['t1:running'], ['A'], ['A']],
-      ['idle', ['t1:running'], ['A'], ['A']],
+      ['running', ['t1:running'], [{ agentName: 'A', sub: 'worker' }], ['A']],
+      ['idle', ['t1:running'], [{ agentName: 'A', sub: 'worker' }], ['A']],
       ['idle', ['t1:completed'], [], []]
     ])
     expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'tool(Write)', 'assistant: 계속 작업'])

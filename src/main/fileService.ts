@@ -1,9 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { attributeActor, isAgentActor } from '../core/actor'
+import { actorKey, attributeActor, isAgentActor } from '../core/actor'
 import { extractToolTarget } from '../core/fileTools'
 import { fileLinkCandidates, isIgnoredRel, isInside, resolveImageRel, resolveInside, toProjectRel } from '../core/paths'
-import type { ActivityKind, FileMark, FileNode, FileReadResult } from '../shared/types'
+import type { Actor, ActivityKind, FileMark, FileNode, FileReadResult } from '../shared/types'
 import { normalizeMarks, setLastWork } from './marks'
 import type { Store } from './store'
 
@@ -41,6 +41,8 @@ interface PendingTool {
   existed: boolean
   agentId: string
   agentName: string
+  /** 서브에이전트 안의 호출이면 그 서브에이전트 이름 */
+  sub?: string
   startedAt: number
   /** 호출은 끝났지만 최소 표시 시간 때문에 표시만 남아 있는 상태 */
   ended?: boolean
@@ -62,6 +64,10 @@ function trackedRel(project: string, p: string): string | undefined {
   }
 }
 
+function pendingActor(p: PendingTool): Actor {
+  return p.sub === undefined ? { agentName: p.agentName } : { agentName: p.agentName, sub: p.sub }
+}
+
 export interface FileServiceHooks {
   /** 상태(활동 로그, 파일 표시)가 바뀌었음 */
   onSnapshotChange(): void
@@ -69,6 +75,10 @@ export interface FileServiceHooks {
   onFilesChange(): void
   /** 해당 프로젝트에서 실행 중인 에이전트 이름들(감시기 변경의 주체 추정용) */
   runningAgentNames(project: string): string[]
+  /** 해당 프로젝트에서 실행 중인 서브에이전트들(감시기 변경의 주체 추정용). 없으면 서브 단위 추정은 도구 호출 기록만 쓴다 */
+  runningSubagents?(project: string): Actor[]
+  /** 에이전트(agentId)의 서브에이전트(subId) 표시 이름. 모르면 undefined */
+  subagentName?(agentId: string, subId: string): string | undefined
 }
 
 /** 파일 트리/읽기/쓰기, 변경 감시, 에이전트 도구 호출 기반의 작업 중·수정 이력 추적 */
@@ -80,9 +90,9 @@ export class FileService {
   private debounce = new Map<string, NodeJS.Timeout>()
   private pending = new Map<string, PendingTool>()
   /** 모든 도구 호출(파일 대상 아님 포함)의 호출자와 프로젝트: 호출 id → 호출자 */
-  private callers = new Map<string, { project: string; name: string }>()
-  /** 프로젝트별로 에이전트가 마지막으로 도구를 호출하거나 끝낸 시각(이름 → ms) */
-  private lastTool = new Map<string, Map<string, number>>()
+  private callers = new Map<string, { project: string; actor: Actor }>()
+  /** 프로젝트별로 에이전트·서브에이전트가 마지막으로 도구를 호출하거나 끝낸 시각(actorKey → 주체, ms) */
+  private lastTool = new Map<string, Map<string, { actor: Actor; at: number }>>()
 
   constructor(
     private store: Store,
@@ -205,7 +215,7 @@ export class FileService {
     await fs.promises.mkdir(path.dirname(abs), { recursive: true })
     await fs.promises.writeFile(abs, content, 'utf-8')
     this.suppress(rel)
-    this.recordChange(project, rel, existed ? 'file_modified' : 'file_created', '사용자')
+    this.recordChange(project, rel, existed ? 'file_modified' : 'file_created', { agentName: '사용자' })
     this.hooks.onFilesChange()
   }
 
@@ -217,34 +227,38 @@ export class FileService {
     const records = this.store.data.marks[project]
     if (records) normalizeMarks(records)
     for (const [rel, m] of Object.entries(records ?? {})) {
-      result[rel] = { workers: [], lastBy: m.lastBy, lastAt: m.lastAt, lasts: [...(m.lastWorks ?? [])] }
+      result[rel] = { workers: [], lastBy: m.lastBy, lastSub: m.lastSub, lastAt: m.lastAt, lasts: [...(m.lastWorks ?? [])] }
     }
     for (const p of this.pending.values()) {
       if (p.project !== project) continue
       const mark = (result[p.rel] ??= { workers: [], lasts: [] })
-      if (!mark.workers.includes(p.agentName)) mark.workers.push(p.agentName)
+      const actor = pendingActor(p)
+      if (!mark.workers.some((w) => actorKey(w) === actorKey(actor))) mark.workers.push(actor)
     }
-    for (const mark of Object.values(result)) mark.lasts = mark.lasts.filter((l) => !mark.workers.includes(l.agentName))
+    for (const mark of Object.values(result)) mark.lasts = mark.lasts.filter((l) => !mark.workers.some((w) => actorKey(w) === actorKey(l)))
     return result
   }
 
   // ---------- 에이전트 도구 호출 연동 ----------
 
-  private touch(project: string, name: string): void {
-    const m = this.lastTool.get(project) ?? new Map<string, number>()
-    m.set(name, Date.now())
+  private touch(project: string, actor: Actor): void {
+    const m = this.lastTool.get(project) ?? new Map<string, { actor: Actor; at: number }>()
+    m.set(actorKey(actor), { actor, at: Date.now() })
     this.lastTool.set(project, m)
   }
 
-  /** 최근 RECENT_MS 안에 도구를 호출했거나 끝낸 에이전트 이름들 */
-  private recentAgentNames(project: string): string[] {
+  /** 최근 RECENT_MS 안에 도구를 호출했거나 끝낸 에이전트·서브에이전트들 */
+  private recentActors(project: string): Actor[] {
     const now = Date.now()
-    return [...(this.lastTool.get(project) ?? [])].filter(([, at]) => now - at <= RECENT_MS).map(([name]) => name)
+    return [...(this.lastTool.get(project)?.values() ?? [])].filter((e) => now - e.at <= RECENT_MS).map((e) => e.actor)
   }
 
-  onToolStart(project: string, agent: { id: string; name: string }, toolName: string, toolInput: unknown, toolUseId: string): void {
-    this.callers.set(toolUseId, { project, name: agent.name })
-    this.touch(project, agent.name)
+  /** subId: 서브에이전트 안의 호출이면 그 서브에이전트 id(훅 입력의 agent_id) */
+  onToolStart(project: string, agent: { id: string; name: string }, toolName: string, toolInput: unknown, toolUseId: string, subId?: string): void {
+    const sub = subId ? (this.hooks.subagentName?.(agent.id, subId) ?? '서브에이전트') : undefined
+    const actor: Actor = sub === undefined ? { agentName: agent.name } : { agentName: agent.name, sub }
+    this.callers.set(toolUseId, { project, actor })
+    this.touch(project, actor)
     const target = extractToolTarget(toolName, toolInput)
     if (!target) return
     const rel = trackedRel(project, target.path)
@@ -258,10 +272,11 @@ export class FileService {
       existed: fs.existsSync(abs),
       agentId: agent.id,
       agentName: agent.name,
+      sub,
       startedAt: Date.now()
     })
     if (target.access === 'write') this.suppress(rel)
-    setLastWork((this.store.data.marks[project] ??= {}), rel, agent.name, Date.now())
+    setLastWork((this.store.data.marks[project] ??= {}), rel, actor, Date.now())
     this.hooks.onSnapshotChange()
   }
 
@@ -269,7 +284,7 @@ export class FileService {
     const caller = this.callers.get(toolUseId)
     if (caller) {
       this.callers.delete(toolUseId)
-      this.touch(caller.project, caller.name)
+      this.touch(caller.project, caller.actor)
     }
     const p = this.pending.get(toolUseId)
     if (!p || p.ended) return
@@ -280,7 +295,7 @@ export class FileService {
       return
     }
     this.suppress(p.rel)
-    if (ok) this.recordChange(p.project, p.rel, p.existed ? 'file_modified' : 'file_created', p.agentName)
+    if (ok) this.recordChange(p.project, p.rel, p.existed ? 'file_modified' : 'file_created', pendingActor(p))
     else this.hooks.onSnapshotChange()
     if (ok) this.hooks.onFilesChange()
   }
@@ -312,17 +327,20 @@ export class FileService {
     if (changed) this.hooks.onSnapshotChange()
   }
 
-  private recordChange(project: string, rel: string, kind: ActivityKind, actor: string): void {
+  private recordChange(project: string, rel: string, kind: ActivityKind, actor: Actor): void {
     if (kind === 'file_created' && this.watchedRoot === project) this.known.add(rel)
     if (kind === 'file_removed') {
       delete this.store.data.marks[project]?.[rel]
     } else {
-      ;(this.store.data.marks[project] ??= {})[rel] = { ...this.store.data.marks[project]?.[rel], lastBy: actor, lastAt: Date.now() }
+      const rec = { ...this.store.data.marks[project]?.[rel], lastBy: actor.agentName, lastAt: Date.now() }
+      if (actor.sub === undefined) delete rec.lastSub
+      else rec.lastSub = actor.sub
+      ;(this.store.data.marks[project] ??= {})[rel] = rec
       // Bash 등 훅이 대상 파일을 모르는 도구의 변경도 그 에이전트의 마지막 작업 위치로 남긴다
-      if (isAgentActor(actor)) setLastWork(this.store.data.marks[project], rel, actor, Date.now())
+      if (isAgentActor(actor.agentName)) setLastWork(this.store.data.marks[project], rel, actor, Date.now())
     }
     const label = LOG_TEXT[kind as keyof typeof LOG_TEXT]
-    this.store.addLog(project, { kind, text: `${label}: ${rel}`, agentName: actor })
+    this.store.addLog(project, { kind, text: `${label}: ${rel}`, agentName: actor.agentName, ...(actor.sub === undefined ? {} : { sub: actor.sub }) })
     this.hooks.onSnapshotChange()
   }
 
@@ -384,7 +402,7 @@ export class FileService {
       stat = undefined
     }
     const suppressed = (this.suppressUntil.get(rel) ?? 0) > Date.now()
-    const actor = (): string => attributeActor(this.hooks.runningAgentNames(project), this.recentAgentNames(project))
+    const actor = (): Actor => attributeActor(this.hooks.runningAgentNames(project), this.recentActors(project), this.hooks.runningSubagents?.(project))
 
     if (stat?.isFile()) {
       const isNew = !this.known.has(rel)

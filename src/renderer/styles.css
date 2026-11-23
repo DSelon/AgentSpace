@@ -563,3 +563,4 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .swatch.on, .swatch.on:hover:not(:disabled) { border-color: var(--text); }
 .color-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .color-preview .ini { min-width: 30px; height: 30px; padding: 0 4px; border-radius: 15px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--ini-fg, var(--muted)); background: var(--ini-bg, var(--panel2)); }
+.filter-opt.sub { grid-column: 1 / -1; }

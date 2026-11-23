@@ -11,9 +11,10 @@ import { nextResetAt } from '../core/resets'
 import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
 import { normalizeSdkMessage } from '../core/sdkMessages'
-import { AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION, EFFORT_LEVELS, MODEL_CHOICES, PERMISSION_MODES, type Account, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent } from '../shared/types'
+import { AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION, EFFORT_LEVELS, MODEL_CHOICES, PERMISSION_MODES, type Account, type Actor, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
+import { promptSender } from '../core/promptSender'
 import { AwaitingTracker, buildToolHooks } from './toolHooks'
 import { ApprovalQueue } from './approvals'
 import { QuestionQueue } from './questions'
@@ -97,6 +98,17 @@ export class AgentManager {
   /** 감시기 변경의 주체 추정용: 턴이 실행 중이거나, 턴이 끝났어도 백그라운드 서브에이전트가 살아 있는 에이전트(백그라운드 셸만 있으면 아님) */
   runningNames(project: string): string[] {
     return this.store.agentsOf(project).filter((a) => this.store.runtime.get(a.id)?.status === 'running' || (this.backgroundAgents.get(a.id)?.length ?? 0) > 0).map((a) => a.name)
+  }
+
+  /** 감시기 변경의 주체 추정용: 지금 실행 중인 서브에이전트(부모 에이전트 이름과 함께) */
+  runningSubagents(project: string): Actor[] {
+    return this.store.agentsOf(project).flatMap((a) => this.subs.list(a.id).filter((s) => s.status === 'running').map((s) => ({ agentName: a.name, sub: promptSender(s, '서브에이전트') })))
+  }
+
+  /** 서브에이전트 표시 이름(목록과 같은 규칙) */
+  subagentName(agentId: string, subId: string): string | undefined {
+    const s = this.subs.list(agentId).find((x) => x.id === subId)
+    return s && promptSender(s, '서브에이전트')
   }
 
   items(agentId: string): ChatItem[] {
@@ -765,8 +777,7 @@ export class AgentManager {
     }
     const out = this.unsent.get(id) ?? { text: settings.resumeMessage, attachments: [] }
     this.unsent.delete(id)
-    this.item(loc, 'system', `한도가 초기화되어 작업을 재개합니다
-${out.text}`)
+    this.item(loc, 'system', `한도가 초기화되어 작업을 재개합니다\n${out.text}`)
     void this.dispatch(loc, out)
   }
 

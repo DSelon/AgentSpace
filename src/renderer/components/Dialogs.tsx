@@ -1,3 +1,4 @@
+import { actorLabel } from '../../core/actor'
 import { createContext, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { Account, ActivityEntry, LayoutSetting, Settings, Snapshot, ThemeSetting } from '../../shared/types'
 import { accountLabel, levelClass, LOG_KINDS, usageView } from '../format'
@@ -90,7 +91,7 @@ export function LogDialog({ entry, onClose }: { entry: ActivityEntry; onClose():
       </div>
       <div className="detail-meta">
         <span><Icon name="clock" />{new Date(entry.ts).toLocaleString()}</span>
-        <span><Initials name={entry.agentName} />{entry.agentName}</span>
+        <span><Initials name={entry.sub ?? entry.agentName} colorOf={entry.agentName} />{actorLabel(entry)}</span>
       </div>
     </Modal>
   )

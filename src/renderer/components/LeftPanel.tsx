@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
 import { AVATAR_COLORS, EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
-import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logText, hasLaterSibling, modelLabel, pickedSwatch, statusView, subagentName, subagentTree, type LogFilter } from '../format'
+import { actorKey, actorLabel } from '../../core/actor'
+import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logActorOptions, logText, hasLaterSibling, modelLabel, pickedSwatch, statusView, subagentName, subagentTree, type LogFilter } from '../format'
 import { LogDialog, useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 import { Initials } from './Initials'
@@ -61,7 +62,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
   }
   const toggle = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const logs = useMemo(() => filterLogs([...snap.logs].reverse(), filter), [snap.logs, filter])
-  const logAgents = useMemo(() => snap.agents.map((a) => a.name), [snap.agents])
+  const logActors = useMemo(() => logActorOptions(snap.agents, snap.logs), [snap.agents, snap.logs])
   const filterCount = activeFilterCount(filter)
   const colActive: Record<LogCol, boolean> = { time: filter.from !== undefined || filter.to !== undefined, kind: filter.kinds.length > 0, agent: filter.agents.length > 0 }
   const colHead = (col: LogCol, label: string, cls: string) => (
@@ -188,7 +189,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
               <span className="log-time">{formatTime(l.ts)}</span>
               <span className={`log-kind ${l.kind}`} title={KIND_ICON[l.kind]?.label}><Icon name={KIND_ICON[l.kind]?.icon ?? 'alert'} size={12} /></span>
               <span className="log-text" title={l.text}>{logText(l)}</span>
-              <span className="log-agent" title={l.agentName}><Initials name={l.agentName} /></span>
+              <span className="log-agent" title={actorLabel(l)}><Initials name={l.sub ?? l.agentName} colorOf={l.agentName} /></span>
             </li>
           ))}
         </ul>
@@ -222,12 +223,15 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
             <div className="filter-sec">
               <span className="filter-title"><Icon name="bot" size={12} />에이전트</span>
               <div className="filter-grid">
-                {logAgents.map((n) => (
-                  <button key={n} className={filter.agents.includes(n) ? 'filter-opt on' : 'filter-opt'} aria-pressed={filter.agents.includes(n)} title={n} onClick={() => setFilter((f) => ({ ...f, agents: toggle(f.agents, n) }))}>
-                    <Initials name={n} /><span className="ellipsis">{n}</span>
-                  </button>
-                ))}
-                {logAgents.length === 0 && <span className="filter-empty">—</span>}
+                {logActors.map((a) => {
+                  const key = actorKey(a)
+                  return (
+                    <button key={key} className={`filter-opt${filter.agents.includes(key) ? ' on' : ''}${a.sub === undefined ? '' : ' sub'}`} aria-pressed={filter.agents.includes(key)} title={actorLabel(a)} onClick={() => setFilter((f) => ({ ...f, agents: toggle(f.agents, key) }))}>
+                      <Initials name={a.sub ?? a.agentName} colorOf={a.agentName} /><span className="ellipsis">{actorLabel(a)}</span>
+                    </button>
+                  )
+                })}
+                {logActors.length === 0 && <span className="filter-empty">—</span>}
               </div>
             </div>
           )}

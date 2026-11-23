@@ -35,15 +35,32 @@ describe('extractToolTarget', () => {
 })
 
 describe('attributeActor', () => {
+  const A = { agentName: 'A' }
+  const B = { agentName: 'B' }
   it('실행 중 에이전트 수에 따라 추정', () => {
-    expect(attributeActor(['A'])).toBe('A')
-    expect(attributeActor(['A', 'B'])).toBe('알 수 없음')
-    expect(attributeActor([])).toBe('외부')
+    expect(attributeActor(['A'])).toEqual(A)
+    expect(attributeActor(['A', 'B'])).toEqual({ agentName: '알 수 없음' })
+    expect(attributeActor([])).toEqual({ agentName: '외부' })
   })
 
   it('실행이 끝났어도 방금 도구를 호출한 에이전트는 외부가 아니다', () => {
-    expect(attributeActor([], ['A'])).toBe('A')
-    expect(attributeActor(['A'], ['A'])).toBe('A')
-    expect(attributeActor([], ['A', 'B'])).toBe('알 수 없음')
+    expect(attributeActor([], [A])).toEqual(A)
+    expect(attributeActor(['A'], [A])).toEqual(A)
+    expect(attributeActor([], [A, B])).toEqual({ agentName: '알 수 없음' })
+  })
+
+  it('에이전트가 서브에이전트를 기다리는 중이면 서브에이전트가 한 일로 본다', () => {
+    const E = { agentName: 'A', sub: 'Explore' }
+    expect(attributeActor(['A'], [E])).toEqual(E)
+    expect(attributeActor(['A'], [], [E])).toEqual(E)
+    expect(attributeActor([], [E])).toEqual(E)
+  })
+
+  it('서브에이전트가 여럿이거나 에이전트도 방금 도구를 썼으면 모호하므로 알 수 없음', () => {
+    const E = { agentName: 'A', sub: 'Explore' }
+    const W = { agentName: 'A', sub: 'worker' }
+    expect(attributeActor(['A'], [], [E, W])).toEqual({ agentName: '알 수 없음' })
+    expect(attributeActor(['A'], [A, E])).toEqual({ agentName: '알 수 없음' })
+    expect(attributeActor(['A', 'B'], [], [E])).toEqual({ agentName: '알 수 없음' })
   })
 })

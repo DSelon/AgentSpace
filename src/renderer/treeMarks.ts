@@ -1,7 +1,10 @@
+import { actorKey } from '../core/actor'
 import type { FileMark, FileNode } from '../shared/types'
 
 export interface LastEntry {
   agentName: string
+  /** 서브에이전트가 한 작업이면 그 이름 */
+  sub?: string
   at: number
   /** 실제 마지막 작업 파일 */
   rel: string
@@ -24,8 +27,9 @@ export function lastMarkRows(tree: FileNode[], expanded: ReadonlySet<string>, ma
       const key = collapsed ?? n.rel
       const byAgent = rows.get(key) ?? new Map<string, LastEntry>()
       for (const l of lasts) {
-        const cur = byAgent.get(l.agentName)
-        if (!cur || l.at >= cur.at) byAgent.set(l.agentName, { agentName: l.agentName, at: l.at, rel: n.rel })
+        const key = actorKey(l)
+        const cur = byAgent.get(key)
+        if (!cur || l.at >= cur.at) byAgent.set(key, { agentName: l.agentName, ...(l.sub === undefined ? {} : { sub: l.sub }), at: l.at, rel: n.rel })
       }
       rows.set(key, byAgent)
     }

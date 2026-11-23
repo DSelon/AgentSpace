@@ -29,9 +29,11 @@ export interface AgentRecord {
 
 export interface MarkRecord {
   lastBy?: string
+  /** lastBy 에이전트의 서브에이전트가 한 수정이면 그 이름(예전 기록에는 없음) */
+  lastSub?: string
   lastAt?: number
-  /** 이 파일을 마지막 작업 위치로 가진 에이전트들(읽기 포함, 에이전트당 프로젝트 내 1곳) */
-  lastWorks?: { agentName: string; at: number }[]
+  /** 이 파일을 마지막 작업 위치로 가진 작업 주체들(읽기 포함, 주체당 프로젝트 내 1곳) */
+  lastWorks?: { agentName: string; sub?: string; at: number }[]
   /** 예전 저장 형식(로드/조회 시 lastWorks로 이관) */
   lastWork?: { agentName: string; at: number }
 }

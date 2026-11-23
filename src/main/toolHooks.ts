@@ -2,7 +2,7 @@ import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk'
 
 /** 훅이 파일 추적기에 알리는 동작(FileService가 구현) */
 export interface ToolTracker {
-  onToolStart(project: string, agent: { id: string; name: string }, toolName: string, toolInput: unknown, toolUseId: string): void
+  onToolStart(project: string, agent: { id: string; name: string }, toolName: string, toolInput: unknown, toolUseId: string, subId?: string): void
   onToolEnd(toolUseId: string, ok: boolean): void
 }
 
@@ -64,7 +64,7 @@ export function buildToolHooks(
               if (i.agent_id) onSubEffort?.(i.agent_id, i.effort.level)
               else onEffort?.(i.effort.level)
             }
-            tracker.onToolStart(project, agent, i.tool_name, i.tool_input, i.tool_use_id)
+            tracker.onToolStart(project, agent, i.tool_name, i.tool_input, i.tool_use_id, i.agent_id || undefined)
           })
         ]
       }

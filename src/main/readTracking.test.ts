@@ -53,13 +53,21 @@ describe('Read가 파일 디렉토리 작업 중 열에 표시된다', () => {
     await hooks.PostToolUse![0].hooks[0](hookInput('PostToolUse', filePath) as never, 'toolu_01', { signal })
   }
 
-  const shownWorkers = (rel: string): string[][] => received.filter((m) => m[rel]?.workers.length).map((m) => m[rel].workers)
+  const shownWorkers = (rel: string): unknown[] => received.filter((m) => m[rel]?.workers.length).map((m) => m[rel].workers)
 
   it('상대경로 HANDOFF.md', async () => {
     await readImmediately('HANDOFF.md')
     await vi.advanceTimersByTimeAsync(5000)
-    expect(shownWorkers('HANDOFF.md')).toEqual([['에이전트 1']])
+    expect(shownWorkers('HANDOFF.md')).toEqual([[{ agentName: '에이전트 1' }]])
     expect(received.at(-1)!['HANDOFF.md'].workers).toEqual([]) // 일정 시간 뒤에는 해제(마지막 작업자만 남음)
+  })
+
+  it('PreToolUse 입력에 agent_id가 있으면 서브에이전트가 작업 중인 것으로 표시한다', async () => {
+    const subbed = new FileService({ data: { marks: {} }, addLog: vi.fn() } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [], subagentName: (a, id) => (a === 'a1' && id === 'sub1' ? 'Explore' : undefined) })
+    const hooks = buildToolHooks(subbed, project, agent)
+    const signal = new AbortController().signal
+    await hooks.PreToolUse![0].hooks[0]({ ...hookInput('PreToolUse', 'HANDOFF.md'), agent_id: 'sub1' } as never, 'toolu_01', { signal })
+    expect(subbed.marks(project)['HANDOFF.md'].workers).toEqual([{ agentName: '에이전트 1', sub: 'Explore' }])
   })
 
   it('PreToolUse 입력의 effort.level을 에이전트 effort로 알린다(서브에이전트 호출은 제외)', async () => {

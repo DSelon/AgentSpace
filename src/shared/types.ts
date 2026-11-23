@@ -228,7 +228,16 @@ export interface ActivityEntry {
   ts: number
   kind: ActivityKind
   text: string
+  /** 최상위 에이전트 이름(서브에이전트가 한 일도 그 부모 에이전트 이름) */
   agentName: string
+  /** 서브에이전트가 한 일이면 그 서브에이전트 이름. 예전 기록·에이전트가 직접 한 일은 없음 */
+  sub?: string
+}
+
+/** 작업 주체: 에이전트, 또는 그 에이전트의 서브에이전트(sub) */
+export interface Actor {
+  agentName: string
+  sub?: string
 }
 
 export interface FileNode {
@@ -240,12 +249,14 @@ export interface FileNode {
 }
 
 export interface FileMark {
-  /** 지금 이 파일을 작업 중인 에이전트 이름 */
-  workers: string[]
+  /** 지금 이 파일을 작업 중인 에이전트(서브에이전트) */
+  workers: Actor[]
   lastBy?: string
+  /** lastBy가 에이전트이고 그 서브에이전트가 마지막으로 수정했으면 서브에이전트 이름 */
+  lastSub?: string
   lastAt?: number
-  /** 이 파일을 마지막 작업 위치로 가진 에이전트들(이 파일에서 진행 중인 에이전트는 제외) */
-  lasts: { agentName: string; at: number }[]
+  /** 이 파일을 마지막 작업 위치로 가진 작업 주체들(이 파일에서 진행 중인 주체는 제외) */
+  lasts: (Actor & { at: number })[]
 }
 
 export interface Snapshot {

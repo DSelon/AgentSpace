@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { initials, isLatin, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subAsAgent, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
+import { logActorOptions, initials, isLatin, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subAsAgent, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
 import type { ActivityEntry, ActivityKind, AgentMeta, UsageWindow } from '../shared/types'
 
 describe('formatReset', () => {
@@ -164,5 +164,18 @@ describe('statusView', () => {
     expect(statusView('running').tone).toBe('work')
     expect(statusView('running', true).tone).toBe('wait')
     for (const s of ['idle', 'waiting_limit', 'limited', 'error'] as const) expect(statusView(s, true).tone).toBe('rest')
+  })
+})
+
+describe('서브에이전트 로그 필터', () => {
+  const log = (agentName: string, sub?: string): ActivityEntry => ({ id: Math.random().toString(), ts: 1, kind: 'file_created', text: '', agentName, ...(sub ? { sub } : {}) })
+  const logs = [log('A'), log('A', 'Explore'), log('A', 'A'), log('B')]
+  it('서브에이전트를 별도 항목으로 걸러낸다(부모 필터는 부모가 직접 한 일만)', () => {
+    expect(filterLogs(logs, { kinds: [], agents: ['A\u0000Explore'] })).toEqual([logs[1]])
+    expect(filterLogs(logs, { kinds: [], agents: ['A'] })).toEqual([logs[0]])
+    expect(filterLogs(logs, { kinds: [], agents: ['A\u0000A'] })).toEqual([logs[2]])
+  })
+  it('필터 선택지는 에이전트 아래에 로그에 기록된 서브를 둔다(끝나거나 지워진 서브 포함, 부모 이름이 같은 서브도 별개)', () => {
+    expect(logActorOptions([{ name: 'A' }, { name: 'B' }], logs)).toEqual([{ agentName: 'A' }, { agentName: 'A', sub: 'Explore' }, { agentName: 'A', sub: 'A' }, { agentName: 'B' }])
   })
 })

@@ -1,5 +1,5 @@
 import { vi } from 'vitest'
-import type { ChatItem, PushEvent } from '../../shared/types'
+import type { Actor, ChatItem, PushEvent } from '../../shared/types'
 import { AgentManager } from '../agentManager'
 import type { FileService } from '../fileService'
 import type { AgentRecord, Store } from '../store'
@@ -22,7 +22,7 @@ interface FakeSessionOptions {
   /** store.data에 합칠 내용(marks, logs 등) */
   data?: Record<string, unknown>
   /** 실제 FileService 등을 쓸 때. running은 mgr.runningNames */
-  files?: (running: (project: string) => string[], store: Store) => FileService
+  files?: (running: (project: string) => string[], store: Store, subs: { runningSubagents(project: string): Actor[]; subagentName(agentId: string, subId: string): string | undefined }) => FileService
 }
 
 /**
@@ -57,7 +57,7 @@ export function fakeSession(opts: FakeSessionOptions = {}) {
   }
   const notify = { snapshot: vi.fn(), push: vi.fn<(e: PushEvent) => void>() }
   const ref: { mgr?: AgentManager } = {}
-  const files = opts.files ? opts.files((p) => ref.mgr?.runningNames(p) ?? [], store as unknown as Store) : { clearAgent: vi.fn() }
+  const files = opts.files ? opts.files((p) => ref.mgr?.runningNames(p) ?? [], store as unknown as Store, { runningSubagents: (p) => ref.mgr?.runningSubagents(p) ?? [], subagentName: (a, s) => ref.mgr?.subagentName(a, s) }) : { clearAgent: vi.fn() }
   const mgr = (ref.mgr = new AgentManager(store as unknown as Store, { active: () => account } as never, files as never, notify))
   const inner = mgr as unknown as Inner
   /** 사용자 메시지 입력 스트림(beginTurn이 push) */

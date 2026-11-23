@@ -49,7 +49,9 @@ const pushSnapshot = coalesce(() => push({ type: 'snapshot', snapshot: buildSnap
 const files: FileService = new FileService(store, {
   onSnapshotChange: pushSnapshot,
   onFilesChange: () => push({ type: 'files' }),
-  runningAgentNames: (project) => agents.runningNames(project)
+  runningAgentNames: (project) => agents.runningNames(project),
+  runningSubagents: (project) => agents.runningSubagents(project),
+  subagentName: (agentId, subId) => agents.subagentName(agentId, subId)
 })
 const commands = new CommandService()
 const agents: AgentManager = new AgentManager(store, accounts, files, { snapshot: pushSnapshot, push })

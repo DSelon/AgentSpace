@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { AgentMeta, FileMark, FileNode } from '../../shared/types'
-import { EXTERNAL_ACTOR } from '../../core/actor'
+import type { Actor, AgentMeta, FileMark, FileNode } from '../../shared/types'
+import { actorKey, actorLabel, EXTERNAL_ACTOR } from '../../core/actor'
+import { promptSender } from '../../core/promptSender'
 import { formatAgo, formatWhen } from '../format'
 import { lastMarkRows } from '../treeMarks'
 import { Icon } from './Icons'
@@ -39,15 +40,15 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
 
   const lastRows = lastMarkRows(tree, expanded, marks)
   // 작업 열: 작업 중(깜빡임) + 마지막 작업 위치(정적). 같은 에이전트는 한 번만 표시
-  const renderWork = (rel: string, workers: string[]): { avatars: ReactNode; tip: TipLine[] } => {
-    const lasts = (lastRows.get(rel) ?? []).filter((e) => !workers.includes(e.agentName))
+  const renderWork = (rel: string, workers: Actor[]): { avatars: ReactNode; tip: TipLine[] } => {
+    const lasts = (lastRows.get(rel) ?? []).filter((e) => !workers.some((w) => actorKey(w) === actorKey(e)))
     const avatars = [
-      ...workers.map((w) => <span key={w} className="worker-avatar working"><Initials name={w} /></span>),
-      ...lasts.map((e) => <span key={e.agentName} className="worker-avatar last"><Initials name={e.agentName} /></span>)
+      ...workers.map((w) => <span key={actorKey(w)} className="worker-avatar working"><Initials name={w.sub ?? w.agentName} colorOf={w.agentName} /></span>),
+      ...lasts.map((e) => <span key={actorKey(e)} className="worker-avatar last"><Initials name={e.sub ?? e.agentName} colorOf={e.agentName} /></span>)
     ]
     const tip: TipLine[] = [
-      ...workers.map((w) => ({ title: w, sub: '작업 중' })),
-      ...lasts.map((e) => ({ title: e.agentName, sub: `마지막 작업 · ${formatWhen(e.at)}${e.rel === rel ? '' : ` · ${e.rel}`}` }))
+      ...workers.map((w) => ({ title: actorLabel(w), sub: '작업 중' })),
+      ...lasts.map((e) => ({ title: actorLabel(e), sub: `마지막 작업 · ${formatWhen(e.at)}${e.rel === rel ? '' : ` · ${e.rel}`}` }))
     ]
     return { avatars, tip }
   }
@@ -87,7 +88,7 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
           </span>
           <Tip
             className="tree-right"
-            lines={hasLast ? [{ title: mark.lastBy === EXTERNAL_ACTOR ? '에이전트 밖에서 수정됨' : mark.lastBy!, sub: `수정 · ${formatWhen(mark.lastAt!)}` }] : []}
+            lines={hasLast ? [{ title: mark.lastBy === EXTERNAL_ACTOR ? '에이전트 밖에서 수정됨' : actorLabel({ agentName: mark.lastBy!, sub: mark.lastSub }), sub: `수정 · ${formatWhen(mark.lastAt!)}` }] : []}
           >
             {hasLast && (
               <>
@@ -95,10 +96,11 @@ export function FileTree({ agents, marks, version, now, activeRel, hasProject, o
                   <span className="worker-avatar solid"><Icon name="user" size={12} /></span>
                 ) : (
                   (() => {
-                    const found = agents.some((a) => a.name === mark.lastBy)
+                    // 서브에이전트는 목록(이번 실행)에 아직 있어야 '있음'. 끝나서 지워졌으면 저장된 이름·부모로만 표시(흐리게)
+                    const found = agents.some((a) => a.name === mark.lastBy && (mark.lastSub === undefined || a.subagents.some((s) => promptSender(s, '서브에이전트') === mark.lastSub)))
                     return (
                       <span className={found ? 'worker-avatar solid' : 'worker-avatar solid gone'}>
-                        <Initials name={mark.lastBy!} />
+                        <Initials name={mark.lastSub ?? mark.lastBy!} colorOf={mark.lastBy} />
                       </span>
                     )
                   })()
