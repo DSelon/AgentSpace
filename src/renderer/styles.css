@@ -111,8 +111,13 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .agent-avatar .ini, .worker-avatar .ini { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-width: 100%; height: 100%; border-radius: inherit; }
 .worker-avatar .ini { padding: 0 3px; }
 .worker-avatar.solid.gone .ini { color: inherit; background: transparent; }
+/* 라틴 문자·숫자(Segoe UI, 대문자 0.70em)를 한글(맑은 고딕, 0.94em)과 같은 크기로 보이게 1.25배로 키우고 중심을 한글에 맞춘다.
+   1.35배(잉크 같음)는 1x에서 대문자가 1px 더 커져 오히려 커 보이고 26px 원을 넘었다. line-height 0이라 줄 높이는 그대로다 */
+.ini .lat { font-size: 1.25em; line-height: 0; position: relative; top: 0.045em; }
+/* 작은 배지 글자는 11px: 1x에서 맑은 고딕이 9·10px이면 글자마다 위아래가 1px씩 다르게 맞춰져 두 글자 높이가 어긋난다 */
+.agent.sub .agent-avatar, .chat-head .agent-avatar, .worker-avatar, .log-agent .ini, .detail-meta .ini, .filter-opt .ini { font-size: 11px; }
 
-.log-agent .ini, .detail-meta .ini, .filter-opt .ini { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 18px; height: 18px; padding: 0 3px; box-sizing: border-box; border-radius: 9px; font-size: 9px; font-weight: 600; color: var(--ini-fg, var(--accent)); background: var(--ini-bg, var(--accent-tint)); }
+.log-agent .ini, .detail-meta .ini, .filter-opt .ini { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 18px; height: 18px; padding: 0 3px; box-sizing: border-box; border-radius: 9px; font-weight: 600; color: var(--ini-fg, var(--accent)); background: var(--ini-bg, var(--accent-tint)); }
 .agent-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .agent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 14px; }
 .agent-meta { display: flex; align-items: center; gap: 2px; margin-left: -5px; font-size: 11px; color: var(--muted); min-width: 0; }
@@ -126,7 +131,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .tg { position: absolute; top: -2px; width: 0; border-left: 1px solid var(--faint); pointer-events: none; }
 .tg.h { top: 50%; bottom: auto; left: 3px; width: 7px; height: 0; border-left: 0; border-top: 1px solid var(--faint); }
 .agent.sub.selected { border-left-color: var(--accent); }
-.agent.sub .agent-avatar { width: 26px; height: 26px; font-size: 10px; letter-spacing: -0.5px; border: 1px solid transparent; }
+.agent.sub .agent-avatar { width: 26px; height: 26px; letter-spacing: -0.5px; border: 1px solid transparent; }
 .chip.ro { cursor: inherit; display: inline-flex; align-items: center; border: 1px solid transparent; }
 .agent.sub .sub-gap { flex: none; width: 25px; visibility: hidden; }
 .agent:hover .icon-btn, .agent.selected .icon-btn { opacity: 1; }
@@ -189,7 +194,7 @@ li.empty-li { padding: 14px; display: flex; justify-content: center; font-size: 
 .chat-head, .file-head { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--panel); min-height: 44px; }
 .file-head strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-head strong { font-size: 14px; }
-.chat-head .agent-avatar { width: 26px; height: 26px; font-size: 10px; } /* 26px: 헤더 최소 높이 44px(파일 헤더와 같음)를 넘지 않게 */
+.chat-head .agent-avatar { width: 26px; height: 26px; } /* 26px: 헤더 최소 높이 44px(파일 헤더와 같음)를 넘지 않게 */
 .chat-head .spacer { flex: 1; }
 .ctx-chip { flex: none; font-size: 11px; padding: 1px 8px; border-radius: 9px; color: var(--muted); background: var(--accent-tint); font-variant-numeric: tabular-nums; }
 .ctx-chip.warn { color: var(--warn); background: var(--warn-tint); }
@@ -344,7 +349,7 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .tree-row.active { background: var(--select); border-left-color: var(--accent); }
 .tree-left { color: var(--ok); font-size: 11px; display: flex; align-items: center; justify-content: flex-start; gap: 4px; min-width: 0; overflow: hidden; }
 .worker-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0; box-sizing: border-box; border-radius: 10px; background: var(--accent-tint); color: var(--accent); }
-.worker-avatar { font-size: 9px; font-weight: 600; }
+.worker-avatar { font-weight: 600; }
 .worker-avatar.last { opacity: 0.85; }
 .worker-avatar.working { animation: think-pulse 1s ease-in-out infinite; }
 .worker-avatar.solid { background: var(--accent-tint); }
@@ -401,7 +406,7 @@ button.danger.solid:hover:not(:disabled) { filter: brightness(1.1); }
 .detail-icon { display: flex; padding: 8px; border-radius: 50%; background: var(--panel2); flex: none; }
 .detail-text { margin: 0; line-height: 1.6; overflow-wrap: anywhere; font-size: 14px; padding-top: 5px; }
 .detail-meta { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
-.detail-meta span { display: inline-flex; align-items: center; gap: 6px; }
+.detail-meta > span { display: inline-flex; align-items: center; gap: 6px; }
 .popover { position: fixed; z-index: 20; background: var(--panel); border: 1px solid var(--border-strong); border-radius: 12px; padding: 6px; box-shadow: 0 1px 2px var(--shadow), 0 12px 32px var(--shadow); animation: pop-in 0.12s ease-out; }
 @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
 .menu-pop { display: flex; flex-direction: column; gap: 2px; min-width: 132px; }

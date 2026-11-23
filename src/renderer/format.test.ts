@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { initials, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
+import { initials, isLatin, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
 import type { ActivityEntry, ActivityKind, UsageWindow } from '../shared/types'
 
 describe('formatReset', () => {
@@ -97,6 +97,10 @@ describe('initials', () => {
     expect(initials('김철수')).toBe('김철')
     expect(initials('a')).toBe('A')
     expect(initials('😀😀x')).toBe('😀😀')
+  })
+  it('라틴 문자·숫자만 한글 크기로 키울 글자로 본다', () => {
+    expect(['W', 'o', 'é', '1', '0'].map(isLatin)).toEqual([true, true, true, true, true])
+    expect(['가', 'ㄱ', '😀', '_', ' ', '漢'].map(isLatin)).toEqual([false, false, false, false, false, false])
   })
 })
 

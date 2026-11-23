@@ -41,6 +41,11 @@ export function initials(name: string): string {
   return first.toUpperCase() + second
 }
 
+/** 배지에서 한글과 같은 높이로 키울 글자: 라틴 문자·숫자(Segoe UI로 그려져 맑은 고딕 한글보다 작다) */
+export function isLatin(ch: string): boolean {
+  return /^[\p{Script=Latin}0-9]$/u.test(ch)
+}
+
 /** 배지 색 한 줄(글자색·배경색)에서 선택 표시할 견본: 프리셋이면 그 id, 미지정이거나 프리셋에 없으면(배지가 기본색으로 보임) 'default' */
 export function pickedSwatch(value: string | undefined): (typeof AVATAR_COLORS)[number] | 'default' {
   return AVATAR_COLORS.find((c) => c === value) ?? 'default'
