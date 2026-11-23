@@ -56,11 +56,17 @@ describe('attributeActor', () => {
     expect(attributeActor([], [E])).toEqual(E)
   })
 
-  it('서브에이전트가 여럿이거나 에이전트도 방금 도구를 썼으면 모호하므로 알 수 없음', () => {
+  it('후보가 한 에이전트 소속이면(서브가 여럿이거나 에이전트도 방금 도구를 썼으면) 서브는 못 가려도 그 에이전트로 본다', () => {
     const E = { agentName: 'A', sub: 'Explore' }
     const W = { agentName: 'A', sub: 'worker' }
-    expect(attributeActor(['A'], [], [E, W])).toEqual({ agentName: '알 수 없음' })
-    expect(attributeActor(['A'], [A, E])).toEqual({ agentName: '알 수 없음' })
+    expect(attributeActor(['A'], [], [E, W])).toEqual(A)
+    expect(attributeActor(['A'], [A, E])).toEqual(A)
+    expect(attributeActor([], [E, W])).toEqual(A)
+  })
+
+  it('서로 다른 에이전트가 후보에 섞이면 모호하므로 알 수 없음', () => {
+    const E = { agentName: 'A', sub: 'Explore' }
     expect(attributeActor(['A', 'B'], [], [E])).toEqual({ agentName: '알 수 없음' })
+    expect(attributeActor([], [E, B])).toEqual({ agentName: '알 수 없음' })
   })
 })

@@ -25,7 +25,8 @@ export function actorLabel(a: { agentName: string; sub?: string }): string {
  * running: 지금 실행 중인 에이전트, recent: 방금 도구를 호출한 에이전트·서브에이전트(Bash 등 훅이 대상 파일을 모르는 도구의 변경은
  * 감시기에 늦게 잡히고, 그 사이 실행이 끝났을 수 있다), runningSubs: 지금 실행 중인 서브에이전트.
  * 합집합이 1명이면 그 주체, 여럿이면 '알 수 없음'. 단, 에이전트가 서브에이전트를 기다리는 중(자기는 최근 도구 호출이 없음)이면
- * 그 에이전트는 후보에서 뺀다(서브가 한 일로 본다). 서브에이전트가 여럿이거나 에이전트도 방금 도구를 썼으면 모호하므로 '알 수 없음'.
+ * 그 에이전트는 후보에서 뺀다(서브가 한 일로 본다). 후보가 모두 한 에이전트 소속이면(서브가 여럿이거나 에이전트도 방금 도구를 썼으면)
+ * 서브는 특정할 수 없어도 에이전트는 확실하므로 그 에이전트로 본다. 서로 다른 에이전트가 섞이면 '알 수 없음'.
  */
 export function attributeActor(runningAgentNames: string[], recent: Actor[] = [], runningSubs: Actor[] = []): Actor {
   const all: Actor[] = [...runningAgentNames.map((agentName) => ({ agentName })), ...recent, ...runningSubs]
@@ -33,5 +34,6 @@ export function attributeActor(runningAgentNames: string[], recent: Actor[] = []
   const recentKeys = new Set(recent.map(actorKey))
   const cands = [...byKey.values()].filter((c) => c.sub !== undefined || recentKeys.has(actorKey(c)) || ![...byKey.values()].some((o) => o.sub !== undefined && o.agentName === c.agentName))
   if (cands.length === 1) return cands[0]
+  if (cands.length > 1 && cands.every((c) => c.agentName === cands[0].agentName)) return { agentName: cands[0].agentName }
   return { agentName: cands.length > 1 ? UNKNOWN_ACTOR : EXTERNAL_ACTOR }
 }

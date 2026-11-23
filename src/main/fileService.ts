@@ -25,6 +25,7 @@ const SUPPRESS_MS = 2000
 const DEBOUNCE_MS = 300
 /** 도구를 마지막으로 호출한 뒤 이 시간 안에 감시기가 잡은 변경은 그 에이전트가 한 것으로 본다(실행이 이미 끝났어도) */
 const RECENT_MS = 5000
+const isSubagentLaunch = (toolName: string): boolean => toolName === 'Agent' || toolName === 'Task'
 /** 도구 호출이 끝나도 '작업 중' 표시를 최소 이만큼은 유지한다(읽기는 수 ms에 끝나 상태 알림(80ms 병합)에 잡히지 않기 때문) */
 const MIN_SHOW_MS = 1500
 
@@ -257,8 +258,11 @@ export class FileService {
   onToolStart(project: string, agent: { id: string; name: string }, toolName: string, toolInput: unknown, toolUseId: string, subId?: string): void {
     const sub = subId ? (this.hooks.subagentName?.(agent.id, subId) ?? '서브에이전트') : undefined
     const actor: Actor = sub === undefined ? { agentName: agent.name } : { agentName: agent.name, sub }
-    this.callers.set(toolUseId, { project, actor })
-    this.touch(project, actor)
+    if (!isSubagentLaunch(toolName)) {
+      // 서브에이전트를 띄운 호출은 부모가 직접 작업한 것이 아니다. 최근 호출로 잡으면 서브가 한 변경이 '알 수 없음'이 된다
+      this.callers.set(toolUseId, { project, actor })
+      this.touch(project, actor)
+    }
     const target = extractToolTarget(toolName, toolInput)
     if (!target) return
     const rel = trackedRel(project, target.path)

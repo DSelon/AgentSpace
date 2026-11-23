@@ -343,6 +343,25 @@ describe('FileService 서브에이전트 귀속', () => {
     expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ kind: 'file_created', agentName: 'A', sub: 'Explore' }))
   })
 
+  it('알 수 없음 회귀: 부모의 Agent 도구 호출(시작·종료)이 최근 호출로 잡혀도 서브가 한 변경은 서브 이름으로 기록된다', async () => {
+    vi.useRealTimers()
+    const subs = [{ agentName: 'A', sub: 'Explore' }]
+    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => ['A'], runningSubagents: () => subs, subagentName: (_a, id) => names[id] })
+    await service.startWatch(project)
+    service.onToolStart(project, A, 'Agent', { prompt: 'x' }, 'ta') // 서브 시작 직후
+    service.onToolStart(project, A, 'Bash', { command: 'echo' }, 't1', 's1')
+    service.onToolEnd('t1', true)
+    fs.writeFileSync(path.join(project, 'out.txt'), 'x')
+    await new Promise((r) => setTimeout(r, 1200))
+    service.onToolEnd('ta', true) // 서브 종료 직후(부모 Agent 호출 종료)
+    fs.writeFileSync(path.join(project, 'out2.txt'), 'x')
+    await new Promise((r) => setTimeout(r, 1200))
+    service.stopWatch()
+    const created = store.addLog.mock.calls.map((c) => c[1]).filter((l) => l.kind === 'file_created')
+    expect(created.every((l) => l.agentName === 'A' && l.sub === 'Explore')).toBe(true)
+    expect(created.length).toBeGreaterThanOrEqual(2)
+  })
+
   it('예전 기록(sub 없는 lastWorks·lastBy)은 그대로 읽힌다', () => {
     store.data.marks[project] = { 'old.txt': { lastBy: 'A', lastAt: 1, lastWorks: [{ agentName: 'A', at: 1 }] } }
     const m = service.marks(project)['old.txt']
