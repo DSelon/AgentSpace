@@ -12,6 +12,7 @@ import { AvatarColorContext } from './components/Initials'
 import { TopBar } from './components/TopBar'
 import { subAsAgent } from './format'
 import { useTheme } from './theme'
+import { treeActiveRel } from './treeActive'
 
 type DialogKind = 'settings' | 'accounts' | null
 
@@ -270,7 +271,7 @@ export default function App() {
           marks={snap.marks}
           version={filesVersion}
           now={now}
-          activeRel={activeFile}
+          activeRel={treeActiveRel(shown, activeFile)}
           hasProject={!!project}
           onOpen={pickFile}
         />
