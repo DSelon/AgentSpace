@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 import { coalesce } from '../core/coalesce'
+import { nextUsageReset } from '../core/limits'
 import { API_METHODS, EVENT_CHANNEL, type InvokeApi, type PushEvent, type Snapshot } from '../shared/types'
 import { AccountService } from './accountService'
 import { AgentManager } from './agentManager'
@@ -62,11 +63,17 @@ async function activateProject(project: string | undefined): Promise<void> {
   push({ type: 'files' })
 }
 
-/** 실행 없이 사용량을 조회해 반영한다(SDK usage 조회). 앱 시작, 계정 추가/전환/새로고침, 주기적으로 호출. */
+let usageResetTimer: NodeJS.Timeout | undefined
+
+/** 실행 없이 사용량을 조회해 반영한다(SDK usage 조회). 앱 시작, 계정 추가/전환/새로고침, 주기적으로, 사용 중인 계정의 구간 초기화 시각이 지나면 호출. */
 async function refreshUsage(id: string | undefined): Promise<void> {
   if (!id) return
   await accounts.fetchUsage(id)
   pushSnapshot()
+  // 사용 중인 계정의 구간이 초기화되면 바로 다시 조회한다(그사이 지난 구간은 0%로 보인다)
+  clearTimeout(usageResetTimer)
+  const next = nextUsageReset(accounts.active()?.usage, Date.now())
+  if (next !== undefined) usageResetTimer = setTimeout(() => void refreshUsage(accounts.active()?.id), Math.min(next - Date.now() + 1000, 2 ** 31 - 1))
 }
 
 const impl: InvokeApi = {

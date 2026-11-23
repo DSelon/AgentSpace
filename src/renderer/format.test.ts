@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { initials, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentName, subagentTree, hasLaterSibling } from './format'
-import type { ActivityEntry, ActivityKind } from '../shared/types'
+import { initials, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
+import type { ActivityEntry, ActivityKind, UsageWindow } from '../shared/types'
 
 describe('formatReset', () => {
   const now = new Date(2026, 10, 15, 14, 0).getTime()
@@ -19,6 +19,26 @@ describe('formatReset', () => {
   it('이미 지난 시각은 시간', () => {
     expect(formatReset(now - 1, now)).toBe('13:59')
     expect(formatReset(now - 3 * 86_400_000, now)).toBe('14:00')
+  })
+})
+
+describe('usageView', () => {
+  const now = new Date(2026, 10, 15, 14, 0).getTime()
+  const w = (o: Partial<UsageWindow>): UsageWindow => ({ status: 'allowed', updatedAt: now - 60_000, ...o })
+  it('값이 있으면 반올림한 사용률과 초기화 시각', () => {
+    expect(usageView(w({ utilizationPercent: 37.6, resetsAt: now + 3_600_000 }), now)).toMatchObject({ percent: '38%', value: 38, reset: '15:00' })
+  })
+  it('초기화 시각이 지난 구간은 새 구간이 시작됐으므로 0%(초기화 시각은 다음 조회로 채운다)', () => {
+    expect(usageView(w({ utilizationPercent: 100, resetsAt: now }), now)).toMatchObject({ percent: '0%', value: 0, reset: '' })
+    expect(usageView(w({ resetsAt: now - 1 }), now)).toMatchObject({ percent: '0%', value: 0 })
+  })
+  it('한 번도 받은 적 없으면 자리표시 문자 없이 빈 칸', () => {
+    const v = usageView(undefined, now)
+    expect([v.percent, v.value, v.reset]).toEqual(['', undefined, ''])
+  })
+  it('한 칸만 없으면 그 칸만 빈다', () => {
+    expect(usageView(w({ utilizationPercent: 5 }), now)).toMatchObject({ percent: '5%', value: 5, reset: '' })
+    expect(usageView(w({ resetsAt: now + 3_600_000 }), now)).toMatchObject({ percent: '', value: undefined, reset: '15:00' })
   })
 })
 

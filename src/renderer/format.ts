@@ -58,11 +58,11 @@ export function statusView(status: AgentStatus, awaiting?: boolean): { tone: Sta
 
 
 export interface UsageView {
-  /** '42%' 또는 '--' */
+  /** '42%', 값이 없으면 빈 문자열 */
   percent: string
   /** 0~100, 값이 없으면 undefined */
   value?: number
-  /** 초기화 시각('HH:MM'(24시간 이내) 또는 'MM/DD') 또는 '--' */
+  /** 초기화 시각('HH:MM'(24시간 이내) 또는 'MM/DD'), 값이 없으면 빈 문자열 */
   reset: string
   /** 마지막 갱신 시각 설명(tooltip용) */
   updated: string
@@ -75,16 +75,17 @@ export function levelClass(value: number | undefined): string {
 }
 
 /**
- * 한 구간의 표시값. 값이 없으면 '--'. 초기화 시각이 이미 지났으면 그 사이 값이 바뀌었을 수 있어 사용률은 '--'로 둔다.
+ * 한 구간의 표시값. 값이 없는 칸은 빈 문자열(자리표시 문자 없이 칸만 남긴다). 초기화 시각이 이미 지났으면 새 구간이 시작된 것이므로 0%로 보이고,
+ * 새 초기화 시각은 다음 조회로 채운다(지나는 즉시 다시 조회한다).
  */
 export function usageView(w: UsageWindow | undefined, now: number): UsageView {
-  if (!w) return { percent: '--', reset: '--', updated: '아직 받은 정보 없음' }
+  if (!w) return { percent: '', reset: '', updated: '아직 받은 정보 없음' }
   const stale = w.resetsAt !== undefined && w.resetsAt <= now
-  const value = !stale && w.utilizationPercent !== undefined ? Math.round(w.utilizationPercent) : undefined
+  const value = stale ? 0 : w.utilizationPercent !== undefined ? Math.round(w.utilizationPercent) : undefined
   return {
-    percent: value === undefined ? '--' : `${value}%`,
+    percent: value === undefined ? '' : `${value}%`,
     value,
-    reset: w.resetsAt === undefined ? '--' : formatReset(w.resetsAt, now),
+    reset: stale || w.resetsAt === undefined ? '' : formatReset(w.resetsAt, now),
     updated: `갱신 ${formatWhen(w.updatedAt)}`
   }
 }

@@ -39,11 +39,28 @@ export function usageWindowKey(rateLimitType: string | undefined): UsageWindowKe
   return rateLimitType === 'five_hour' || rateLimitType === 'seven_day' ? rateLimitType : undefined
 }
 
-/** 구간별로 마지막 값만 갱신한 새 UsageInfo. 표시 대상이 아닌 타입이면 그대로 돌려준다. */
+/**
+ * 구간별로 마지막 값만 갱신한 새 UsageInfo. 표시 대상이 아닌 타입이면 그대로 돌려준다.
+ * 이벤트에 사용률·초기화 시각이 없으면(경고 구간이 아니면 보통 없다) 같은 구간(이전 초기화 시각 전)이면 이전 값을 유지하고,
+ * 이전 구간이 이미 끝났으면 새 구간이 시작된 것이므로 사용률은 0으로 둔다.
+ */
 export function applyRateLimit(prev: UsageInfo | undefined, raw: RawRateLimit, now: number): UsageInfo | undefined {
   const key = usageWindowKey(raw.rateLimitType)
   if (!key) return prev
-  return { ...prev, [key]: toUsageWindow(raw, now) }
+  const next = toUsageWindow(raw, now)
+  const last = prev?.[key]
+  if (last) {
+    const same = last.resetsAt === undefined || last.resetsAt > now
+    next.resetsAt ??= same ? last.resetsAt : undefined
+    next.utilizationPercent ??= same ? last.utilizationPercent : 0
+  }
+  return { ...prev, [key]: next }
+}
+
+/** 아직 지나지 않은 구간 초기화 시각 중 가장 빠른 것(지나면 바로 다시 조회하기 위해) */
+export function nextUsageReset(usage: UsageInfo | undefined, now: number): number | undefined {
+  const times = [usage?.five_hour?.resetsAt, usage?.seven_day?.resetsAt].filter((t): t is number => t !== undefined && t > now)
+  return times.length > 0 ? Math.min(...times) : undefined
 }
 
 /** 저장 파일의 usage를 읽는다. 구간 구분이 없던 이전 형식(최상위에 status/updatedAt)은 어느 구간인지 알 수 없어 버린다. */

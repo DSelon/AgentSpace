@@ -39,7 +39,7 @@ function Usage({ account, now }: { account: Account; now: number }) {
             <span className="meter-label">{w.label}</span>
             <span className="meter-bar"><i style={{ width: `${v.value ?? 0}%` }} /></span>
             <b className="meter-pct">{v.percent}</b>
-            <span className="meter-reset"><Icon name="clock" size={11} /><span className={v.reset === '--' ? 'reset-time none' : 'reset-time'}>{v.reset}</span></span>
+            <span className="meter-reset"><Icon name="clock" size={11} /><span className="reset-time">{v.reset}</span></span>
           </div>
         )
       })}

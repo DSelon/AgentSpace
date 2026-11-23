@@ -345,12 +345,12 @@ export class AgentManager {
   // ---------- 계정 한도 초기화 기록 ----------
 
   /**
-   * limitedUntil이 지난 계정을 해제하고(한도 배지·오래된 사용량 표시 정리), 다음 초기화 시각에 다시 실행되도록 타이머를 건다.
+   * limitedUntil이 지난 계정을 해제하고(한도 배지 정리, 사용량은 바로 다시 조회), 다음 초기화 시각에 다시 실행되도록 타이머를 건다.
    * 앱 시작 시, 한도 도달 직후, 대기 해제 시 호출한다.
    */
   sweepResets(): void {
     const now = Date.now()
-    const released = this.accounts.clearExpired(now, () => undefined)
+    const released = this.accounts.clearExpired(now, (a) => void this.accounts.fetchUsage(a.id).then(() => this.notify.snapshot()))
     if (released.length > 0) this.notify.snapshot()
     clearTimeout(this.resetTimer)
     const next = nextResetAt(this.accounts.list(), now)

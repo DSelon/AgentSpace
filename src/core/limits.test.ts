@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FALLBACK_WAIT_MS, applyRateLimit, isLimited, limitedUntilFor, migrateUsage, normalizeResetsAtMs, normalizeUtilizationPercent, toUsageWindow, usageFromReport } from './limits'
+import { FALLBACK_WAIT_MS, applyRateLimit, isLimited, limitedUntilFor, migrateUsage, nextUsageReset, normalizeResetsAtMs, normalizeUtilizationPercent, toUsageWindow, usageFromReport } from './limits'
 
 describe('limits', () => {
   it('resetsAt: 초 단위는 ms로, ms 단위는 그대로', () => {
@@ -55,5 +55,34 @@ describe('usageFromReport', () => {
     expect(info).toEqual({ five_hour: { status: 'allowed', resetsAt: Date.parse('2026-11-15T06:10:00.051Z'), utilizationPercent: 38, updatedAt: 5 } })
     expect(usageFromReport(null, 1)).toBeUndefined()
     expect(usageFromReport({ five_hour: { utilization: 1, resets_at: null } }, 1)?.five_hour?.utilizationPercent).toBe(1)
+  })
+})
+
+describe('사용량 유지: 새 값을 못 받으면 마지막 값을 유지한다(R4)', () => {
+  const T = 1_800_000_000_000 // 5시간 구간 초기화 시각(ms)
+  const prev = {
+    five_hour: { status: 'allowed' as const, resetsAt: T + 51, utilizationPercent: 38, updatedAt: 1 }, // 조회값(ISO)은 소수 초까지 있다
+    seven_day: { status: 'allowed' as const, resetsAt: T + 86_400_000, utilizationPercent: 12, updatedAt: 1 }
+  }
+  it('같은 구간(이전 초기화 시각 전) 이벤트에 사용률·초기화 시각이 없으면 이전 값을 유지한다(초 단위 시각과 조금 달라도 같은 구간)', () => {
+    const a = applyRateLimit(prev, { status: 'allowed', rateLimitType: 'five_hour', resetsAt: T / 1000 }, T - 60_000)
+    expect(a?.five_hour).toEqual({ status: 'allowed', resetsAt: T, utilizationPercent: 38, updatedAt: T - 60_000 })
+    const b = applyRateLimit(prev, { status: 'allowed', rateLimitType: 'seven_day' }, T - 60_000)
+    expect(b?.seven_day).toEqual({ status: 'allowed', resetsAt: T + 86_400_000, utilizationPercent: 12, updatedAt: T - 60_000 })
+    expect(b?.five_hour).toBe(prev.five_hour)
+  })
+  it('이전 구간이 끝난 뒤 이벤트에 사용률이 없으면 새 구간이 시작된 것이므로 0%', () => {
+    const a = applyRateLimit(prev, { status: 'allowed', rateLimitType: 'five_hour', resetsAt: (T + 18_000_000) / 1000 }, T + 1000)
+    expect(a?.five_hour).toEqual({ status: 'allowed', resetsAt: T + 18_000_000, utilizationPercent: 0, updatedAt: T + 1000 })
+  })
+  it('한 번도 사용률을 받은 적 없으면 사용률은 비워 둔다', () => {
+    expect(applyRateLimit(undefined, { status: 'allowed', rateLimitType: 'five_hour', resetsAt: T / 1000 }, 1)?.five_hour?.utilizationPercent).toBeUndefined()
+  })
+  it('nextUsageReset: 아직 지나지 않은 구간 초기화 시각 중 가장 빠른 것(재조회 타이머용)', () => {
+    expect(nextUsageReset(prev, T - 1)).toBe(T + 51)
+    expect(nextUsageReset(prev, T + 51)).toBe(T + 86_400_000)
+    expect(nextUsageReset(prev, T + 86_400_000)).toBeUndefined()
+    expect(nextUsageReset({ five_hour: { status: 'allowed', updatedAt: 1 } }, 0)).toBeUndefined()
+    expect(nextUsageReset(undefined, 0)).toBeUndefined()
   })
 })

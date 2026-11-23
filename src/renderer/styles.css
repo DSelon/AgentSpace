@@ -70,7 +70,8 @@ h3 { margin: 0; padding: 12px 14px 8px; font-size: 11px; font-weight: 600; lette
 .usage-refresh { padding: 3px; color: var(--muted); border-color: transparent; background: transparent; }
 .meter-reset { display: flex; align-items: center; justify-content: flex-start; gap: 3px; font-size: 11px; color: var(--muted); margin-left: auto; width: 46px; flex: none; }
 .reset-time { flex: 1; min-width: 0; }
-.reset-time.none { text-align: center; position: relative; top: -2px; }
+/* 사용량 값 칸은 비어 있어도 한 줄 높이를 유지한다(값이 있을 때와 같은 크기·위치) */
+.meter-pct, .usage-chip b, .reset-time { min-height: 1lh; }
 .limit-badge { font-size: 11px; padding: 1px 8px; border-radius: 9px; color: var(--warn); background: var(--warn-tint); }
 
 .body { flex: 1; display: grid; min-height: 0; position: relative; }
@@ -388,7 +389,6 @@ button.danger.solid:hover:not(:disabled) { filter: brightness(1.1); }
 .account-usage { display: flex; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
 .usage-chip { display: inline-flex; gap: 5px; align-items: center; width: 128px; box-sizing: border-box; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); }
 .usage-chip b { margin-left: auto; width: 32px; text-align: center; }
-.usage-chip b.none { position: relative; top: -2px; }
 .chip-reset { flex: none; display: inline-flex; align-items: center; gap: 2px; width: 40px; justify-content: flex-start; }
 .usage-chip b { color: var(--text); font-size: 12px; }
 .usage-chip.mid b { color: var(--warn); }

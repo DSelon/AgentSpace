@@ -228,12 +228,9 @@ export class AccountService {
     this.store.save()
   }
 
-  /** 초기화 시각이 지난 계정의 한도 상태를 해제한다. 계정당 한 번만 onReset이 호출된다. */
+  /** 초기화 시각이 지난 계정의 한도 상태를 해제한다. 계정당 한 번만 onReset이 호출된다. 사용량은 지우지 않는다(지난 구간은 0%로 보이고 재조회로 갱신) */
   clearExpired(now: number, onReset: (a: Account) => void): Account[] {
-    const released = releaseDue(this.list(), now, (a) => {
-      a.usage = undefined // 초기화 후의 값은 다음 이벤트가 올 때까지 알 수 없음
-      onReset(a)
-    })
+    const released = releaseDue(this.list(), now, onReset)
     if (released.length > 0) this.store.save()
     return released
   }

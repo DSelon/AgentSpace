@@ -80,6 +80,20 @@ describe('AccountService.addByLogin', () => {
   })
 })
 
+describe('AccountService.clearExpired', () => {
+  it('한도 초기화 때 한도만 해제하고 사용량은 지우지 않는다(새 값은 재조회로 받는다)', () => {
+    const { store, service } = setup()
+    const usage = { five_hour: { status: 'rejected' as const, resetsAt: 100, utilizationPercent: 100, updatedAt: 1 } }
+    const account = { id: 'a', name: 'a', configDir: 'a', limitedUntil: 100 as number | undefined, usage }
+    store.data.accounts = [account]
+    const seen: string[] = []
+    expect(service.clearExpired(200, (a) => seen.push(a.id)).map((a) => a.id)).toEqual(['a'])
+    expect(seen).toEqual(['a'])
+    expect(account.limitedUntil).toBeUndefined()
+    expect(account.usage).toBe(usage)
+  })
+})
+
 describe('AccountService.reorder', () => {
   it('주어진 순서로 바꾸고 빠진 계정은 뒤에 둔다', () => {
     const { store, service } = setup()
