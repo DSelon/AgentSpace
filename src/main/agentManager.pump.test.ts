@@ -17,6 +17,8 @@ const toolResult = (id: string, content: unknown, parent: string | null = null) 
 /** 다른 에이전트가 SendMessage로 보낸 메시지(replay-user-messages) */
 const peer = (name: string, body: string, parent: string | null = null) => ({ type: 'user', parent_tool_use_id: parent, session_id: SID, origin: { kind: 'peer', from: name, name, body }, message: { role: 'user', content: `<teammate-message teammate_id="${name}">${body}</teammate-message>` } })
 const delta = (text: string, parent: string | null = null) => ({ type: 'stream_event', parent_tool_use_id: parent, session_id: SID, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
+/** 응답 출력 토큰(message_start=새 응답 시작, message_delta=누적) */
+const tokens = (n: number, start: boolean, parent: string | null = null) => ({ type: 'stream_event', parent_tool_use_id: parent, session_id: SID, event: start ? { type: 'message_start', message: { usage: { output_tokens: n } } } : { type: 'message_delta', usage: { output_tokens: n } } })
 const sys = (subtype: string, o: object) => ({ type: 'system', subtype, session_id: SID, ...o })
 const started = (task: string, tool: string, type: string, parent?: string, background = false) =>
   sys('task_started', { task_id: task, tool_use_id: tool, description: type, subagent_type: type, task_type: 'local_agent', is_backgrounded: background, ...(parent ? { parent_task_id: parent } : {}) })
@@ -286,12 +288,12 @@ describe('pump: 프로세스 종료(스트림 끝)', () => {
   })
 })
 
-describe('pump: 현재 동작(기존 문제)', () => {
-  it('현재 동작(기존 문제): result가 오면 아직 도는 백그라운드 서브를 stopped로 표시하고 그 서브의 Write 작업 표시를 지운다', async () => {
+describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)', () => {
+  it('메인 턴이 끝나도 살아 있는 백그라운드 서브는 작업 중이고 그 서브의 Write 작업 표시도 남는다. 서브가 끝나고 목록이 비면 정리한다', async () => {
     let service: FileService | undefined
     const t = fakeSession({ files: (running, st) => (service = new FileService(st, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: running })) })
     const seen: unknown[] = []
-    const look = () => void seen.push([subs(t), service!.marks('p')['src/x.ts']?.workers, t.mgr.runningNames('p')])
+    const look = () => void seen.push([meta(t).status, subs(t), service!.marks('p')['src/x.ts']?.workers, t.mgr.runningNames('p')])
     const write = { file_path: 'src/x.ts', content: 'x' }
     await t.run([
       ...launchBg('tu1', 't1', 'worker', '구현해'),
@@ -302,29 +304,41 @@ describe('pump: 현재 동작(기존 문제)', () => {
       look,
       say('계속 작업', 'tu1'),
       notified('t1', 'tu1', 'completed'),
+      bg(),
       look
     ])
     expect(seen).toEqual([
-      [['t1:running'], ['A'], ['A']],
-      [['t1:stopped'], [], ['A']],
-      [['t1:completed'], [], ['A']]
+      ['running', ['t1:running'], ['A'], ['A']],
+      ['idle', ['t1:running'], ['A'], ['A']],
+      ['idle', ['t1:completed'], [], []]
     ])
     expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'tool(Write)', 'assistant: 계속 작업'])
   })
 
-  it('현재 동작(기존 문제): 새 메시지를 보내면 아직 도는 백그라운드 서브의 목록·대화·연결을 지워 그 서브의 이후 메시지를 버린다', async () => {
+  it('새 메시지를 보내면 끝난 서브만 지우고, 아직 도는 백그라운드 서브는 목록·대화·연결을 유지해 이후 메시지도 그 서브 대화로 간다', async () => {
     const t = fakeSession()
     const seen: unknown[] = []
     const look = () => void seen.push([meta(t).status, subs(t), lines(t.mgr.items('t1')), t.mgr.runningNames('p')])
-    await t.run([...launchBg('tu1', 't1', 'worker', '구현해'), say('작업 1', 'tu1'), ok, look, () => t.mgr.send('a', '다른 질문'), say('작업 2', 'tu1'), notified('t1', 'tu1', 'completed'), look])
-    expect(seen).toEqual([
-      ['idle', ['t1:stopped'], ['peer(A): 구현해', 'assistant: 작업 1'], ['A']],
-      ['running', [], [], ['A']]
+    await t.run([
+      ...launchBg('tu1', 't1', 'worker', '구현해'),
+      callAgent('tu2', 'planner', '계획해'), started('t2', 'tu2', 'planner'), notified('t2', 'tu2', 'completed'),
+      say('작업 1', 'tu1'),
+      ok,
+      look,
+      () => t.mgr.send('a', '다른 질문'),
+      say('작업 2', 'tu1'),
+      notified('t1', 'tu1', 'completed'),
+      look
     ])
-    expect(lines(t.pushed('t1'))).toEqual(['peer(A): 구현해', 'assistant: 작업 1'])
+    expect(seen).toEqual([
+      ['idle', ['t1:running', 't2:completed'], ['peer(A): 구현해', 'assistant: 작업 1'], ['A']],
+      ['running', ['t1:completed'], ['peer(A): 구현해', 'assistant: 작업 1', 'assistant: 작업 2'], ['A']]
+    ])
+    expect(lines(t.pushed('t1'))).toEqual(['peer(A): 구현해', 'assistant: 작업 1', 'assistant: 작업 2'])
+    expect(t.mgr.items('t2')).toEqual([])
   })
 
-  it('현재 동작(기존 문제): 백그라운드 서브가 끝난 뒤 CLI가 스스로 이어 가는 후속 턴은 idle로 보이고 실행 중 이름에서도 빠진다', async () => {
+  it('백그라운드 서브가 끝난 뒤 CLI가 스스로 이어 가는 후속 턴은 메인 출력이 오면 작업 중, result가 오면 휴식 중', async () => {
     const t = fakeSession()
     const seen: unknown[] = []
     const look = () => void seen.push([meta(t).status, t.mgr.runningNames('p')])
@@ -333,12 +347,69 @@ describe('pump: 현재 동작(기존 문제)', () => {
       ok,
       look,
       updated('t1', 'completed'), notified('t1', 'tu1', 'completed'), bg(),
+      look,
       delta('워'), say('워커가 구현을 마쳤습니다'), use('e1', 'Edit', { file_path: 'src/x.ts', old_string: 'a', new_string: 'b' }),
       look,
       ok,
       look
     ])
-    expect(seen).toEqual([['idle', ['A']], ['idle', []], ['idle', []]])
+    expect(seen).toEqual([['idle', ['A']], ['idle', []], ['running', ['A']], ['idle', []]])
     expect(lines(t.mgr.items('a'))).toEqual(['tool(Agent)', 'assistant: 워커가 구현을 마쳤습니다', 'tool(Edit)', EXIT])
+  })
+
+  it('CLI 후속 턴 중에 보낸 메시지는 바로 보내지 않고 대기열에 넣었다가 그 턴의 result 뒤에 보낸다', async () => {
+    const t = fakeSession()
+    const seen: unknown[] = []
+    const look = () => void seen.push([meta(t).status, t.input.push.mock.calls.length])
+    await t.run([ok, delta('후속'), () => t.mgr.send('a', '질문'), look, ok, look, say('답'), ok, look])
+    expect(seen).toEqual([['running', 0], ['running', 1], ['idle', 1]])
+  })
+
+  it('메인 출력의 첫 신호(message_start 토큰)만으로도 작업 중이 되고, 서브 출력은 메인 턴을 시작하지 않는다', async () => {
+    const t = fakeSession()
+    const seen: string[] = []
+    const look = () => void seen.push(meta(t).status)
+    await t.run([...launchBg('tu1', 't1', 'worker', '구현해'), ok, say('서브 작업', 'tu1'), tokens(5, true, 'tu1'), look, tokens(1, true), look])
+    expect(seen).toEqual(['idle', 'running'])
+  })
+
+  it('오류·한도 대기 상태는 메인 출력이 와도 작업 중으로 덮지 않는다', async () => {
+    for (const status of ['error', 'waiting_limit', 'limited']) {
+      const t = fakeSession()
+      const seen: string[] = []
+      await t.run([ok, () => t.store.runtime.set('a', { status }), delta('x'), say('y'), () => void seen.push(meta(t).status)])
+      expect(seen).toEqual([status])
+    }
+  })
+
+  it('끝난 서브가 같은 task_id로 다시 시작되면(SendMessage로 재개) 작업 중으로 돌아가고, 새 호출 id의 메시지도 그 서브 대화로 간다', async () => {
+    const t = fakeSession()
+    const seen: string[][] = []
+    const look = () => void seen.push(subs(t))
+    await t.run([
+      callAgent('tu1', 'worker', '구현해'), started('t1', 'tu1', 'worker'), say('구현 1', 'tu1'), updated('t1', 'completed'), notified('t1', 'tu1', 'completed'),
+      look,
+      use('sm1', 'SendMessage', { to: 't1', message: '추가 작업' }), started('t1', 'sm1', 'worker', undefined, true), bg('t1'),
+      say('구현 2', 'sm1'),
+      look,
+      ok,
+      look,
+      notified('t1', 'sm1', 'completed'), bg(),
+      look
+    ])
+    expect(seen).toEqual([['t1:completed'], ['t1:running'], ['t1:running'], ['t1:completed']])
+    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'assistant: 구현 1', 'assistant: 구현 2'])
+  })
+
+  it('서브 안의 출력 토큰은 그 서브 창으로 보내고 메인 토큰에 섞지 않는다', async () => {
+    const t = fakeSession()
+    await t.run([callAgent('tu1', 'worker', '구현해'), started('t1', 'tu1', 'worker'), tokens(3, true), tokens(7, true, 'tu1'), tokens(20, false, 'tu1'), tokens(9, false), tokens(4, true, 'tu9')])
+    const sent = t.notify.push.mock.calls.map((c) => c[0]).filter((e) => e.type === 'tokens')
+    expect(sent).toEqual([
+      { type: 'tokens', agentId: 'a', tokens: 3, start: true },
+      { type: 'tokens', agentId: 't1', tokens: 7, start: true },
+      { type: 'tokens', agentId: 't1', tokens: 20, start: undefined },
+      { type: 'tokens', agentId: 'a', tokens: 9, start: undefined }
+    ])
   })
 })

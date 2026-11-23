@@ -66,12 +66,13 @@ describe('normalizeSdkMessage', () => {
     expect(normalizeSdkMessage({ ...base, parent_tool_use_id: 'x' })).toEqual([{ kind: 'delta', text: '안', sub: 'x' }])
     expect(normalizeSdkMessage({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start' } })).toEqual([])
   })
-  it('message_start/message_delta의 output_tokens는 outTokens로, 서브에이전트 것은 제외', () => {
+  it('message_start/message_delta의 output_tokens는 outTokens로, 서브에이전트 것은 sub(띄운 도구 호출 id)를 붙인다', () => {
     const start = { type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { usage: { output_tokens: 1 } } } }
     expect(normalizeSdkMessage(start)).toEqual([{ kind: 'outTokens', tokens: 1, start: true }])
     const delta = { type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', usage: { output_tokens: 42 } } }
     expect(normalizeSdkMessage(delta)).toEqual([{ kind: 'outTokens', tokens: 42 }])
-    expect(normalizeSdkMessage({ ...delta, parent_tool_use_id: 'x' })).toEqual([])
+    expect(normalizeSdkMessage({ ...delta, parent_tool_use_id: 'x' })).toEqual([{ kind: 'outTokens', tokens: 42, sub: 'x' }])
+    expect(normalizeSdkMessage({ ...start, parent_tool_use_id: 'x' })).toEqual([{ kind: 'outTokens', tokens: 1, start: true, sub: 'x' }])
   })
   it('assistant: 텍스트와 도구 호출을 순서대로', () => {
     const events = normalizeSdkMessage({

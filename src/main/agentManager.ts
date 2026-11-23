@@ -471,7 +471,7 @@ export class AgentManager {
 
   private beginTurn(loc: Located, s: Session, out: Outgoing): void {
     const { agent } = loc
-    this.subs.clearSubagents(agent.id) // 새 턴: 이전 서브에이전트 목록·대화 초기화
+    this.subs.clearSubagents(agent.id, true) // 새 턴: 끝난 서브에이전트 목록·대화 초기화(아직 도는 백그라운드 서브는 유지)
     s.busy = true
     s.interrupted = false
     this.setStatus(agent.id, 'running')
@@ -494,8 +494,8 @@ export class AgentManager {
   private endTurn(loc: Located, s: Session): void {
     const id = loc.agent.id
     s.busy = false
-    this.files.clearAgent(id)
-    this.subs.stopSubagents(id)
+    // 백그라운드 서브가 살아 있으면 그 서브의 작업 중 표시·파일 작업 표시는 목록이 빌 때(또는 프로세스 종료 때) 정리한다
+    if ((this.backgroundAgents.get(id)?.length ?? 0) === 0) this.finishWork(id)
     if (s.interrupted) {
       s.interrupted = false
       this.item(loc, 'system', '작업을 중단했습니다.')
@@ -505,6 +505,24 @@ export class AgentManager {
     const next = this.queue.get(id)?.shift()
     if (next) this.beginTurn(loc, s, next)
     else if (this.store.runtime.get(id)?.status === 'running') this.setStatus(id, 'idle')
+  }
+
+  /** 턴이 끝나 남은 작업 표시 정리: 아직 '작업 중'인 파일 표시를 지우고 running 서브는 중지로 표시 */
+  private finishWork(id: string): void {
+    this.files.clearAgent(id)
+    this.subs.stopSubagents(id)
+  }
+
+  /**
+   * CLI가 사용자 메시지 없이 스스로 연 턴(백그라운드 작업 완료 알림 뒤 등): 메인 출력이 오면 턴이 시작된 것으로 본다.
+   * 닫는 중·중단 중이거나 오류·한도 대기 표시 중이면 덮지 않는다. 끝은 result의 endTurn이 처리한다.
+   */
+  private selfTurn(id: string, s: Session): void {
+    if (s.busy || s.closing || s.interrupted) return
+    const status = this.store.runtime.get(id)?.status
+    if (status !== undefined && status !== 'idle') return
+    s.busy = true
+    this.setStatus(id, 'running')
   }
 
   /** 프로세스의 출력 스트림을 끝까지 처리한다. 스트림이 끝나면 프로세스가 종료된 것이다. */
@@ -526,15 +544,20 @@ export class AgentManager {
               this.setName(agent, ev.title)
               break
             case 'delta': {
+              if (!ev.sub) this.selfTurn(agent.id, s)
               const target = ev.sub ? this.subs.subIdOf(ev.sub) : agent.id
               if (target) this.notify.push({ type: 'delta', agentId: target, text: ev.text })
               break
             }
-            case 'outTokens':
-              this.notify.push({ type: 'tokens', agentId: agent.id, tokens: ev.tokens, start: ev.start })
+            case 'outTokens': {
+              if (!ev.sub) this.selfTurn(agent.id, s)
+              const target = ev.sub ? this.subs.subIdOf(ev.sub) : agent.id
+              if (target) this.notify.push({ type: 'tokens', agentId: target, tokens: ev.tokens, start: ev.start })
               break
+            }
             case 'text':
             case 'tool': {
+              if (!ev.sub) this.selfTurn(agent.id, s)
               const kind = ev.kind === 'text' ? 'assistant' : 'tool'
               const text = ev.kind === 'text' ? ev.text : ev.summary
               const tool = ev.kind === 'tool' ? ev.name : undefined
@@ -559,6 +582,7 @@ export class AgentManager {
               break
             case 'backgroundAgents':
               this.backgroundAgents.set(agent.id, ev.ids)
+              if (ev.ids.length === 0 && !s.busy) this.finishWork(agent.id) // 턴이 끝난 뒤 마지막 백그라운드 서브가 끝남: 미뤄 둔 정리
               break
             case 'rateLimit':
               this.accounts.updateUsage(account.id, ev.info, Date.now())

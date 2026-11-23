@@ -39,7 +39,18 @@ export class SubagentTracker {
   onSubagent(agentId: string, ev: Extract<AgentEvent, { kind: 'subagent' }>): void {
     const list = this.subagents.get(agentId) ?? []
     if (ev.phase === 'started') {
-      if (list.some((s) => s.id === ev.id)) return
+      const known = list.find((s) => s.id === ev.id)
+      if (known) {
+        // 끝난 서브가 같은 task_id로 다시 시작됨(SendMessage로 재개): 작업 중으로 되돌리고 새 호출 id의 메시지도 귀속한다
+        if (ev.toolUseId && !this.subByTool.has(ev.toolUseId)) {
+          this.subByTool.set(ev.toolUseId, ev.id)
+          this.flushPrompt(ev.toolUseId)
+        }
+        if (known.status === 'running') return
+        known.status = 'running'
+        this.notify.snapshot()
+        return
+      }
       list.push({ id: ev.id, description: ev.description, type: ev.type, status: 'running', parentId: ev.parentId })
       this.subagents.set(agentId, list)
       if (ev.toolUseId) {
@@ -68,11 +79,15 @@ export class SubagentTracker {
     this.subItem(parentTool, 'peer', report, undefined, undefined, promptSender(sub, '서브에이전트'))
   }
 
-  clearSubagents(agentId: string): void {
-    const ids = new Set((this.subagents.get(agentId) ?? []).map((s) => s.id))
+  /** onlyEnded: 끝난 서브만 지우고 아직 도는 서브(백그라운드)는 목록·대화·연결을 남긴다(새 턴) */
+  clearSubagents(agentId: string, onlyEnded = false): void {
+    const list = this.subagents.get(agentId) ?? []
+    const ids = new Set(list.filter((s) => !onlyEnded || s.status !== 'running').map((s) => s.id))
     for (const id of ids) this.subItems.delete(id)
     for (const [tool, id] of this.subByTool) if (ids.has(id)) this.subByTool.delete(tool)
-    this.subagents.delete(agentId)
+    const kept = list.filter((s) => !ids.has(s.id))
+    if (kept.length > 0) this.subagents.set(agentId, kept)
+    else this.subagents.delete(agentId)
   }
 
   /** 서브에이전트 표시 이름(목록과 같은 규칙: type 우선, 없으면 설명). 못 찾으면 '서브에이전트' */
