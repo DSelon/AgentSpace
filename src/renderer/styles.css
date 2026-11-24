@@ -144,12 +144,12 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .status.wait { color: var(--warn); background: var(--warn-tint); }
 .status.error { color: var(--err); background: var(--err-tint); }
 .log-list { scrollbar-gutter: stable; }
-.log-list li.log-item { display: grid; grid-template-columns: 50px 14px minmax(0, 1fr) 74px; align-items: center; gap: 6px; height: 24px; padding: 0 14px; font-size: 11px; white-space: nowrap; border-bottom: 1px solid var(--border-faint); cursor: pointer; }
+.log-list li.log-item { display: grid; grid-template-columns: 50px 14px minmax(0, 1fr) 60px; align-items: center; gap: 6px; height: 24px; padding: 0 14px; font-size: 11px; white-space: nowrap; border-bottom: 1px solid var(--border-faint); cursor: pointer; }
 .log-list li.log-item:nth-child(even) { background: var(--stripe); }
 .log-list li.log-item:hover { background: var(--hover); }
 .log-kind { display: flex; }
 .log-filter { display: flex; gap: 2px; margin-left: auto; }
-.log-head { display: grid; grid-template-columns: 50px 14px minmax(0, 1fr) 74px; gap: 6px; align-items: center; padding: 0 14px; height: 24px; flex: none; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); overflow: hidden; scrollbar-gutter: stable; }
+.log-head { display: grid; grid-template-columns: 50px 14px minmax(0, 1fr) 60px; gap: 6px; align-items: center; padding: 0 14px; height: 24px; flex: none; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); overflow: hidden; scrollbar-gutter: stable; }
 .log-col { white-space: nowrap; display: flex; align-items: center; gap: 1px; min-width: 0; }
 .log-col.c-kind { grid-column: 2 / 4; }
 .log-col .kind { padding: 2px; }
@@ -345,7 +345,7 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .seg button.on, .seg button.on:hover:not(:disabled) { background: var(--select); color: var(--accent); }
 
 /* 파일 디렉토리: 이름 열이 가장 넓고, 좌/우 보조 열은 좁게 */
-.tree-legend, .tree-row { display: grid; grid-template-columns: 50px minmax(0, 1fr) 78px; gap: 6px; }
+.tree-legend, .tree-row { display: grid; grid-template-columns: 46px minmax(0, 1fr) 78px; gap: 6px; }
 .tree-legend { padding: 0 12px 4px 8px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); }
 .tree-legend .end { text-align: right; }
 .tree { flex: 1; overflow: auto; padding: 4px 0; }
@@ -365,7 +365,7 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .tree-menu .tree-menu-item.danger:hover:not(:disabled) { background: var(--err-tint); color: var(--err); }
 .menu-sep { height: 1px; margin: 3px 4px; background: var(--border); }
 .tree-row.active { background: var(--select); border-left-color: var(--accent); }
-.tree-left { color: var(--ok); font-size: 11px; display: flex; align-items: center; justify-content: flex-start; gap: 4px; min-width: 0; overflow: hidden; }
+.tree-left { color: var(--ok); font-size: 11px; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; overflow: hidden; }
 .worker-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; min-width: 24px; height: 24px; padding: 0; box-sizing: border-box; border-radius: 50%; overflow: hidden; background: var(--accent-tint); color: var(--accent); }
 .worker-avatar { font-weight: 600; }
 .worker-avatar.last { opacity: 0.85; }
@@ -579,7 +579,7 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .filter-opt.sub { grid-column: 1 / -1; }
 
 /* 한 파일·폴더에 여러 에이전트: 원형 초상화를 왼쪽으로 일부 겹쳐 쌓는다(겹침 폭은 --stack-overlap) */
-.avatar-stack { --stack-overlap: 12px; display: inline-flex; align-items: center; padding: 1px 0 1px 1px; }
+.avatar-stack { --stack-overlap: 13px; display: inline-flex; align-items: center; padding: 1px 0; }
 .avatar-stack .worker-avatar { position: relative; box-shadow: 0 0 0 1.5px var(--bg); background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--panel); } /* 겹친 칸의 글자가 비치지 않게 불투명 바탕 */
 .avatar-stack .worker-avatar + .worker-avatar { margin-left: calc(-1 * var(--stack-overlap)); }
 .avatar-stack .worker-avatar:nth-child(1) { z-index: 1; }

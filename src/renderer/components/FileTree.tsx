@@ -335,6 +335,7 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
         >
           {hasLast && (
             <>
+              <span className="ago">{formatAgo(mark.lastAt!, now)}</span>
               {mark.lastBy === EXTERNAL_ACTOR ? (
                 <span className="worker-avatar solid"><Icon name="user" size={12} /></span>
               ) : (
@@ -348,7 +349,6 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
                   )
                 })()
               )}
-              <span className="ago">{formatAgo(mark.lastAt!, now)}</span>
             </>
           )}
         </Tip>
