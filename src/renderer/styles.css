@@ -144,12 +144,12 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .status.wait { color: var(--warn); background: var(--warn-tint); }
 .status.error { color: var(--err); background: var(--err-tint); }
 .log-list { scrollbar-gutter: stable; }
-.log-list li.log-item { display: grid; grid-template-columns: 50px 14px minmax(0, 1fr) 60px; align-items: center; gap: 6px; height: 24px; padding: 0 14px; font-size: 11px; white-space: nowrap; border-bottom: 1px solid var(--border-faint); cursor: pointer; }
+.log-list li.log-item { display: grid; grid-template-columns: 50px 14px minmax(0, 1fr) 52px; align-items: center; gap: 6px; height: 24px; padding: 0 14px; font-size: 11px; white-space: nowrap; border-bottom: 1px solid var(--border-faint); cursor: pointer; }
 .log-list li.log-item:nth-child(even) { background: var(--stripe); }
 .log-list li.log-item:hover { background: var(--hover); }
 .log-kind { display: flex; }
 .log-filter { display: flex; gap: 2px; margin-left: auto; }
-.log-head { display: grid; grid-template-columns: 50px 14px minmax(0, 1fr) 60px; gap: 6px; align-items: center; padding: 0 14px; height: 24px; flex: none; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); overflow: hidden; scrollbar-gutter: stable; }
+.log-head { display: grid; grid-template-columns: 50px 14px minmax(0, 1fr) 52px; gap: 6px; align-items: center; padding: 0 14px; height: 24px; flex: none; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); overflow: hidden; scrollbar-gutter: stable; }
 .log-col { white-space: nowrap; display: flex; align-items: center; gap: 1px; min-width: 0; }
 .log-col.c-kind { grid-column: 2 / 4; }
 .log-col .kind { padding: 2px; }
