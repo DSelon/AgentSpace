@@ -276,7 +276,7 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .msg .msg-table th:last-child { border-top-right-radius: 7px; }
 .msg .msg-table .md-table-key :is(th, td):first-child { min-width: 0; }
 .tool-name { color: var(--accent); font-weight: 600; }
-.msg.tool { white-space: normal; padding: 5px 10px; }
+.msg.tool { align-self: flex-start; white-space: normal; padding: 5px 10px; }
 .msg.tool button.tool-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; line-height: 1.55; }
 .msg.tool button.tool-head:hover:not(:disabled) { background: transparent; }
 .tool-caret { flex: none; color: var(--faint); transition: transform 0.12s; }
@@ -297,7 +297,6 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .msg-row { display: flex; align-items: flex-end; gap: 6px; }
 .msg-row.user { flex-direction: row-reverse; }
 .msg-row > .msg { min-width: 0; align-self: auto; }
-.msg-row > .msg.assistant { flex-grow: 1; } /* 행으로 감싸기 전처럼 최대 폭(85%)까지 채운다 */
 .msg-time { flex: none; font-size: 10.5px; line-height: 1.2; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .composer-box { position: relative; border-top: 1px solid var(--border); background: var(--panel); }
 .composer-box.drop { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-tint); }
@@ -378,7 +377,7 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .name-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .caret { display: flex; transition: transform 0.12s; color: var(--muted); }
 .caret.open { transform: rotate(90deg); }
-.tree-right { color: var(--muted); font-size: 11px; display: flex; justify-content: flex-end; gap: 4px; min-width: 0; }
+.tree-right { color: var(--muted); font-size: 11px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
 .tree-right .ago { flex: none; color: var(--text); opacity: 0.75; }
 
 .tooltip { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: 6px; min-width: 120px; max-width: 280px; padding: 7px 10px; background: var(--panel); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow); pointer-events: none; white-space: normal; text-align: left; }
