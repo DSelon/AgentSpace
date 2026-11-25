@@ -1,8 +1,7 @@
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { createRequire } from 'node:module'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { resolveClaudePath } from './claudePath'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { randomUUID } from 'node:crypto'
 import { releaseDue } from '../core/resets'
@@ -12,23 +11,6 @@ import type { Store } from './store'
 
 /** 구독 계정 로그인이 API 키/토큰 환경변수에 가려지지 않도록, 에이전트와 CLI 실행 환경에서 제거할 변수 */
 const AUTH_ENV_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']
-
-/**
- * claude 실행 파일 위치. PATH에 없어도 되도록 순서대로 찾는다:
- * 1) Agent SDK가 번들한 바이너리(에이전트 실행과 같은 버전) 2) 설치 경로(~/.local/bin) 3) PATH의 'claude'
- */
-export function resolveClaudePath(): string {
-  const exe = process.platform === 'win32' ? 'claude.exe' : 'claude'
-  try {
-    const pkg = createRequire(import.meta.url).resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/package.json`)
-    const bundled = path.join(path.dirname(pkg), exe)
-    if (fs.existsSync(bundled)) return bundled
-  } catch {
-    // 번들 패키지가 없으면 다음 후보
-  }
-  const installed = path.join(os.homedir(), '.local', 'bin', exe)
-  return fs.existsSync(installed) ? installed : 'claude'
-}
 
 export class AccountService {
   private pending: { cancelled: boolean; child?: ChildProcess } | undefined
@@ -187,7 +169,7 @@ export class AccountService {
       await new Promise(() => undefined)
     })()
     fs.mkdirSync(this.accountsRoot, { recursive: true })
-    const q = query({ prompt: idle, options: { cwd: this.accountsRoot, env: this.envFor(account), persistSession: false } })
+    const q = query({ prompt: idle, options: { cwd: this.accountsRoot, env: this.envFor(account), persistSession: false, pathToClaudeCodeExecutable: resolveClaudePath() } })
     let timer: NodeJS.Timeout | undefined
     try {
       const report = await Promise.race([

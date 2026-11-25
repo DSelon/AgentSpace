@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { query, type EffortLevel, type Options, type PermissionMode, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { InputStream } from '../core/inputStream'
+import { resolveClaudePath } from './claudePath'
 import { killTree, killTreeSync } from './processTree'
 import { buildContent } from '../core/attachments'
 import { decideOnLimit } from '../core/limitFlow'
@@ -210,6 +211,7 @@ export class AgentManager {
           : this.approvals.request(agent.id, tool, input, { signal: o.signal, suggestions: o.suggestions }),
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       abortController: abort,
+      pathToClaudeCodeExecutable: resolveClaudePath(),
       // 프로세스를 직접 띄워 PID를 알아 둔다(종료 때 자식까지 확실히 정리하기 위해)
       spawnClaudeCodeProcess: (o) => {
         const child = spawn(o.command, o.args, { cwd: o.cwd, env: o.env as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, signal: o.signal })

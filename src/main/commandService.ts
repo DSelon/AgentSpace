@@ -1,4 +1,5 @@
 import { query } from '@anthropic-ai/claude-agent-sdk'
+import { resolveClaudePath } from './claudePath'
 import type { CommandInfo } from '../shared/types'
 
 const TTL_MS = 60_000
@@ -17,7 +18,7 @@ export class CommandService {
     const idle = (async function* (): AsyncGenerator<never> {
       await new Promise(() => undefined)
     })()
-    const q = query({ prompt: idle, options: { cwd: project, env, persistSession: false } })
+    const q = query({ prompt: idle, options: { cwd: project, env, persistSession: false, pathToClaudeCodeExecutable: resolveClaudePath() } })
     let timer: NodeJS.Timeout | undefined
     try {
       const commands = await Promise.race([
