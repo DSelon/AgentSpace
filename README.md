@@ -1,10 +1,10 @@
 # AgentSpace
 
-Claude Code 에이전트를 프로젝트(폴더)별로 여러 개 띄워 두고, 파일 작업 현황을 한눈에 보며, 계정 사용량 한도(전환·대기·재개)를 자동으로 처리하는 Electron 데스크톱 앱입니다. 자세한 요구사항은 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)를 참고하세요.
+Claude Code 에이전트를 프로젝트(폴더)별로 여러 개 띄워 두고, 파일 작업 현황을 한눈에 보며, 계정 사용량 한도(전환·대기·재개)를 자동으로 처리하는 Electron 데스크톱 앱입니다.
 
 ## 설치
 
-### 설치 프로그램(Windows x64)
+### 설치 프로그램 (Windows x64)
 
 저장소에서 설치 프로그램을 빌드합니다.
 
@@ -22,36 +22,51 @@ npm run dist
 ## 사전 준비
 
 - Node.js 22.12 이상 또는 24.x, npm
-- 계정 로그인(`claude auth login`, 계정별 `CLAUDE_CONFIG_DIR`)과 에이전트 실행에는 Agent SDK에 포함된 `claude` 바이너리를 쓰므로 별도 설치가 필요 없습니다. 번들이 없을 때만 `~/.local/bin`, PATH 순으로 찾습니다.
+- 별도의 `claude` CLI 설치는 필요 없습니다. 계정 로그인(`claude auth login`, 계정별 `CLAUDE_CONFIG_DIR`)과 에이전트 실행에 Agent SDK에 포함된 `claude` 바이너리를 씁니다.
+- 번들이 없을 때만 `~/.local/bin`, PATH 순으로 찾습니다.
 
 ## 사용법
 
-- 프로젝트(폴더)를 등록하면 그 프로젝트의 에이전트 목록, 활동 로그, 파일 디렉토리가 표시됩니다.
-- 프로젝트 하나에서 에이전트를 여러 개 실행할 수 있고, 중앙 영역에서 에이전트 대화와 파일 보기·편집을 탭으로 전환합니다.
-- Claude 구독 계정을 여러 개 등록하면, 사용량 한도에 도달했을 때 등록 순서대로 다음 계정으로 전환하고 대화 문맥은 그대로 이어갑니다. 모든 계정이 소진되면 가장 빠른 초기화 시각까지 기다린 뒤 작업을 재개합니다. 자동 전환과 자동 재개는 설정에서 켜고 끌 수 있습니다.
-- 앱 데이터(프로젝트 목록, 에이전트 대화, 활동 로그, 계정 폴더)는 Electron `userData` 아래에 저장하며 프로젝트 폴더에는 쓰지 않습니다.
+### 프로젝트와 에이전트
+
+- 프로젝트(폴더)를 등록하면 해당 프로젝트의 에이전트 목록, 활동 로그, 파일 디렉토리가 표시됩니다.
+- 프로젝트 하나에서 에이전트를 여러 개 실행할 수 있습니다.
+- 중앙 영역에서 에이전트 대화와 파일 보기·편집을 탭으로 전환합니다.
+
+### 계정과 사용량 한도
+
+- Claude 구독 계정을 여러 개 등록할 수 있습니다.
+- 한도에 도달하면 등록 순서대로 다음 계정으로 전환하며, 대화 문맥은 그대로 이어집니다.
+- 모든 계정이 소진되면 가장 빠른 초기화 시각까지 기다린 뒤 작업을 재개합니다.
+- 자동 전환과 자동 재개는 설정에서 각각 켜고 끌 수 있습니다.
+
+### 데이터 저장 위치
+
+앱 데이터(프로젝트 목록, 에이전트 대화, 활동 로그, 계정 폴더)는 Electron `userData` 아래에 저장하며 프로젝트 폴더에는 쓰지 않습니다.
 
 ## 개발
 
-```
-npm install        # 의존성 설치(버전은 package.json에 고정)
-npm run dev        # 개발 실행
-npm run typecheck  # 타입 검사
-npm test           # 단위 테스트(vitest)
-npm run build      # 빌드(out/)
-npm start          # 빌드 결과 미리보기 실행
-npm run dist       # Windows NSIS 설치 프로그램 생성(dist/)
-```
+| 명령 | 설명 |
+|---|---|
+| `npm install` | 의존성 설치(버전은 package.json에 고정) |
+| `npm run dev` | 개발 실행 |
+| `npm run typecheck` | 타입 검사 |
+| `npm test` | 단위 테스트(vitest) |
+| `npm run build` | 빌드(`out/`) |
+| `npm start` | 빌드 결과 미리보기 실행 |
+| `npm run dist` | Windows NSIS 설치 프로그램 생성(`dist/`) |
 
 기여할 때는 `npm run typecheck`와 `npm test`를 통과시키고, 커밋 메시지는 [source/git-commit-message-convention.md](source/git-commit-message-convention.md)를 따릅니다.
 
 ## 구조
 
-- `src/core/` Electron과 무관한 순수 로직(한도 상태머신, 계정 순서 선택, 경로 검증, SDK 메시지 변환)과 테스트
-- `src/main/` 메인 프로세스(저장소, 계정, 에이전트 매니저, 파일 서비스, IPC)
-- `src/preload/` contextBridge로 `window.api` 노출
-- `src/renderer/` React UI
-- `src/shared/` 공용 타입·IPC 계약
+| 경로 | 내용 |
+|---|---|
+| `src/core/` | Electron과 무관한 순수 로직(한도 상태머신, 계정 순서 선택, 경로 검증, SDK 메시지 변환)과 테스트 |
+| `src/main/` | 메인 프로세스(저장소, 계정, 에이전트 매니저, 파일 서비스, IPC) |
+| `src/preload/` | contextBridge로 `window.api` 노출 |
+| `src/renderer/` | React UI |
+| `src/shared/` | 공용 타입·IPC 계약 |
 
 ## 라이선스
 
