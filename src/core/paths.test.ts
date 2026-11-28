@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { encodeCwd, fileLinkCandidates, isIgnoredRel, isInside, matchesProjectDirName, resolveInside, validateEntryName, copyName, toProjectRel, resolveImageRel } from './paths'
+import { encodeCwd, fileLinkCandidates, isHeavyRel, isIgnoredRel, isInside, matchesProjectDirName, resolveInside, validateEntryName, copyName, toProjectRel, resolveImageRel } from './paths'
 
 const root = path.resolve('proj-root')
 
@@ -58,6 +58,14 @@ describe('isIgnoredRel', () => {
     expect(isIgnoredRel('node_modules/x/y.js')).toBe(true)
     expect(isIgnoredRel('a/.git/config')).toBe(true)
     expect(isIgnoredRel('src/a.ts')).toBe(false)
+  })
+})
+
+describe('isHeavyRel', () => {
+  it('node_modules·.git 자신과 그 안만 해당하고 out·dist 등은 아니다', () => {
+    expect(isHeavyRel('node_modules')).toBe(true)
+    expect(isHeavyRel('a/.git/config')).toBe(true)
+    expect(isHeavyRel('dist/a.js')).toBe(false)
   })
 })
 

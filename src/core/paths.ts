@@ -39,7 +39,13 @@ export function matchesProjectDirName(dirName: string, cwd: string): boolean {
 
 const IGNORED_DIRS = new Set(['node_modules', '.git', 'out', 'dist', '.next', '.cache'])
 
-/** 파일 트리/감시에서 제외할 경로인지(상대 경로, '/' 구분) */
+/** 파일 트리가 내용을 미리 읽지 않고(펼칠 때 읽음), 변경 이력도 남기지 않는 큰 폴더 */
+const HEAVY_DIRS = new Set(['node_modules', '.git'])
+export const isHeavyDirName = (name: string): boolean => HEAVY_DIRS.has(name)
+/** 경로(상대, '/' 구분)가 큰 폴더이거나 그 안인지 */
+export const isHeavyRel = (rel: string): boolean => rel.split('/').some(isHeavyDirName)
+
+/** 파일 감시에서 제외할 경로인지(상대 경로, '/' 구분) */
 export function isIgnoredRel(rel: string): boolean {
   return rel.split('/').some((seg) => IGNORED_DIRS.has(seg))
 }

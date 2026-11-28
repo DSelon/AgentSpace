@@ -9,19 +9,17 @@
   color-scheme: dark;
 
   /* 면 */
-  --bg: #0e1410; /* 대화·파일 본문(가장 어두운 바탕) */
-  --panel: #171f19; /* 상단 바·머리글·팝업 */
-  --side-left: #1d2920; /* 에이전트 목록 */
-  --side-right: #141c17; /* 파일 디렉토리 */
-  --panel2: #26322a;
-  --panel-sunken: #101612;
-  --hover: #2b3a30;
-  --active: #33463a;
+  --bg: #111713;
+  --panel: #171f19;
+  --panel2: #202a23;
+  --panel-sunken: #141b16;
+  --hover: #243029;
+  --active: #2c3a31;
   --select: #1f3526;
   --stripe: rgba(200, 240, 210, 0.035);
   --stripe-code: rgba(200, 240, 210, 0.022);
-  --bubble: #25342a;
-  --bubble-border: #3a4f3f;
+  --bubble: #1a231d;
+  --bubble-border: #2b392f;
   --peer-bg: #26281a;
   --peer-border: #4a4a2a;
   --peer-label: #d6c97a;
@@ -107,19 +105,17 @@
 :root[data-theme='light'] {
   color-scheme: light;
 
-  --bg: #e9eee4; /* 대화·파일 본문(말풍선이 떠 보이게 한 단계 어둡게) */
-  --panel: #ffffff; /* 상단 바·머리글·팝업 */
-  --side-left: #d9e3d3; /* 에이전트 목록 */
-  --side-right: #f4f7f0; /* 파일 디렉토리 */
-  --panel2: #e1e9dc;
-  --panel-sunken: #cbd8c4;
-  --hover: #cfdcc8;
-  --active: #c3d3bb;
+  --bg: #f4f6f0;
+  --panel: #ffffff;
+  --panel2: #ecf1e8;
+  --panel-sunken: #f1f4ed;
+  --hover: #e6ede2;
+  --active: #d9e4d4;
   --select: #dbe9d7;
   --stripe: rgba(20, 60, 30, 0.04);
   --stripe-code: rgba(20, 60, 30, 0.025);
   --bubble: #ffffff;
-  --bubble-border: #c5d1be;
+  --bubble-border: #d3dccd;
   --peer-bg: #f3efd9;
   --peer-border: #dcd29f;
   --peer-label: #7a6414;

@@ -247,6 +247,10 @@ const impl: InvokeApi = {
     return project ? files.tree(project) : []
   },
 
+  async fileChildren(rel) {
+    return files.children(requireProject(), rel)
+  },
+
   async readFile(rel) {
     return files.read(requireProject(), rel)
   },

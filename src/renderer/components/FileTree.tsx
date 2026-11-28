@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import type { Actor, AgentMeta, FileMark, FileNode, Provider } from '../../shared/types'
 import { actorKey, actorLabel, EXTERNAL_ACTOR } from '../../core/actor'
 import { promptSender } from '../../core/promptSender'
 import { formatAgo, formatWhen } from '../format'
 import { lastMarkRows } from '../treeMarks'
 import { visibleActiveRel } from '../treeActive'
+import { graftLazy, pendingLazy } from '../treeGraft'
 import { useDialogs } from './Dialogs'
 import { Icon, type IconName } from './Icons'
 import { Initials } from './Initials'
@@ -83,7 +84,10 @@ function NameInput({ initial, isDir, onSubmit, onCancel }: { initial: string; is
 }
 
 export function FileTree({ agents, marks, version, now, activeRel, showSelection, hasProject, onOpen, hasDirtyUnder, onMoved, onRemoved }: Props) {
-  const [tree, setTree] = useState<FileNode[]>([])
+  const [baseTree, setTree] = useState<FileNode[]>([])
+  /** 펼쳐서 읽은 지연 폴더(node_modules·.git 등)의 내용 */
+  const [lazyKids, setLazyKids] = useState<Record<string, FileNode[]>>({})
+  const loadingLazy = useRef(new Set<string>())
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<Menu>()
   const [edit, setEdit] = useState<Edit>()
@@ -100,10 +104,30 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
   useEffect(() => {
     if (!hasProject) {
       setTree([])
+      setLazyKids({})
       return
     }
-    void window.api.fileTree().then(setTree)
+    void window.api.fileTree().then((t) => {
+      setTree(t)
+      // 구조가 바뀌었을 수 있으니 이미 읽은 지연 폴더도 다시 읽는다(그동안은 이전 내용을 보여 준다)
+      for (const rel of Object.keys(lazyRef.current)) void window.api.fileChildren(rel).then((kids) => setLazyKids((prev) => (rel in prev ? { ...prev, [rel]: kids } : prev)))
+    })
   }, [version, hasProject])
+
+  const lazyRef = useRef(lazyKids)
+  lazyRef.current = lazyKids
+  const tree = useMemo(() => graftLazy(baseTree, lazyKids), [baseTree, lazyKids])
+  // 펼친 지연 폴더는 처음 펼칠 때 내용을 읽는다
+  useEffect(() => {
+    for (const rel of pendingLazy(tree, expanded, lazyKids)) {
+      if (loadingLazy.current.has(rel)) continue
+      loadingLazy.current.add(rel)
+      void window.api
+        .fileChildren(rel)
+        .then((kids) => setLazyKids((prev) => ({ ...prev, [rel]: kids })))
+        .finally(() => loadingLazy.current.delete(rel))
+    }
+  }, [tree, expanded, lazyKids])
 
   useEffect(() => setClearedActive(false), [activeRel])
 

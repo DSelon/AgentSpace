@@ -311,6 +311,8 @@ export interface FileNode {
   rel: string
   isDir: boolean
   children?: FileNode[]
+  /** 폴더이고 아직 내용을 읽지 않음(node_modules·.git처럼 큰 폴더). 펼칠 때 fileChildren으로 읽는다 */
+  lazy?: boolean
 }
 
 export interface FileMark {
@@ -394,6 +396,8 @@ export interface InvokeApi {
   stopAgent(id: string): Promise<void>
   agentItems(id: string): Promise<ChatItem[]>
   fileTree(): Promise<FileNode[]>
+  /** 지연 폴더(lazy)의 한 층. 하위 폴더도 lazy */
+  fileChildren(rel: string): Promise<FileNode[]>
   readFile(rel: string): Promise<FileReadResult>
   writeFile(rel: string, content: string): Promise<void>
   /** 저장된 열린 탭. 사라진 에이전트·파일은 뺀다. 없으면 undefined */
@@ -444,6 +448,7 @@ export const API_METHODS = [
   'stopAgent',
   'agentItems',
   'fileTree',
+  'fileChildren',
   'readFile',
   'writeFile',
   'getTabs',
