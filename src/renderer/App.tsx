@@ -12,7 +12,7 @@ import { AvatarColorContext } from './components/Initials'
 import { TopBar } from './components/TopBar'
 import { subAsAgent } from './format'
 import { useTheme } from './theme'
-import { treeActiveRel } from './treeActive'
+import { listSelectedId, treeActiveRel } from './treeActive'
 import { removeOpenFiles } from './removeOpenFiles'
 
 type DialogKind = 'settings' | 'accounts' | null
@@ -278,7 +278,7 @@ export default function App() {
     <div className="app">
       <TopBar snap={snap} now={now} refreshing={refreshing} onRefresh={refreshAccount} onOpenSettings={() => setDialog('settings')} onOpenAccounts={() => setDialog('accounts')} />
       <div ref={bodyRef} className={`body ${layout}`} style={bodyStyle}>
-        <LeftPanel snap={snap} selectedId={activeAgent} onSelect={pickAgent} />
+        <LeftPanel snap={snap} selectedId={listSelectedId(shown, activeAgent)} onSelect={pickAgent} />
         <main className="center">
           <TabBar
             agents={tabAgents}

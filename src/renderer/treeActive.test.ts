@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { treeActiveRel, visibleActiveRel } from './treeActive'
+import { listSelectedId, treeActiveRel, visibleActiveRel } from './treeActive'
 
 describe('treeActiveRel', () => {
   it('파일 탭이 보이면 활성 파일을 표시한다', () => {
@@ -19,5 +19,22 @@ describe('visibleActiveRel', () => {
   })
   it('해제하지 않았으면 그대로 표시한다', () => {
     expect(visibleActiveRel('a.ts', false)).toBe('a.ts')
+  })
+})
+
+describe('listSelectedId', () => {
+  it('대화 탭이 보이면 선택 에이전트(서브 포함)를 표시한다', () => {
+    expect(listSelectedId('chat', 'a1')).toBe('a1')
+    expect(listSelectedId('chat', 'sub1')).toBe('sub1')
+  })
+  it('파일 탭이 보이면 표시하지 않는다', () => {
+    expect(listSelectedId('file', 'a1')).toBeUndefined()
+  })
+  it('같은 선택값으로 대화 탭에 돌아오면 복원된다', () => {
+    expect(listSelectedId('file', 'a1')).toBeUndefined()
+    expect(listSelectedId('chat', 'a1')).toBe('a1')
+  })
+  it('보이는 탭이 없으면 표시하지 않는다', () => {
+    expect(listSelectedId(undefined, 'a1')).toBeUndefined()
   })
 })

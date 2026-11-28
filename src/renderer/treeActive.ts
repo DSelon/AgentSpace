@@ -7,3 +7,8 @@ export function treeActiveRel(shown: 'chat' | 'file' | undefined, activeFile: st
 export function visibleActiveRel(activeRel: string | undefined, cleared: boolean): string | undefined {
   return cleared ? undefined : activeRel
 }
+
+/** 에이전트 목록에 선택 표시할 항목: 대화 탭이 보이는 동안만 마지막 선택 에이전트를 표시한다(상태는 유지). */
+export function listSelectedId(shown: 'chat' | 'file' | undefined, activeAgent: string | undefined): string | undefined {
+  return shown === 'chat' ? activeAgent : undefined
+}
