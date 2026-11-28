@@ -1,12 +1,23 @@
 // main / preload / renderer가 함께 쓰는 타입. 런타임 코드는 두지 않는다(상수 제외).
 
+/** 에이전트를 실행하는 제공자. 계정 목록·활성 계정·한도 상태·자동 전환/재개 설정이 제공자별로 따로 있다 */
+export type Provider = 'claude' | 'codex'
+
+export const PROVIDERS: readonly Provider[] = ['claude', 'codex']
+
+export const PROVIDER_LABEL: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex' }
+
 export interface Settings {
-  /** 한도 도달 시 등록 순서대로 다른 계정으로 자동 전환 */
+  /** (Claude) 한도 도달 시 등록 순서대로 다른 계정으로 자동 전환 */
   autoSwitch: boolean
-  /** 한도 초기화 시 작업 자동 재개 */
+  /** (Claude) 한도 초기화 시 작업 자동 재개 */
   autoResume: boolean
-  /** 계정 전환/자동 재개 때 에이전트에 보내는 메시지 */
+  /** (Claude) 계정 전환/자동 재개 때 에이전트에 보내는 메시지 */
   resumeMessage: string
+  /** Codex 전용: 위 세 값과 같은 뜻이며 Codex 계정·에이전트에만 적용된다 */
+  codexAutoSwitch: boolean
+  codexAutoResume: boolean
+  codexResumeMessage: string
   /** 화면 테마. system은 OS 설정을 따른다 */
   theme: ThemeSetting
   /** 가로: 좌·중·우 3열, 세로: 상·중·하, 자동: 창 가로세로 비율로 전환 */
@@ -30,6 +41,9 @@ export const DEFAULT_SETTINGS: Settings = {
   autoSwitch: true,
   autoResume: true,
   resumeMessage: '사용량 한도 때문에 작업이 중단되었습니다. 이어서 계속 진행해 주세요.',
+  codexAutoSwitch: true,
+  codexAutoResume: true,
+  codexResumeMessage: '사용량 한도 때문에 작업이 중단되었습니다. 이어서 계속 진행해 주세요.',
   theme: 'system',
   layout: 'horizontal',
   panelSizes: {}
@@ -55,7 +69,7 @@ export type UsageInfo = Partial<Record<UsageWindowKey, UsageWindow>>
 export interface Account {
   id: string
   name: string
-  /** CLAUDE_CONFIG_DIR로 쓰는 계정 전용 폴더(앱 데이터 아래) */
+  /** CLAUDE_CONFIG_DIR(Codex는 CODEX_HOME)로 쓰는 계정 전용 폴더(앱 데이터 아래) */
   configDir: string
   email?: string
   loggedIn?: boolean
@@ -119,6 +133,8 @@ export interface SubagentMeta {
 export interface AgentMeta {
   id: string
   name: string
+  /** 이 에이전트를 실행하는 제공자. 서브에이전트는 부모의 제공자를 따른다 */
+  provider: Provider
   /** 이번 실행의 서브에이전트. 실행 중이 아니면 마지막 실행의 결과가 남아 있다 */
   subagents: SubagentMeta[]
   status: AgentStatus
@@ -137,11 +153,11 @@ export interface AgentMeta {
   contextPercent?: number
   /** 컨텍스트 최대 토큰. 모르면 없음 */
   contextMax?: number
-  /** 선택된 모델 별칭(MODEL_CHOICES). 고른 적이 없으면 DEFAULT_MODEL. 다음 실행부터 적용 */
+  /** 선택된 모델(Claude: MODEL_CHOICES 별칭, Codex: model/list의 id). 고른 적이 없으면 제공자 기본값. 다음 실행부터 적용 */
   modelSetting: string
-  /** 선택된 추론 강도(EFFORT_LEVELS). 고른 적이 없으면 DEFAULT_EFFORT. 다음 실행부터 적용 */
+  /** 선택된 추론 강도(Claude: EFFORT_LEVELS, Codex: 모델이 지원하는 값). 고른 적이 없으면 제공자 기본값. 다음 실행부터 적용 */
   effortSetting: string
-  /** 선택된 권한 모드(PERMISSION_MODES의 id). 고른 적이 없으면 DEFAULT_PERMISSION. 실행 중이면 즉시 적용 */
+  /** 선택된 권한 모드(Claude: PERMISSION_MODES, Codex: CODEX_PERMISSION_MODES의 id). 고른 적이 없으면 기본값. 실행 중이면 즉시(Codex는 다음 턴부터) 적용 */
   permissionSetting: string
   /** 사용자 승인을 기다리는 도구 호출 요청(오래된 순) */
   approvals?: ApprovalRequest[]
@@ -206,6 +222,35 @@ export const PERMISSION_MODES = [
 export type PermissionModeId = (typeof PERMISSION_MODES)[number]['id']
 export const DEFAULT_PERMISSION: PermissionModeId = 'auto'
 
+/**
+ * Codex 권한 모드 선택지. app-server의 승인 정책(approvalPolicy)과 샌드박스(sandbox)를 묶은 것이다.
+ * 위험 전체 접근(danger-full-access)·승인 없음(never)은 두지 않는다.
+ */
+export const CODEX_PERMISSION_MODES = [
+  { id: 'auto', label: '자동', desc: '작업 폴더 안에서 편집·실행하고, 그 밖은 확인합니다', approval: 'on-request', sandbox: 'workspace-write' },
+  { id: 'default', label: '수동', desc: '신뢰하지 않는 명령은 항상 확인합니다', approval: 'untrusted', sandbox: 'workspace-write' },
+  { id: 'readOnly', label: '읽기 전용', desc: '파일을 읽기만 하고 변경은 확인합니다', approval: 'on-request', sandbox: 'read-only' }
+] as const
+export const DEFAULT_CODEX_PERMISSION = 'auto'
+
+/** 제공자별 권한 모드 선택지와 기본값 */
+export function permissionModesOf(provider: Provider): readonly { id: string; label: string; desc: string }[] {
+  return provider === 'codex' ? CODEX_PERMISSION_MODES : PERMISSION_MODES
+}
+export function defaultPermissionOf(provider: Provider): string {
+  return provider === 'codex' ? DEFAULT_CODEX_PERMISSION : DEFAULT_PERMISSION
+}
+
+/** Codex model/list의 한 모델(숨김 제외) */
+export interface CodexModelInfo {
+  id: string
+  name: string
+  /** 이 모델이 지원하는 추론 강도 */
+  efforts: string[]
+  defaultEffort: string
+  isDefault: boolean
+}
+
 /** 에이전트 설정 변경. null은 기본값으로 되돌림, 생략한 키는 그대로 */
 export interface AgentPatch {
   avatarFg?: string | null
@@ -230,6 +275,8 @@ export interface ActivityEntry {
   text: string
   /** 최상위 에이전트 이름(서브에이전트가 한 일도 그 부모 에이전트 이름) */
   agentName: string
+  /** 기록 당시 그 에이전트의 제공자(에이전트가 지워져도 아이콘이 남도록). 예전 기록·사용자가 한 일은 없음 */
+  provider?: Provider
   /** 서브에이전트가 한 일이면 그 서브에이전트 이름. 예전 기록·에이전트가 직접 한 일은 없음 */
   sub?: string
 }
@@ -261,10 +308,16 @@ export interface FileMark {
 
 export interface Snapshot {
   settings: Settings
+  /** Claude 계정(목록·활성 계정·한도 상태는 Codex와 완전히 분리) */
   accounts: Account[]
   activeAccountId?: string
   /** 계정 추가(브라우저 로그인) 진행 중 */
   addingAccount: boolean
+  codexAccounts: Account[]
+  activeCodexAccountId?: string
+  addingCodexAccount: boolean
+  /** Codex가 제공하는 모델 목록(아직 못 불러왔으면 빈 목록) */
+  codexModels: CodexModelInfo[]
   projects: string[]
   currentProject?: string
   agents: AgentMeta[]
@@ -301,13 +354,13 @@ export interface InvokeApi {
   removeProject(path: string): Promise<void>
   setSettings(patch: Partial<Settings>): Promise<void>
   /** 로그인을 시작하고 끝날 때까지 기다린다. 성공하면 undefined, 실패면 사유, 취소면 빈 문자열 */
-  addAccount(): Promise<string | undefined>
-  cancelAddAccount(): Promise<void>
-  reorderAccounts(ids: string[]): Promise<void>
+  addAccount(provider?: Provider): Promise<string | undefined>
+  cancelAddAccount(provider?: Provider): Promise<void>
+  reorderAccounts(ids: string[], provider?: Provider): Promise<void>
   refreshAccount(id: string): Promise<void>
   switchAccount(id: string): Promise<void>
   removeAccount(id: string): Promise<void>
-  createAgent(name: string): Promise<string>
+  createAgent(name: string, provider?: Provider): Promise<string>
   renameAgent(id: string, name: string): Promise<void>
   deleteAgent(id: string): Promise<void>
   updateAgent(id: string, patch: AgentPatch): Promise<void>

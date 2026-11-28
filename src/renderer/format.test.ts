@@ -124,12 +124,16 @@ describe('subagentName', () => {
 })
 
 describe('subAsAgent', () => {
-  const agent = (name: string, over: Partial<AgentMeta> = {}): AgentMeta => ({ id: name, name, subagents: [], status: 'idle', modelSetting: 'opus', effortSetting: 'medium', permissionSetting: 'auto', ...over })
+  const agent = (name: string, over: Partial<AgentMeta> = {}): AgentMeta => ({ id: name, name, provider: 'claude', subagents: [], status: 'idle', modelSetting: 'opus', effortSetting: 'medium', permissionSetting: 'auto', ...over })
   it('초상화 색은 부모를 따른다(서브 이름이 다른 에이전트와 같아도)', () => {
     const parent = agent('작업', { avatarFg: 'red', avatarBg: 'blue' })
     const other = agent('기획', { avatarFg: 'green' })
     const s = subAsAgent({ id: 's1', type: other.name, description: '', status: 'running' }, parent)
     expect(s).toMatchObject({ id: 's1', parent: '작업', name: '기획', avatarFg: 'red', avatarBg: 'blue', status: 'running' })
+  })
+  it('서브에이전트는 부모의 제공자를 따른다', () => {
+    const s = subAsAgent({ id: 's1', description: '조사', status: 'running' }, agent('작업', { provider: 'codex' }))
+    expect(s.provider).toBe('codex')
   })
   it('부모가 기본색이면 서브도 기본색', () => {
     const s = subAsAgent({ id: 's1', description: '조사', status: 'completed' }, agent('작업'))

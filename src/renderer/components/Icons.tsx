@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { PROVIDER_LABEL, type Provider } from '../../shared/types'
 
 const paths: Record<string, ReactNode> = {
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
@@ -136,6 +137,30 @@ export function Icon({ name, size = 14, className }: { name: IconName; size?: nu
   return (
     <svg className={className ? `icon ${className}` : 'icon'} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {paths[name]}
+    </svg>
+  )
+}
+
+const providerPaths: Record<Provider, ReactNode> = {
+  // 임시 마크: Claude는 방사형 별(여덟 갈래), Codex는 둥근 구름 안의 프롬프트(>_). 이미지로 바꿀 때는 이 컴포넌트만 고치면 된다
+  claude: <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" />,
+  codex: (
+    <>
+      <path d="M8 18.5a4.5 4.5 0 0 1-.7-8.95A5.5 5.5 0 0 1 17.9 8.3 5 5 0 0 1 17 18.5z" />
+      <path d="m9.5 11.5 2.5 2-2.5 2M13.5 15.5h2" />
+    </>
+  )
+}
+
+/**
+ * 제공자(Claude Code, Codex) 아이콘. 모든 화면이 이 컴포넌트 하나만 쓴다. 색은 currentColor이고, tint면 제공자 고유 색을 쓴다.
+ */
+export function ProviderIcon({ provider, size = 14, tint, className }: { provider: Provider; size?: number; tint?: boolean; className?: string }) {
+  const cls = ['icon', 'provider-icon', provider, tint ? 'tint' : '', className].filter(Boolean).join(' ')
+  return (
+    <svg className={cls} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={PROVIDER_LABEL[provider]}>
+      <title>{PROVIDER_LABEL[provider]}</title>
+      {providerPaths[provider]}
     </svg>
   )
 }

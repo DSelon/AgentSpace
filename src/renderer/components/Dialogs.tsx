@@ -1,9 +1,9 @@
 import { actorLabel } from '../../core/actor'
 import { createContext, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import type { Account, ActivityEntry, LayoutSetting, Settings, Snapshot, ThemeSetting } from '../../shared/types'
+import { PROVIDER_LABEL, type Account, type ActivityEntry, type LayoutSetting, type Provider, type Settings, type Snapshot, type ThemeSetting } from '../../shared/types'
 import { accountLabel, levelClass, LOG_KINDS, usageView } from '../format'
-import { Icon, type IconName } from './Icons'
-import { Initials } from './Initials'
+import { Icon, ProviderIcon, type IconName } from './Icons'
+import { Initials, ProviderMark } from './Initials'
 
 const modalStack: object[] = [] // 겹쳐 열린 모달 중 맨 위 것만 Esc로 닫는다
 export const modalOpen = (): boolean => modalStack.length > 0
@@ -91,7 +91,7 @@ export function LogDialog({ entry, onClose }: { entry: ActivityEntry; onClose():
       </div>
       <div className="detail-meta">
         <span><Icon name="clock" />{new Date(entry.ts).toLocaleString()}</span>
-        <span><Initials name={entry.sub ?? entry.agentName} colorOf={entry.agentName} />{actorLabel(entry)}</span>
+        <span><Initials name={entry.sub ?? entry.agentName} colorOf={entry.agentName} /><ProviderMark name={entry.agentName} provider={entry.provider} size={13} />{actorLabel(entry)}</span>
       </div>
     </Modal>
   )
@@ -124,6 +124,7 @@ function Segmented<T extends string>({ items, value, onChange }: { items: { valu
 export function SettingsDialog({ settings, onClose }: { settings: Settings; onClose(): void }) {
   const api = window.api
   const [message, setMessage] = useState(settings.resumeMessage)
+  const [codexMessage, setCodexMessage] = useState(settings.codexResumeMessage)
   const set = (patch: Partial<Settings>): void => void api.setSettings(patch)
 
   return (
@@ -136,18 +137,36 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
         <span><Icon name="columns" />레이아웃</span>
         <Segmented items={LAYOUTS} value={settings.layout} onChange={(layout) => set({ layout })} />
       </div>
-      <label className="check">
-        <input type="checkbox" checked={settings.autoSwitch} onChange={(e) => set({ autoSwitch: e.target.checked })} />
-        자동 계정 전환
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={settings.autoResume} onChange={(e) => set({ autoResume: e.target.checked })} />
-        자동 작업 재개
-      </label>
-      <label className="field">
-        자동 재개 메시지
-        <textarea value={message} onChange={(e) => setMessage(e.target.value)} onBlur={() => message.trim() && set({ resumeMessage: message.trim() })} />
-      </label>
+      <fieldset className="setting-group claude">
+        <legend><ProviderIcon provider="claude" size={15} tint />{PROVIDER_LABEL.claude}</legend>
+        <label className="check">
+          <input type="checkbox" checked={settings.autoSwitch} onChange={(e) => set({ autoSwitch: e.target.checked })} />
+          자동 계정 전환
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={settings.autoResume} onChange={(e) => set({ autoResume: e.target.checked })} />
+          자동 작업 재개
+        </label>
+        <label className="field">
+          자동 재개 메시지
+          <textarea value={message} onChange={(e) => setMessage(e.target.value)} onBlur={() => message.trim() && set({ resumeMessage: message.trim() })} />
+        </label>
+      </fieldset>
+      <fieldset className="setting-group codex">
+        <legend><ProviderIcon provider="codex" size={15} tint />{PROVIDER_LABEL.codex}</legend>
+        <label className="check">
+          <input type="checkbox" checked={settings.codexAutoSwitch} onChange={(e) => set({ codexAutoSwitch: e.target.checked })} />
+          자동 계정 전환
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={settings.codexAutoResume} onChange={(e) => set({ codexAutoResume: e.target.checked })} />
+          자동 작업 재개
+        </label>
+        <label className="field">
+          자동 재개 메시지
+          <textarea value={codexMessage} onChange={(e) => setCodexMessage(e.target.value)} onBlur={() => codexMessage.trim() && set({ codexResumeMessage: codexMessage.trim() })} />
+        </label>
+      </fieldset>
     </Modal>
   )
 }
@@ -166,7 +185,18 @@ const UsageChips = ({ account, now }: { account: Account; now: number }) => (
   </span>
 )
 
-export function AccountDialog({ snap, now, refreshing, onRefresh, onClose }: { snap: Snapshot; now: number; refreshing: string[]; onRefresh(id: string): void; onClose(): void }) {
+interface SectionProps {
+  provider: Provider
+  accounts: Account[]
+  activeId: string | undefined
+  adding: boolean
+  now: number
+  refreshing: string[]
+  onRefresh(id: string): void
+}
+
+/** 한 제공자의 계정 목록(순서 끌기, 전환, 새로고침, 제거)과 추가 버튼. 제공자마다 목록·활성 계정이 따로다 */
+function AccountSection({ provider, accounts: saved, activeId, adding, now, refreshing, onRefresh }: SectionProps) {
   const api = window.api
   const [notice, setNotice] = useState<string>()
   const [order, setOrder] = useState<string[]>() // 드래그 중/저장 반영 전의 표시 순서
@@ -174,17 +204,17 @@ export function AccountDialog({ snap, now, refreshing, onRefresh, onClose }: { s
   const rows = useRef(new Map<string, HTMLLIElement>())
   const run = (p: Promise<unknown>): void => void p.catch((e: Error) => setNotice(e.message))
 
-  const savedIds = snap.accounts.map((a) => a.id).join(',')
+  const savedIds = saved.map((a) => a.id).join(',')
   useEffect(() => {
     if (!dragId && order?.join(',') === savedIds) setOrder(undefined)
   }, [savedIds, order, dragId])
 
-  const accounts = order ? order.flatMap((id) => snap.accounts.find((a) => a.id === id) ?? []) : snap.accounts
+  const accounts = order ? order.flatMap((id) => saved.find((a) => a.id === id) ?? []) : saved
 
   // 순서가 바뀌면 DOM 노드가 이동해 포인터 캡처가 풀리므로, 이동/종료는 window에서 받는다.
   const dragStart = (e: PointerEvent<HTMLElement>, id: string): void => {
     e.preventDefault() // 드래그 중 텍스트 선택 방지
-    let current = snap.accounts.map((a) => a.id)
+    let current = saved.map((a) => a.id)
     setDragId(id)
     setOrder(current)
     const move = (ev: globalThis.PointerEvent): void => {
@@ -204,7 +234,7 @@ export function AccountDialog({ snap, now, refreshing, onRefresh, onClose }: { s
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
       setDragId(undefined)
-      if (current.join(',') !== savedIds) run(api.reorderAccounts(current).catch((e) => { setOrder(undefined); throw e }))
+      if (current.join(',') !== savedIds) run(api.reorderAccounts(current, provider).catch((e) => { setOrder(undefined); throw e }))
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -213,11 +243,12 @@ export function AccountDialog({ snap, now, refreshing, onRefresh, onClose }: { s
 
   const add = (): void => {
     setNotice(undefined)
-    void api.addAccount().then((err) => setNotice(err || undefined)).catch((e: Error) => setNotice(e.message))
+    void api.addAccount(provider).then((err) => setNotice(err || undefined)).catch((e: Error) => setNotice(e.message))
   }
 
   return (
-    <Modal title="계정" wide onClose={onClose}>
+    <section className={`acct-sec ${provider}`}>
+      <h4 className="acct-title"><ProviderIcon provider={provider} size={16} tint />{PROVIDER_LABEL[provider]}</h4>
       <ul className="account-list">
         {accounts.map((a, i) => (
           <li key={a.id} ref={(el) => { if (el) rows.current.set(a.id, el); else rows.current.delete(a.id) }} className={a.id === dragId ? 'dragging' : undefined}>
@@ -231,11 +262,11 @@ export function AccountDialog({ snap, now, refreshing, onRefresh, onClose }: { s
             <span className="account-order">{i + 1}</span>
             <span className="account-name" title={accountLabel(a)}>
               <span className="ellipsis">{a.loggedIn ? accountLabel(a) : a.name}</span>
-              {a.id === snap.activeAccountId && <em>사용 중</em>}
+              {a.id === activeId && <em>사용 중</em>}
               {!a.loggedIn && <small className="warn">로그인 필요</small>}
             </span>
             <UsageChips account={a} now={now} />
-            <button title="전환" disabled={a.id === snap.activeAccountId} onClick={() => run(api.switchAccount(a.id))}><Icon name="swap" />전환</button>
+            <button title="전환" disabled={a.id === activeId} onClick={() => run(api.switchAccount(a.id))}><Icon name="swap" />전환</button>
             <button className="icon-btn" title="새로고침" aria-label="새로고침" disabled={refreshing.includes(a.id)} onClick={() => onRefresh(a.id)}><Icon name="refresh" className={refreshing.includes(a.id) ? 'spin' : undefined} /></button>
             <button className="icon-btn danger" title="제거" aria-label="제거" onClick={() => run(api.removeAccount(a.id))}><Icon name="trash" /></button>
           </li>
@@ -243,16 +274,26 @@ export function AccountDialog({ snap, now, refreshing, onRefresh, onClose }: { s
         {accounts.length === 0 && <li className="muted"><Icon name="user" />&nbsp;없음</li>}
       </ul>
       <div className="add-row">
-        {snap.addingAccount ? (
+        {adding ? (
           <>
             <button className="primary" disabled><Icon name="refresh" className="spin" />로그인 중</button>
-            <button className="icon-btn" title="취소" aria-label="취소" onClick={() => run(api.cancelAddAccount())}><Icon name="close" /></button>
+            <button className="icon-btn" title="취소" aria-label="취소" onClick={() => run(api.cancelAddAccount(provider))}><Icon name="close" /></button>
           </>
         ) : (
           <button className="primary" onClick={add}><Icon name="plus" />추가</button>
         )}
       </div>
       {notice && <p className="notice">{notice}</p>}
+    </section>
+  )
+}
+
+export function AccountDialog({ snap, now, refreshing, onRefresh, onClose }: { snap: Snapshot; now: number; refreshing: string[]; onRefresh(id: string): void; onClose(): void }) {
+  return (
+    <Modal title="계정" wide onClose={onClose}>
+      <AccountSection provider="claude" accounts={snap.accounts} activeId={snap.activeAccountId} adding={snap.addingAccount} now={now} refreshing={refreshing} onRefresh={onRefresh} />
+      <hr className="acct-divider" />
+      <AccountSection provider="codex" accounts={snap.codexAccounts} activeId={snap.activeCodexAccountId} adding={snap.addingCodexAccount} now={now} refreshing={refreshing} onRefresh={onRefresh} />
     </Modal>
   )
 }

@@ -41,6 +41,9 @@ export class SubagentTracker {
     if (ev.phase === 'started') {
       const known = list.find((s) => s.id === ev.id)
       if (known) {
+        // 먼저 만들어진 항목(설명이 비어 있던 것)은 뒤늦게 온 설명·종류로 채운다
+        if (!known.description && ev.description) known.description = ev.description
+        if (!known.type && ev.type) known.type = ev.type
         // 끝난 서브가 같은 task_id로 다시 시작됨(SendMessage로 재개): 작업 중으로 되돌리고 새 호출 id의 메시지도 귀속한다
         if (ev.toolUseId && !this.subByTool.has(ev.toolUseId)) {
           this.subByTool.set(ev.toolUseId, ev.id)

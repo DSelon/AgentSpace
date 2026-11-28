@@ -219,7 +219,7 @@ export default function App() {
       .finally(() => setRefreshing((l) => l.filter((x) => x !== id)))
   }
 
-  const avatarColors = useMemo(() => new Map((snap?.agents ?? []).map((a) => [a.name, { fg: a.avatarFg, bg: a.avatarBg }])), [snap?.agents])
+  const avatarColors = useMemo(() => new Map((snap?.agents ?? []).map((a) => [a.name, { fg: a.avatarFg, bg: a.avatarBg, provider: a.provider }])), [snap?.agents])
   if (!snap) return <div className="loading">…</div>
 
   const layout = resolveLayout(snap.settings.layout, win.w, win.h)

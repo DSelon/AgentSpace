@@ -6,22 +6,48 @@ import { query } from '@anthropic-ai/claude-agent-sdk'
 import { randomUUID } from 'node:crypto'
 import { releaseDue } from '../core/resets'
 import { applyRateLimit, limitedUntilFor, usageFromReport, type RawRateLimit } from '../core/limits'
-import type { Account } from '../shared/types'
+import type { Account, Provider, UsageInfo } from '../shared/types'
 import type { Store } from './store'
 
 /** 구독 계정 로그인이 API 키/토큰 환경변수에 가려지지 않도록, 에이전트와 CLI 실행 환경에서 제거할 변수 */
 const AUTH_ENV_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']
 
+/** 로그인 진행 상태. 취소하면 cancelled가 서고 child를 끝낸다(Codex는 onCancel로 로그인 취소 요청) */
+export interface PendingLogin {
+  cancelled: boolean
+  child?: ChildProcess
+  onCancel?: () => void
+}
+
+/**
+ * 계정 목록·활성 계정·한도 상태를 관리한다. provider별로 저장 위치가 따로라(Claude: accounts, Codex: codexAccounts) 두 서비스는 서로 영향을 주지 않는다.
+ * Codex는 CodexAccountService가 로그인·상태·사용량 조회만 바꾼다.
+ */
 export class AccountService {
-  private pending: { cancelled: boolean; child?: ChildProcess } | undefined
+  private pending: PendingLogin | undefined
 
   constructor(
-    private store: Store,
-    private accountsRoot: string
+    protected store: Store,
+    protected accountsRoot: string,
+    readonly provider: Provider = 'claude'
   ) {}
 
   list(): Account[] {
-    return this.store.data.accounts
+    return this.provider === 'codex' ? (this.store.data.codexAccounts ??= []) : this.store.data.accounts
+  }
+
+  private setList(accounts: Account[]): void {
+    if (this.provider === 'codex') this.store.data.codexAccounts = accounts
+    else this.store.data.accounts = accounts
+  }
+
+  private get activeId(): string | undefined {
+    return this.provider === 'codex' ? this.store.data.activeCodexAccountId : this.store.data.activeAccountId
+  }
+
+  private set activeId(id: string | undefined) {
+    if (this.provider === 'codex') this.store.data.activeCodexAccountId = id
+    else this.store.data.activeAccountId = id
   }
 
   get(id: string): Account | undefined {
@@ -29,7 +55,7 @@ export class AccountService {
   }
 
   active(): Account | undefined {
-    return this.get(this.store.data.activeAccountId ?? '') ?? undefined
+    return this.get(this.activeId ?? '') ?? undefined
   }
 
   /** 계정 전용 환경변수: CLAUDE_CONFIG_DIR로 로그인/세션 저장소를 분리한다. */
@@ -40,7 +66,7 @@ export class AccountService {
   }
 
   /** 앱이 만든 계정 폴더만 삭제한다(그 안의 로그인 정보도 함께 사라짐). */
-  private removeDir(configDir: string): void {
+  protected removeDir(configDir: string): void {
     const root = path.resolve(this.accountsRoot)
     const dir = path.resolve(configDir)
     if (path.dirname(dir) === root) fs.rmSync(dir, { recursive: true, force: true })
@@ -49,16 +75,16 @@ export class AccountService {
   remove(id: string): void {
     const account = this.get(id)
     if (!account) return
-    const accounts = this.store.data.accounts
+    const accounts = this.list()
     accounts.splice(accounts.indexOf(account), 1)
-    if (this.store.data.activeAccountId === id) this.store.data.activeAccountId = accounts[0]?.id
+    if (this.activeId === id) this.activeId = accounts[0]?.id
     this.removeDir(account.configDir)
     this.store.save()
   }
 
   setActive(id: string): void {
     if (!this.get(id)) throw new Error('존재하지 않는 계정입니다.')
-    this.store.data.activeAccountId = id
+    this.activeId = id
     this.store.save()
   }
 
@@ -67,7 +93,7 @@ export class AccountService {
     const byId = new Map(this.list().map((a) => [a.id, a]))
     const next = ids.flatMap((id) => byId.get(id) ?? [])
     for (const a of this.list()) if (!ids.includes(a.id)) next.push(a)
-    this.store.data.accounts = next
+    this.setList(next)
     this.store.save()
   }
 
@@ -84,18 +110,13 @@ export class AccountService {
     if (this.pending) return '이미 로그인 중입니다.'
     const id = randomUUID()
     const configDir = path.join(this.accountsRoot, id)
-    const pending: { cancelled: boolean; child?: ChildProcess } = { cancelled: false }
+    const pending: PendingLogin = { cancelled: false }
     this.pending = pending
     fs.mkdirSync(configDir, { recursive: true })
     const candidate: Account = { id, name: '', configDir }
     onChange()
     try {
-      const started = await new Promise<string | undefined>((resolve) => {
-        const child = spawn(resolveClaudePath(), ['auth', 'login'], { env: this.envFor(candidate), windowsHide: true, stdio: 'ignore' })
-        pending.child = child
-        child.once('error', (e) => resolve(`claude를 실행할 수 없습니다: ${e.message}`))
-        child.once('exit', () => resolve(undefined))
-      })
+      const started = await this.runLogin(candidate, pending)
       if (pending.cancelled) {
         this.removeDir(configDir)
         return ''
@@ -113,8 +134,8 @@ export class AccountService {
       let n = 1
       while (used.has(`계정 ${n}`)) n++
       const account: Account = { id, name: `계정 ${n}`, configDir, email: status.email, loggedIn: true }
-      this.store.data.accounts.push(account)
-      if (!this.store.data.activeAccountId) this.store.data.activeAccountId = id
+      this.list().push(account)
+      if (!this.activeId) this.activeId = id
       this.store.save()
       return undefined
     } catch (e) {
@@ -130,10 +151,21 @@ export class AccountService {
     if (!this.pending) return
     this.pending.cancelled = true
     this.pending.child?.kill()
+    this.pending.onCancel?.()
+  }
+
+  /** 브라우저 로그인을 실행하고 끝날 때까지 기다린다. 성공 undefined, 실패 사유(성공 여부는 호출한 쪽이 상태 조회로 판정) */
+  protected runLogin(candidate: Account, pending: PendingLogin): Promise<string | undefined> {
+    return new Promise((resolve) => {
+      const child = spawn(resolveClaudePath(), ['auth', 'login'], { env: this.envFor(candidate), windowsHide: true, stdio: 'ignore' })
+      pending.child = child
+      child.once('error', (e) => resolve(`claude를 실행할 수 없습니다: ${e.message}`))
+      child.once('exit', () => resolve(undefined))
+    })
   }
 
   /** `claude auth status`(JSON)로 로그인 여부와 표시용 이메일만 읽는다. */
-  private queryStatus(account: Account): Promise<{ loggedIn: boolean; email?: string } | undefined> {
+  protected queryStatus(account: Account): Promise<{ loggedIn: boolean; email?: string } | undefined> {
     return new Promise((resolve) => {
       execFile(resolveClaudePath(), ['auth', 'status'], { env: this.envFor(account), windowsHide: true, timeout: 20000 }, (error, stdout) => {
         try {
@@ -189,6 +221,14 @@ export class AccountService {
       clearTimeout(timer)
       q.close()
     }
+  }
+
+  /** 이미 정규화된 사용량(Codex)을 구간별로 덮어쓴다 */
+  setUsage(id: string, usage: UsageInfo): void {
+    const account = this.get(id)
+    if (!account) return
+    account.usage = { ...account.usage, ...usage }
+    this.store.save()
   }
 
   markLimited(id: string, resetsAtMs: number | undefined, now: number): number {

@@ -1,6 +1,7 @@
 import { useState, type PointerEvent } from 'react'
 import type { AgentMeta } from '../../shared/types'
 import { Icon } from './Icons'
+import { ProviderMark } from './Initials'
 import { statusView } from '../format'
 
 export type Row = 'chat' | 'file'
@@ -80,6 +81,7 @@ export function TabBar(p: Props) {
           return (
             <div key={a.id} data-tab={a.id} className={cls} title={a.name} onPointerDown={(e) => startDrag(e, a.id, p.openAgents, p.onReorderAgents)} onClick={() => p.onPickAgent(a.id)} onAuxClick={(e) => e.button === 1 && p.onCloseAgent(a.id)}>
               {(() => { const s = statusView(a.status, a.awaiting); return <span className={`tab-status ${s.tone}`} title={s.label} /> })()}
+              <ProviderMark provider={a.provider} />
               <span className="tab-label">{a.name}</span>
               <button className="icon-btn tab-close" title="닫기" aria-label="닫기" onClick={(e) => { e.stopPropagation(); p.onCloseAgent(a.id) }}><Icon name="close" size={12} /></button>
             </div>

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { query, type EffortLevel, type Options, type PermissionMode, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { AgentEvent } from '../core/sdkMessages'
 import { InputStream } from '../core/inputStream'
 import { resolveClaudePath } from './claudePath'
 import { killTree, killTreeSync } from './processTree'
@@ -12,14 +13,16 @@ import { nextResetAt } from '../core/resets'
 import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
 import { normalizeSdkMessage } from '../core/sdkMessages'
-import { AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, DEFAULT_PERMISSION, EFFORT_LEVELS, MODEL_CHOICES, PERMISSION_MODES, type Account, type Actor, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent } from '../shared/types'
+import { AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, MODEL_CHOICES, defaultPermissionOf, permissionModesOf, type CodexModelInfo, type Provider, type Account, type Actor, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
 import { promptSender } from '../core/promptSender'
 import { AwaitingTracker, buildToolHooks } from './toolHooks'
 import { ApprovalQueue } from './approvals'
 import { QuestionQueue } from './questions'
-import { hasSession, transferSession } from './sessionTransfer'
+import { hasCodexSession, hasSession, transferCodexSession, transferSession } from './sessionTransfer'
+import { CodexQuery } from './codex/session'
+import { CodexRpc, spawnCodexTransport } from './codex/rpc'
 import type { AgentRecord, Store } from './store'
 import { SubagentTracker } from './subagentTracker'
 
@@ -34,12 +37,22 @@ interface Outgoing {
   attachments: Attachment[]
 }
 
-/** 에이전트 1개당 상시 실행되는 claude 프로세스(스트리밍 입력 query 1개) */
+/** 두 제공자(Claude Query, CodexQuery)의 세션이 함께 가진 부분. 출력 스트림을 읽고 중단·종료·설정 변경을 한다 */
+interface SessionQuery extends AsyncIterable<unknown> {
+  interrupt(): Promise<unknown>
+  close(): void
+  getContextUsage(opts?: { detail: 'summary' }): Promise<{ percentage?: number; maxTokens?: number }>
+}
+
+/** 에이전트 1개당 상시 실행되는 프로세스(Claude: claude 프로세스의 스트리밍 입력 query, Codex: codex app-server 연결) */
 interface Session {
+  provider: Provider
   account: Account
-  q: Query
+  q: SessionQuery
+  /** Codex 세션이면 같은 객체(q)를 Codex 전용 메서드로 다룬다 */
+  codex?: CodexQuery
   input: InputStream<SDKUserMessage>
-  proc: { child?: ChildProcess }
+  proc: { child?: ChildProcess; pid?: number }
   /** 한 턴(사용자 메시지 1개 → result)이 진행 중 */
   busy: boolean
   /** 중단(interrupt)을 요청했고 결과를 기다리는 중 */
@@ -49,6 +62,7 @@ interface Session {
   dirs: Set<string>
 }
 
+const CLIENT_VERSION = '1.0.0'
 const MAX_TIMER_MS = 2 ** 31 - 1
 const START_STAGGER_MS = 150
 const INTERRUPT_GRACE_MS = 8000
@@ -67,6 +81,8 @@ export class AgentManager {
   /** 에이전트별 살아 있는 백그라운드 서브에이전트 id(background_tasks_changed마다 교체). 프로세스가 끝나거나 닫히면 비운다 */
   private backgroundAgents = new Map<string, string[]>()
   private resetTimer: NodeJS.Timeout | undefined
+  /** Codex 도구 항목 id -> 파일 추적기에 알린 호출 id들(항목이 끝나면 함께 끝낸다) */
+  private codexTools = new Map<string, string[]>()
   /** 도구 사용 승인 요청 대기열(canUseTool). 대기 중이면 에이전트 표시를 '승인 대기'로 바꾼다 */
   private approvals = new ApprovalQueue((id) => {
     this.setAwaiting(id, this.approvals.list(id).length > 0 || this.questions.list(id).length > 0)
@@ -78,13 +94,56 @@ export class AgentManager {
     this.notify.snapshot()
   })
 
+  /** Codex가 제공하는 모델 목록(model/list). 비어 있으면 서버 기본값만 쓴다 */
+  private codexModels: CodexModelInfo[] = []
+
   constructor(
     private store: Store,
     private accounts: AccountService,
     private files: FileService,
-    private notify: { snapshot(): void; push(e: PushEvent): void }
+    private notify: { snapshot(): void; push(e: PushEvent): void },
+    /** Codex 계정. 없으면 Codex 에이전트는 시작하지 않는다 */
+    private codexAccounts?: AccountService,
+    /** codex app-server 연결을 연다(테스트는 가짜 서버로 바꾼다) */
+    private connectCodex: (env: NodeJS.ProcessEnv, cwd: string) => CodexRpc = (env, cwd) => new CodexRpc(spawnCodexTransport(env, cwd))
   ) {
     this.subs = new SubagentTracker(notify)
+  }
+
+  setCodexModels(models: CodexModelInfo[]): void {
+    this.codexModels = models
+    this.notify.snapshot()
+  }
+
+  private providerOf(agent: AgentRecord): Provider {
+    return agent.provider ?? 'claude'
+  }
+
+  /** 제공자별 계정 서비스(Claude와 Codex는 목록·활성 계정·한도 상태가 따로다) */
+  private accountsOf(provider: Provider): AccountService | undefined {
+    return provider === 'codex' ? this.codexAccounts : this.accounts
+  }
+
+  private autoSwitchOf(provider: Provider): boolean {
+    const s = this.store.data.settings
+    return provider === 'codex' ? s.codexAutoSwitch : s.autoSwitch
+  }
+
+  private autoResumeOf(provider: Provider): boolean {
+    const s = this.store.data.settings
+    return provider === 'codex' ? s.codexAutoResume : s.autoResume
+  }
+
+  private resumeMessageOf(provider: Provider): string {
+    const s = this.store.data.settings
+    return provider === 'codex' ? s.codexResumeMessage : s.resumeMessage
+  }
+
+  /** 모델을 고른 적이 없을 때 선택되어 있는 모델과 추론 강도 */
+  private defaultsOf(agent: AgentRecord): { model: string; effort: string } {
+    if (this.providerOf(agent) === 'claude') return { model: DEFAULT_MODEL, effort: DEFAULT_EFFORT }
+    const m = this.codexModels.find((x) => x.id === agent.modelSetting) ?? this.codexModels.find((x) => x.isDefault) ?? this.codexModels[0]
+    return { model: m?.id ?? '', effort: m?.defaultEffort ?? '' }
   }
 
   // ---------- 조회/관리 ----------
@@ -92,7 +151,8 @@ export class AgentManager {
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      return { id: a.id, name: a.name, subagents: this.subs.list(a.id), status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatarFg: a.avatarFg, avatarBg: a.avatarBg, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? DEFAULT_MODEL, effortSetting: a.effortSetting ?? DEFAULT_EFFORT, permissionSetting: a.permissionSetting ?? DEFAULT_PERMISSION, approvals: this.approvals.list(a.id), questions: this.questions.list(a.id) }
+      const def = this.defaultsOf(a)
+      return { id: a.id, name: a.name, provider: this.providerOf(a), subagents: this.subs.list(a.id), status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatarFg: a.avatarFg, avatarBg: a.avatarBg, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? def.model, effortSetting: a.effortSetting ?? def.effort, permissionSetting: a.permissionSetting ?? defaultPermissionOf(this.providerOf(a)), approvals: this.approvals.list(a.id), questions: this.questions.list(a.id) }
     })
   }
 
@@ -116,9 +176,9 @@ export class AgentManager {
     return this.subs.items(agentId) ?? this.store.findAgent(agentId)?.agent.items ?? []
   }
 
-  create(project: string, name: string): string {
+  create(project: string, name: string, provider: Provider = 'claude'): string {
     const list = this.store.agentsOf(project)
-    const agent: AgentRecord = { id: randomUUID(), name: name.trim() || `에이전트 ${list.length + 1}`, items: [] }
+    const agent: AgentRecord = { id: randomUUID(), name: name.trim() || `에이전트 ${list.length + 1}`, provider, items: [] }
     list.push(agent)
     this.store.save()
     this.notify.snapshot()
@@ -150,11 +210,11 @@ export class AgentManager {
     }
   }
 
-  /** 수동 계정 전환 시: 모든 에이전트를 새로 시작한다. 작업 중이던 에이전트는 중단된다. */
-  restartAll(): void {
+  /** 수동 계정 전환 시: 그 제공자의 모든 에이전트를 새로 시작한다(다른 제공자는 그대로). 작업 중이던 에이전트는 중단된다. */
+  restartAll(provider: Provider = 'claude'): void {
     for (const project of this.store.data.projects) {
       for (const agent of this.store.agentsOf(project)) {
-        this.restartSession({ project, agent })
+        if (this.providerOf(agent) === provider) this.restartSession({ project, agent })
       }
     }
   }
@@ -179,8 +239,10 @@ export class AgentManager {
   private startSession(loc: Located): boolean {
     const { agent, project } = loc
     if (this.sessions.has(agent.id)) return false
-    const account = this.accounts.active()
+    const provider = this.providerOf(agent)
+    const account = this.accountsOf(provider)?.active()
     if (!account || !account.loggedIn || !fs.existsSync(project)) return false
+    if (provider === 'codex') return this.startCodexSession(loc, account)
     this.prepareSession(loc, account)
     agent.lastAccountId = account.id
 
@@ -201,7 +263,7 @@ export class AgentManager {
       includePartialMessages: true,
       // 서브에이전트의 대화(텍스트)를 받는다. 이것이 없으면 손자 이상(서브가 띄운 서브)의 메시지는 아예 오지 않아 대화·모델이 비어 있다.
       forwardSubagentText: true,
-      permissionMode: (agent.permissionSetting ?? DEFAULT_PERMISSION) as PermissionMode,
+      permissionMode: (agent.permissionSetting ?? defaultPermissionOf("claude")) as PermissionMode,
       allowedTools: ['Read', 'Glob', 'Grep'],
       // 승인이 필요한 도구 호출은 대화 창에 승인 요청으로 올린다(수동=모든 변경, 편집 자동 수락=편집 외, 자동=분류기가 못 정한 것).
       // 질문 도구(AskUserQuestion)는 질문 카드로 답을 받는다. ExitPlanMode(계획 승인)는 일반 승인 요청으로 보인다.
@@ -220,7 +282,7 @@ export class AgentManager {
       },
       hooks: buildToolHooks(this.files, project, agent, (level) => this.setEffort(agent, level), (subId, level) => this.subs.setSubEffort(agent.id, subId, level), awaiting)
     }
-    const session: Session = { account, q: query({ prompt: input, options }), input, proc: holder, busy: false, interrupted: false, closing: false, dirs: new Set() }
+    const session: Session = { provider: 'claude', account, q: query({ prompt: input, options }), input, proc: holder, busy: false, interrupted: false, closing: false, dirs: new Set() }
     this.sessions.set(agent.id, session)
     this.store.save()
     this.fallbackAuto(loc, session)
@@ -233,14 +295,15 @@ export class AgentManager {
    * 확인되면 이번 프로세스만 수동(default)으로 바꾸고 알린다. 저장값은 그대로 둔다. 확인에 실패하면 아무것도 하지 않는다.
    */
   private fallbackAuto(loc: Located, s: Session): void {
-    if ((loc.agent.permissionSetting ?? DEFAULT_PERMISSION) !== 'auto') return
+    if (s.provider !== 'claude' || (loc.agent.permissionSetting ?? defaultPermissionOf('claude')) !== 'auto') return
     const alias = loc.agent.modelSetting ?? DEFAULT_MODEL
-    void s.q
+    const q = s.q as Query
+    void q
       .supportedModels()
       .then((models) => {
         const m = models.find((x) => x.value === alias)
-        if (m?.supportsAutoMode !== false || this.sessions.get(loc.agent.id) !== s || (loc.agent.permissionSetting ?? DEFAULT_PERMISSION) !== 'auto') return
-        void s.q.setPermissionMode('default').catch(() => undefined)
+        if (m?.supportsAutoMode !== false || this.sessions.get(loc.agent.id) !== s || (loc.agent.permissionSetting ?? defaultPermissionOf('claude')) !== 'auto') return
+        void q.setPermissionMode('default').catch(() => undefined)
         this.item(loc, 'system', '선택한 모델이 자동 모드를 지원하지 않아 수동 모드로 실행합니다.')
       })
       .catch(() => undefined)
@@ -274,7 +337,8 @@ export class AgentManager {
     } catch {
       /* 무시 */
     }
-    if (child?.pid) setTimeout(() => child.exitCode === null && killTree(child.pid), 3000).unref()
+    if (s.proc.pid) killTree(s.proc.pid) // Codex: thread 기록은 항목마다 디스크에 남으므로 곧바로 트리째 정리한다
+    else if (child?.pid) setTimeout(() => child.exitCode === null && killTree(child.pid), 3000).unref()
   }
 
   rename(agentId: string, name: string): void {
@@ -296,9 +360,19 @@ export class AgentManager {
     }
     check(patch.avatarFg, AVATAR_COLORS, '글자색')
     check(patch.avatarBg, AVATAR_COLORS, '배경색')
-    check(patch.model, MODEL_CHOICES, '모델')
-    check(patch.effort, EFFORT_LEVELS, '추론 강도')
-    check(patch.permission, PERMISSION_MODES.map((p) => p.id), '권한 모드')
+    const provider = this.providerOf(loc.agent)
+    if (provider === 'claude') {
+      check(patch.model, MODEL_CHOICES, '모델')
+      check(patch.effort, EFFORT_LEVELS, '추론 강도')
+    } else {
+      // Codex가 알려 준 모델·추론 강도만 받는다(목록을 아직 못 받았으면 값을 검증하지 않는다)
+      if (this.codexModels.length > 0) {
+        check(patch.model, this.codexModels.map((m) => m.id), '모델')
+        const efforts = this.codexModels.find((m) => m.id === (typeof patch.model === 'string' ? patch.model : this.defaultsOf(loc.agent).model))?.efforts
+        if (efforts && efforts.length > 0) check(patch.effort, efforts, '추론 강도')
+      }
+    }
+    check(patch.permission, permissionModesOf(provider).map((p) => p.id), '권한 모드')
     const apply = (key: 'avatarFg' | 'avatarBg' | 'modelSetting' | 'effortSetting' | 'permissionSetting', value: string | null | undefined): void => {
       if (value === undefined) return
       if (value === null) delete loc.agent[key]
@@ -310,13 +384,19 @@ export class AgentManager {
     apply('effortSetting', patch.effort)
     apply('permissionSetting', patch.permission)
     const s = this.sessions.get(agentId)
-    if (s) {
+    if (s?.codex) {
+      // Codex는 다음 턴을 보낼 때 바뀐 값을 함께 보낸다
+      if (patch.model !== undefined) void s.codex.setModel(loc.agent.modelSetting)
+      if (patch.effort !== undefined) void s.codex.setEffort(loc.agent.effortSetting)
+      if (patch.permission !== undefined) void s.codex.setPermissionMode(loc.agent.permissionSetting ?? defaultPermissionOf('codex'))
+    } else if (s) {
       // 상시 프로세스에는 바로 적용한다(진행 중인 턴이 있으면 다음 응답부터)
-      if (patch.model !== undefined) void s.q.setModel(loc.agent.modelSetting ?? DEFAULT_MODEL).catch(() => undefined)
+      const q = s.q as Query
+      if (patch.model !== undefined) void q.setModel(loc.agent.modelSetting ?? DEFAULT_MODEL).catch(() => undefined)
       if (patch.permission !== undefined) {
-        void s.q.setPermissionMode((loc.agent.permissionSetting ?? DEFAULT_PERMISSION) as PermissionMode).catch(() => this.item(loc, 'system', '권한 모드를 바꾸지 못했습니다. 다음 실행부터 적용됩니다.'))
+        void q.setPermissionMode((loc.agent.permissionSetting ?? defaultPermissionOf('claude')) as PermissionMode).catch(() => this.item(loc, 'system', '권한 모드를 바꾸지 못했습니다. 다음 실행부터 적용됩니다.'))
       }
-      if (patch.effort !== undefined) void s.q.applyFlagSettings({ effortLevel: (loc.agent.effortSetting ?? DEFAULT_EFFORT) as EffortLevel }).catch(() => undefined)
+      if (patch.effort !== undefined) void q.applyFlagSettings({ effortLevel: (loc.agent.effortSetting ?? DEFAULT_EFFORT) as EffortLevel }).catch(() => undefined)
     }
     this.store.save()
     this.notify.snapshot()
@@ -351,7 +431,7 @@ export class AgentManager {
       } catch {
         /* 무시 */
       }
-      killTreeSync(s.proc.child?.pid) // 종료 중에는 기다릴 수 없으니 즉시 트리째 정리
+      killTreeSync(s.proc.child?.pid ?? s.proc.pid) // 종료 중에는 기다릴 수 없으니 즉시 트리째 정리
     }
     this.sessions.clear()
   }
@@ -364,10 +444,15 @@ export class AgentManager {
    */
   sweepResets(): void {
     const now = Date.now()
-    const released = this.accounts.clearExpired(now, (a) => void this.accounts.fetchUsage(a.id).then(() => this.notify.snapshot()))
-    if (released.length > 0) this.notify.snapshot()
+    const services = [this.accounts, this.codexAccounts].filter((s): s is AccountService => !!s)
+    let any = false
+    for (const svc of services) {
+      const released = svc.clearExpired(now, (a) => void svc.fetchUsage(a.id).then(() => this.notify.snapshot()))
+      if (released.length > 0) any = true
+    }
+    if (any) this.notify.snapshot()
     clearTimeout(this.resetTimer)
-    const next = nextResetAt(this.accounts.list(), now)
+    const next = nextResetAt(services.flatMap((s) => s.list()), now)
     if (next !== undefined) {
       this.resetTimer = setTimeout(() => this.sweepResets(), Math.min(next - now + 500, MAX_TIMER_MS))
     }
@@ -446,7 +531,7 @@ export class AgentManager {
     const out = first
     try {
       for (;;) {
-        const account = this.accounts.active()
+        const account = this.accountsOf(this.providerOf(loc.agent))?.active()
         if (!account) {
           this.item(loc, 'system', '등록된 계정이 없습니다. 상단의 계정 메뉴에서 계정을 등록하고 로그인하세요.')
           this.queue.delete(id)
@@ -491,6 +576,10 @@ export class AgentManager {
     this.setStatus(agent.id, 'running')
     agent.lastAccountId = s.account.id
     this.store.save()
+    if (s.codex) {
+      s.codex.startTurn(out.text, out.attachments)
+      return
+    }
     let content: string | ReturnType<typeof buildContent>['content'] = out.text
     if (out.attachments.length > 0) {
       const built = buildContent(out.text, out.attachments)
@@ -498,7 +587,7 @@ export class AgentManager {
       const fresh = built.dirs.filter((d) => !s.dirs.has(d))
       if (fresh.length > 0) {
         for (const d of fresh) s.dirs.add(d)
-        void s.q.applyFlagSettings({ permissions: { additionalDirectories: [...s.dirs] } }).catch(() => undefined)
+        void (s.q as Query).applyFlagSettings({ permissions: { additionalDirectories: [...s.dirs] } }).catch(() => undefined)
       }
     }
     s.input.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null } as SDKUserMessage)
@@ -548,7 +637,7 @@ export class AgentManager {
     try {
       for await (const raw of q) {
         if (s.closing) break
-        for (const ev of normalizeSdkMessage(raw)) {
+        for (const ev of s.codex ? [raw as AgentEvent] : normalizeSdkMessage(raw)) {
           switch (ev.kind) {
             case 'init':
               this.setSession(agent, ev.sessionId)
@@ -579,15 +668,29 @@ export class AgentManager {
               if (!ev.sub) this.item(loc, kind, text, tool, undefined, undefined, undefined, input)
               else this.subs.subItem(ev.sub, kind, text, tool, input)
               if (ev.kind === 'tool' && ev.name === 'Agent' && ev.id) this.subs.onAgentCall(agent, ev.id, ev.sub, ev.input)
+              if (s.codex && ev.kind === 'tool') this.codexToolStart(loc, ev)
               break
             }
             case 'peer':
-              if (ev.sub) this.subs.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.fromTool ? this.subs.subagentLabel(agent.id, ev.fromTool) : ev.from)
+              if (ev.sub) this.subs.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.fromTool ? this.subs.subagentLabel(agent.id, ev.fromTool) : ev.from || agent.name)
               else this.item(loc, 'peer', ev.text, undefined, undefined, undefined, ev.from)
               break
             case 'toolResult':
               awaiting.remove(ev.id)
+              if (s.codex) this.codexToolEnd(ev.id, ev.ok !== false)
               break
+            case 'usageInfo':
+              this.accountsOf(s.provider)?.setUsage(account.id, ev.usage)
+              this.notify.snapshot()
+              break
+            case 'limitReached':
+              limit ??= { resetsAt: ev.resetsAt }
+              break
+            case 'context': {
+              const max = ev.max ?? agent.contextMax
+              if (max) this.setContext(agent, Math.min(100, (ev.tokens / max) * 100), max)
+              break
+            }
             case 'subModel':
               this.subs.setSubagent(agent.id, this.subs.subIdOf(ev.sub), (x) => (x.model === ev.model ? false : ((x.model = ev.model), true)))
               break
@@ -669,7 +772,10 @@ export class AgentManager {
   /** 한도 도달: 기록하고 계정 전환 또는 대기를 결정한다. 전환되면 새 계정의 프로세스로 작업을 이어간다. */
   private async onLimit(loc: Located, s: Session, resetsAt: number | undefined): Promise<void> {
     const { account } = s
-    const until = this.accounts.markLimited(account.id, resetsAt, Date.now())
+    const accounts = this.accountsOf(s.provider)!
+    // Codex: 이벤트에 초기화 시각이 없으면 한도 조회로 알아낸다(없으면 기본 대기)
+    if (resetsAt === undefined && s.provider === 'codex') resetsAt = await this.codexResetsAt(accounts, account.id)
+    const until = accounts.markLimited(account.id, resetsAt, Date.now())
     this.store.addLog(loc.project, {
       kind: 'limit_reached',
       text: `사용량 한도 도달: ${accountLabel(account)} (초기화 예정 ${new Date(until).toLocaleString()})`,
@@ -680,7 +786,7 @@ export class AgentManager {
     const next = this.afterLimit(loc, account, true)
     this.closeSession(loc.agent.id)
     if (!next) return
-    const out = { text: this.store.data.settings.resumeMessage, attachments: [] }
+    const out = { text: this.resumeMessageOf(s.provider), attachments: [] }
     this.item(loc, 'system', `계정 전환 후 작업을 이어갑니다.\n${out.text}`)
     await this.dispatch(loc, out)
   }
@@ -719,14 +825,16 @@ export class AgentManager {
    * allowSwitch=false(이미 한도인 활성 계정을 만난 경우)에는 전환하지 않고 그 계정 초기화까지 대기만 한다.
    */
   private afterLimit(loc: Located, account: Account, allowSwitch: boolean): Account | undefined {
+    const provider = this.providerOf(loc.agent)
+    const accounts = this.accountsOf(provider)!
     const decision = decideOnLimit({
-      accounts: this.accounts.list(),
+      accounts: accounts.list(),
       limitedId: account.id,
       now: Date.now(),
-      autoSwitch: allowSwitch && this.store.data.settings.autoSwitch
+      autoSwitch: allowSwitch && this.autoSwitchOf(provider)
     })
     if (decision.type === 'switch') {
-      const to = this.accounts.get(decision.toId)
+      const to = accounts.get(decision.toId)
       if (to) {
         this.switchAccount(loc, account, to)
         return to
@@ -742,8 +850,9 @@ export class AgentManager {
   }
 
   private switchAccount(loc: Located, from: Account, to: Account): void {
-    if (this.accounts.active()?.id === to.id) return
-    this.accounts.setActive(to.id) // transcript는 세션을 새로 열 때 prepareSession이 옮긴다
+    const accounts = this.accountsOf(this.providerOf(loc.agent))!
+    if (accounts.active()?.id === to.id) return
+    accounts.setActive(to.id) // transcript는 세션을 새로 열 때 prepareSession이 옮긴다
     this.store.addLog(loc.project, { kind: 'account_switch', text: `계정 전환: ${accountLabel(from)} → ${accountLabel(to)}`, agentName: loc.agent.name })
     this.notify.snapshot()
   }
@@ -752,7 +861,7 @@ export class AgentManager {
     const id = loc.agent.id
     this.cancelTimer(id)
     const when = new Date(until).toLocaleString()
-    if (this.store.data.settings.autoResume) {
+    if (this.autoResumeOf(this.providerOf(loc.agent))) {
       this.setStatus(id, 'waiting_limit', until)
       this.item(loc, 'system', `${when}까지 대기한 뒤 자동으로 재개합니다.`)
       const delay = Math.min(Math.max(until - Date.now(), 0) + 1000, MAX_TIMER_MS)
@@ -771,16 +880,111 @@ export class AgentManager {
     this.notify.snapshot()
 
     // 재전환 없이 재개만: 활성 계정이 아직 한도면 그 계정 초기화 시각까지 다시 대기한다.
-    const settings = this.store.data.settings
-    const active = this.accounts.active()
+    const provider = this.providerOf(loc.agent)
+    const active = this.accountsOf(provider)?.active()
     if (active && isLimited(active, now) && active.limitedUntil !== undefined) {
       this.waitFor(loc, active.limitedUntil)
       return
     }
-    const out = this.unsent.get(id) ?? { text: settings.resumeMessage, attachments: [] }
+    const out = this.unsent.get(id) ?? { text: this.resumeMessageOf(provider), attachments: [] }
     this.unsent.delete(id)
     this.item(loc, 'system', `한도가 초기화되어 작업을 재개합니다\n${out.text}`)
     void this.dispatch(loc, out)
+  }
+
+  // ---------- Codex ----------
+
+  /** Codex 계정 폴더에 thread 기록(rollout)이 있도록 준비한다(Claude의 prepareSession과 같은 규칙) */
+  private prepareCodexSession(loc: Located, account: Account): void {
+    const threadId = loc.agent.sessionId
+    const accounts = this.codexAccounts
+    if (!threadId || !accounts) return
+    const plan = planTranscript({
+      targetId: account.id,
+      lastUsedId: loc.agent.lastAccountId,
+      accountIds: accounts.list().map((a) => a.id),
+      has: (id) => {
+        const a = accounts.get(id)
+        return !!a && hasCodexSession(threadId, a.configDir)
+      }
+    })
+    if (plan.type === 'copy') {
+      const from = accounts.get(plan.fromId)
+      if (from && transferCodexSession(threadId, from.configDir, account.configDir)) return
+    }
+    if (plan.type === 'missing' || plan.type === 'copy') {
+      this.item(loc, 'system', '이전 대화 기록을 이 계정으로 옮기지 못해 대화 문맥이 이어지지 않을 수 있습니다.')
+    }
+  }
+
+  /** codex app-server 연결을 열고 thread를 시작(또는 이어서)한다 */
+  private startCodexSession(loc: Located, account: Account): boolean {
+    const { agent, project } = loc
+    const accounts = this.codexAccounts
+    if (!accounts) return false
+    this.prepareCodexSession(loc, account)
+    agent.lastAccountId = account.id
+    const rpc = this.connectCodex(accounts.envFor(account) as NodeJS.ProcessEnv, project)
+    const q = new CodexQuery(
+      rpc,
+      { cwd: project, resumeThreadId: agent.sessionId, model: agent.modelSetting, effort: agent.effortSetting, permission: agent.permissionSetting, name: agent.name },
+      {
+        approval: (tool, input, o) => this.approvals.request(agent.id, tool, input, o),
+        question: (input) => this.questions.request(agent.id, input)
+      }
+    )
+    const awaiting = new AwaitingTracker((waiting) => this.setAwaiting(agent.id, waiting))
+    const session: Session = { provider: 'codex', account, q, codex: q, input: new InputStream<SDKUserMessage>(), proc: { pid: rpc.pid }, busy: false, interrupted: false, closing: false, dirs: new Set() }
+    this.sessions.set(agent.id, session)
+    this.store.save()
+    void q.start(CLIENT_VERSION).catch((e: Error) => {
+      if (this.sessions.get(agent.id) !== session) return
+      session.closing = true
+      this.sessions.delete(agent.id)
+      this.item(loc, 'system', `Codex를 시작하지 못했습니다: ${e.message}`)
+      this.setStatus(agent.id, 'error')
+      this.closeCodex(session)
+    })
+    void this.pump(loc, session, awaiting)
+    return true
+  }
+
+  private closeCodex(s: Session): void {
+    try {
+      s.q.close()
+    } catch {
+      /* 무시 */
+    }
+    killTree(s.proc.pid)
+  }
+
+  /** 한도에 도달한 Codex 계정의 초기화 시각(ms). 한도 조회로 가장 늦게 풀리는 가득 찬 구간을 찾고, 모르면 undefined */
+  private async codexResetsAt(accounts: AccountService, id: string): Promise<number | undefined> {
+    await accounts.fetchUsage(id).catch(() => undefined)
+    const usage = accounts.get(id)?.usage
+    const now = Date.now()
+    const times = [usage?.five_hour, usage?.seven_day].filter((w) => w?.status === 'rejected' && (w.resetsAt ?? 0) > now).map((w) => w!.resetsAt as number)
+    return times.length > 0 ? Math.max(...times) : undefined
+  }
+
+  /** Codex 도구 항목 하나의 시작을 파일 추적기에 알린다. 파일 변경(apply_patch)은 파일마다 쓰기 도구처럼 알린다 */
+  private codexToolStart(loc: Located, ev: Extract<AgentEvent, { kind: 'tool' }>): void {
+    if (!ev.id) return
+    const subId = ev.sub ? this.subs.subIdOf(ev.sub) : undefined
+    const calls: { tool: string; input: unknown; id: string }[] = [{ tool: ev.name, input: ev.input, id: ev.id }]
+    if (ev.name === 'apply_patch') {
+      const changes = (ev.input as { changes?: { path?: string; kind?: string }[] } | undefined)?.changes ?? []
+      changes.forEach((c, i) => {
+        if (c.path && c.kind !== 'delete') calls.push({ tool: c.kind === 'add' ? 'Write' : 'Edit', input: { file_path: c.path }, id: `${ev.id}#${i}` })
+      })
+    }
+    this.codexTools.set(ev.id, calls.map((c) => c.id))
+    for (const c of calls) this.files.onToolStart(loc.project, loc.agent, c.tool, c.input, c.id, subId)
+  }
+
+  private codexToolEnd(itemId: string, ok: boolean): void {
+    for (const id of this.codexTools.get(itemId) ?? []) this.files.onToolEnd(id, ok)
+    this.codexTools.delete(itemId)
   }
 
   // ---------- 내부 유틸 ----------

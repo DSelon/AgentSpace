@@ -1,3 +1,4 @@
+import type { UsageInfo } from '../shared/types'
 import type { RawRateLimit } from './limits'
 import { compactInput } from './toolDetail'
 
@@ -12,7 +13,7 @@ export type AgentEvent =
   | { kind: 'text'; text: string; sub?: string }
   | { kind: 'tool'; name: string; summary: string; input?: unknown; sub?: string; id?: string }
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
-  | { kind: 'toolResult'; id: string }
+  | { kind: 'toolResult'; id: string; /** (Codex) 도구가 실패·거절됐으면 false */ ok?: boolean }
   /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer'). sub: 서브에이전트 안에서 받은 것이면 그것을 띄운 도구 호출 id */
   | { kind: 'peer'; from: string; text: string; sub?: string; fromTool?: string }
   | { kind: 'subModel'; sub: string; model: string }
@@ -25,6 +26,12 @@ export type AgentEvent =
   | { kind: 'subagent'; phase: 'ended'; id: string; status: 'completed' | 'failed' | 'stopped'; report?: string }
   /** 살아 있는 백그라운드 서브에이전트(local_agent, ambient 제외) 전체(교체 의미). 상위 턴이 끝난 뒤에도 돈다. 셸(local_bash) 등은 dev 서버처럼 오래 살 수 있어 뺀다 */
   | { kind: 'backgroundAgents'; ids: string[] }
+  /** (Codex) 계정 사용량 갱신. 이미 퍼센트·ms로 정규화된 값이다 */
+  | { kind: 'usageInfo'; usage: UsageInfo }
+  /** (Codex) 사용량 한도에 도달했다. resetsAt: 초기화 시각(ms), 모르면 없음 */
+  | { kind: 'limitReached'; resetsAt?: number }
+  /** (Codex) 컨텍스트가 차지하는 토큰과 윈도우 크기 */
+  | { kind: 'context'; tokens: number; max?: number }
 
 type Obj = Record<string, unknown>
 

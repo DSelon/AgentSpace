@@ -36,3 +36,41 @@ export function hasSession(projectPath: string, sessionId: string, configDir: st
     return false
   }
 }
+
+/** Codex 세션 기록(rollout)을 찾는다: <home>/sessions/YYYY/MM/DD/rollout-<시각>-<threadId>.jsonl. 상대 경로를 돌려준다 */
+function findCodexRollout(home: string, threadId: string): string | undefined {
+  const root = path.join(home, 'sessions')
+  const suffix = `-${threadId}.jsonl`
+  const walk = (dir: string): string | undefined => {
+    let entries: fs.Dirent[]
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return undefined
+    }
+    for (const e of entries) {
+      const p = path.join(dir, e.name)
+      if (e.isDirectory()) {
+        const found = walk(p)
+        if (found) return found
+      } else if (e.name.endsWith(suffix)) return path.relative(root, p)
+    }
+    return undefined
+  }
+  return walk(root)
+}
+
+/** 해당 Codex 계정 폴더에 thread 기록이 있는지 */
+export function hasCodexSession(threadId: string, home: string): boolean {
+  return findCodexRollout(home, threadId) !== undefined
+}
+
+/** 계정 전환 시 Codex thread 기록(rollout)을 새 계정 폴더의 같은 위치로 복사한다(인증 정보는 건드리지 않는다). 원본이 없으면 false */
+export function transferCodexSession(threadId: string, fromHome: string, toHome: string): boolean {
+  const rel = findCodexRollout(fromHome, threadId)
+  if (!rel) return false
+  const dest = path.join(toHome, 'sessions', rel)
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  fs.copyFileSync(path.join(fromHome, 'sessions', rel), dest)
+  return true
+}

@@ -585,3 +585,59 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .avatar-stack .worker-avatar:nth-child(2) { z-index: 2; }
 .avatar-stack .worker-avatar:nth-child(3) { z-index: 3; }
 .avatar-stack .worker-avatar.more { font-size: 10px; color: var(--muted); background: linear-gradient(var(--hover), var(--hover)), var(--panel); }
+
+/* ---------- 제공자(Claude Code, Codex) 구분 ---------- */
+.provider-icon.tint.claude { color: var(--claude); }
+.provider-icon.tint.codex { color: var(--codex); }
+.name-icon { flex: none; margin-right: 5px; vertical-align: -2px; }
+.tab .name-icon { margin-right: 0; }
+.tab-label { min-width: 0; }
+.chat-head strong { display: inline-flex; align-items: center; min-width: 0; }
+.agent-name .name-icon, .tip-line .name-icon { vertical-align: 0; }
+.tip-line b { display: flex; align-items: center; }
+.chat-head strong .name-icon { margin-right: 7px; vertical-align: 0; }
+
+/* 에이전트 생성 버튼 2개: 좌 Claude Code, 우 Codex */
+.create-row button.create { gap: 6px; font-weight: 600; }
+.create-row button.create.claude { background: var(--claude-bg); border-color: var(--claude-bg); }
+.create-row button.create.claude:hover:not(:disabled) { background: var(--claude-bg-hover); border-color: var(--claude-bg-hover); }
+.create-row button.create.codex { background: var(--codex-bg); border-color: var(--codex-bg); }
+.create-row button.create.codex:hover:not(:disabled) { background: var(--codex-bg-hover); border-color: var(--codex-bg-hover); }
+.create-row button.create:disabled { opacity: 0.5; }
+
+/* 상단 바: 활성 계정(제공자별 아이콘)과 사용량(좌 Claude, 우 Codex) */
+.account-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 320px; }
+.account-btn .acct { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.account-btn .acct .icon { color: inherit; flex: none; }
+.account-btn .acct.claude .icon { color: var(--claude); }
+.account-btn .acct.codex .icon { color: var(--codex); }
+.acct-sep { color: var(--faint); flex: none; }
+.usage-group { display: flex; align-items: center; gap: 6px; padding-left: 8px; border-left: 2px solid var(--prov); }
+.usage-group.claude { --prov: var(--claude); --prov-tint: var(--claude-tint); }
+.usage-group.codex { --prov: var(--codex); --prov-tint: var(--codex-tint); }
+.usage-group .usage-mark { flex: none; }
+.usage-group .meter { background: var(--prov-tint); }
+.usage-group .meter-bar i { background: var(--prov); }
+.usage-group .meter.mid .meter-bar i { background: var(--warn); }
+.usage-group .meter.high .meter-bar i { background: var(--err); }
+/* 창이 좁으면 먼저 초기화 시각 글자를, 더 좁으면 게이지 막대를 숨긴다(값은 툴팁에 남는다) */
+@media (max-width: 1620px) {
+  .usage-group .meter { width: 146px; }
+  .usage-group .meter-reset { display: none; }
+}
+@media (max-width: 1300px) {
+  .usage-group .meter { width: auto; }
+  .usage-group .meter-bar { display: none; }
+  .account-btn { max-width: 230px; }
+}
+
+/* 설정: 제공자별 그룹 */
+.setting-group { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 12px 14px 14px; border: 1px solid var(--border); border-left: 3px solid var(--prov); border-radius: var(--radius); min-width: 0; }
+.setting-group.claude { --prov: var(--claude); }
+.setting-group.codex { --prov: var(--codex); }
+.setting-group legend { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; font-weight: 600; font-size: 13px; }
+
+/* 계정 팝업: 제공자 영역(소제목+아이콘) 두 개를 구분선과 여백으로 나눈다 */
+.acct-sec { display: flex; flex-direction: column; gap: 10px; }
+.acct-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; }
+.acct-divider { border: 0; border-top: 1px solid var(--border-strong); margin: 10px 0 6px; width: 100%; }

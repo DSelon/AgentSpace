@@ -1,8 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { Provider } from '../../shared/types'
+import { ProviderIcon } from './Icons'
 
 export interface TipLine {
   /** 굵게 보이는 줄(이름 등) */
   title: string
+  /** 제목(에이전트 이름) 왼쪽에 보일 제공자 아이콘 */
+  provider?: Provider
   /** 보조 줄(동작, 시각 등) */
   sub?: string
 }
@@ -30,7 +34,7 @@ export function Tip({ lines, className, children }: { lines: TipLine[]; classNam
         <div ref={tipRef} className="tooltip" style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}>
           {lines.map((l, i) => (
             <div key={i} className="tip-line">
-              <b>{l.title}</b>
+              <b>{l.provider && <ProviderIcon provider={l.provider} size={12} tint className="name-icon" />}{l.title}</b>
               {l.sub && <span>{l.sub}</span>}
             </div>
           ))}

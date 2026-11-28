@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
-import type { Actor, AgentMeta, FileMark, FileNode } from '../../shared/types'
+import type { Actor, AgentMeta, FileMark, FileNode, Provider } from '../../shared/types'
 import { actorKey, actorLabel, EXTERNAL_ACTOR } from '../../core/actor'
 import { promptSender } from '../../core/promptSender'
 import { formatAgo, formatWhen } from '../format'
@@ -248,6 +248,8 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
   // ---------- 표시 ----------
 
   const lastRows = lastMarkRows(tree, expanded, marks)
+  /** 에이전트 이름의 제공자(서브에이전트는 부모 이름으로 찾는다). 지워진 에이전트는 모른다 */
+  const providerOf = (name: string | undefined): Provider | undefined => agents.find((a) => a.name === name)?.provider
   // 작업 열: 작업 중(깜빡임) + 마지막 작업 위치(정적). 같은 에이전트는 한 번만 표시
   const renderWork = (rel: string, workers: Actor[]): { avatars: ReactNode; tip: TipLine[] } => {
     const lasts = (lastRows.get(rel) ?? []).filter((e) => !workers.some((w) => actorKey(w) === actorKey(e)))
@@ -264,8 +266,8 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
       </span>
     )
     const tip: TipLine[] = [
-      ...workers.map((w) => ({ title: actorLabel(w), sub: '작업 중' })),
-      ...lasts.map((e) => ({ title: actorLabel(e), sub: `마지막 작업 · ${formatWhen(e.at)}${e.rel === rel ? '' : ` · ${e.rel}`}` }))
+      ...workers.map((w) => ({ title: actorLabel(w), provider: providerOf(w.agentName), sub: '작업 중' })),
+      ...lasts.map((e) => ({ title: actorLabel(e), provider: providerOf(e.agentName), sub: `마지막 작업 · ${formatWhen(e.at)}${e.rel === rel ? '' : ` · ${e.rel}`}` }))
     ]
     return { avatars, tip }
   }
@@ -331,7 +333,7 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
         </span>
         <Tip
           className="tree-right"
-          lines={hasLast ? [{ title: mark.lastBy === EXTERNAL_ACTOR ? '에이전트 밖에서 수정됨' : actorLabel({ agentName: mark.lastBy!, sub: mark.lastSub }), sub: `수정 · ${formatWhen(mark.lastAt!)}` }] : []}
+          lines={hasLast ? [{ title: mark.lastBy === EXTERNAL_ACTOR ? '에이전트 밖에서 수정됨' : actorLabel({ agentName: mark.lastBy!, sub: mark.lastSub }), provider: mark.lastBy === EXTERNAL_ACTOR ? undefined : providerOf(mark.lastBy), sub: `수정 · ${formatWhen(mark.lastAt!)}` }] : []}
         >
           {hasLast && (
             <>

@@ -5,9 +5,10 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'e
 import { coalesce } from '../core/coalesce'
 import { resolveInside } from '../core/paths'
 import { nextUsageReset } from '../core/limits'
-import { API_METHODS, EVENT_CHANNEL, type InvokeApi, type PushEvent, type Snapshot } from '../shared/types'
+import { API_METHODS, EVENT_CHANNEL, type CodexModelInfo, type InvokeApi, type Provider, type PushEvent, type Snapshot } from '../shared/types'
 import { AccountService } from './accountService'
 import { AgentManager } from './agentManager'
+import { CodexAccountService } from './codex/accountService'
 import { CommandService } from './commandService'
 import { FileService } from './fileService'
 import { restoreTabs } from './tabs'
@@ -19,6 +20,13 @@ let win: BrowserWindow | undefined
 
 const store = new Store(path.join(app.getPath('userData'), 'agentspace.json'))
 const accounts = new AccountService(store, path.join(app.getPath('userData'), 'accounts'))
+// Codex 계정은 Claude 계정과 폴더·목록·활성 계정·한도 상태가 완전히 따로다
+const codexAccounts = new CodexAccountService(store, path.join(app.getPath('userData'), 'codex-accounts'), { openUrl: (url) => void shell.openExternal(url) })
+
+/** 제공자의 계정 서비스 */
+const serviceOf = (provider: Provider | undefined): AccountService => (provider === 'codex' ? codexAccounts : accounts)
+/** 계정 id가 속한 제공자(없으면 undefined) */
+const providerOfAccount = (id: string): Provider | undefined => (accounts.get(id) ? 'claude' : codexAccounts.get(id) ? 'codex' : undefined)
 
 function push(e: PushEvent): void {
   if (win && !win.isDestroyed()) win.webContents.send(EVENT_CHANNEL, e)
@@ -37,6 +45,10 @@ function buildSnapshot(): Snapshot {
     accounts: store.data.accounts,
     activeAccountId: store.data.activeAccountId,
     addingAccount: accounts.adding,
+    codexAccounts: store.data.codexAccounts ?? [],
+    activeCodexAccountId: store.data.activeCodexAccountId,
+    addingCodexAccount: codexAccounts.adding,
+    codexModels,
     projects: store.data.projects,
     currentProject: project,
     agents: project ? agents.metas(project) : [],
@@ -57,7 +69,16 @@ const files: FileService = new FileService(store, {
   trashItem: (abs) => shell.trashItem(abs)
 })
 const commands = new CommandService()
-const agents: AgentManager = new AgentManager(store, accounts, files, { snapshot: pushSnapshot, push })
+const agents: AgentManager = new AgentManager(store, accounts, files, { snapshot: pushSnapshot, push }, codexAccounts)
+let codexModels: CodexModelInfo[] = []
+
+/** Codex가 제공하는 모델 목록을 읽어 반영한다(실패하면 이전 목록 유지) */
+async function refreshCodexModels(): Promise<void> {
+  const list = await codexAccounts.listModels()
+  if (list.length === 0) return
+  codexModels = list
+  agents.setCodexModels(list)
+}
 
 async function activateProject(project: string | undefined): Promise<void> {
   store.data.currentProject = project
@@ -68,17 +89,20 @@ async function activateProject(project: string | undefined): Promise<void> {
   push({ type: 'files' })
 }
 
-let usageResetTimer: NodeJS.Timeout | undefined
+const usageResetTimers: Partial<Record<Provider, NodeJS.Timeout>> = {}
 
-/** 실행 없이 사용량을 조회해 반영한다(SDK usage 조회). 앱 시작, 계정 추가/전환/새로고침, 주기적으로, 사용 중인 계정의 구간 초기화 시각이 지나면 호출. */
+/** 실행 없이 사용량을 조회해 반영한다(Claude: SDK usage 조회, Codex: account/rateLimits/read). 앱 시작, 계정 추가/전환/새로고침, 주기적으로, 사용 중인 계정의 구간 초기화 시각이 지나면 호출. */
 async function refreshUsage(id: string | undefined): Promise<void> {
   if (!id) return
-  await accounts.fetchUsage(id)
+  const provider = providerOfAccount(id)
+  if (!provider) return
+  const svc = serviceOf(provider)
+  await svc.fetchUsage(id)
   pushSnapshot()
   // 사용 중인 계정의 구간이 초기화되면 바로 다시 조회한다(그사이 지난 구간은 0%로 보인다)
-  clearTimeout(usageResetTimer)
-  const next = nextUsageReset(accounts.active()?.usage, Date.now())
-  if (next !== undefined) usageResetTimer = setTimeout(() => void refreshUsage(accounts.active()?.id), Math.min(next - Date.now() + 1000, 2 ** 31 - 1))
+  clearTimeout(usageResetTimers[provider])
+  const next = nextUsageReset(svc.active()?.usage, Date.now())
+  if (next !== undefined) usageResetTimers[provider] = setTimeout(() => void refreshUsage(svc.active()?.id), Math.min(next - Date.now() + 1000, 2 ** 31 - 1))
 }
 
 const impl: InvokeApi = {
@@ -122,52 +146,61 @@ const impl: InvokeApi = {
     pushSnapshot()
   },
 
-  async addAccount() {
-    const hadActive = !!accounts.active()
-    const error = await accounts.addByLogin(pushSnapshot)
+  async addAccount(provider) {
+    const svc = serviceOf(provider)
+    const hadActive = !!svc.active()
+    const error = await svc.addByLogin(pushSnapshot)
     if (error === undefined && !hadActive) void agents.startAll() // 첫 계정이 활성화됐으니 에이전트 프로세스 시작
-    if (error === undefined) void refreshUsage(store.data.accounts.at(-1)?.id)
+    if (error === undefined) void refreshUsage(svc.list().at(-1)?.id)
+    if (error === undefined && provider === 'codex') void refreshCodexModels()
     return error
   },
 
-  async cancelAddAccount() {
-    accounts.cancelLogin()
+  async cancelAddAccount(provider) {
+    serviceOf(provider).cancelLogin()
   },
 
-  async reorderAccounts(ids) {
-    accounts.reorder(ids)
+  async reorderAccounts(ids, provider) {
+    serviceOf(provider).reorder(ids)
     pushSnapshot()
   },
 
   async refreshAccount(id) {
-    await accounts.refreshStatus(id)
+    const svc = serviceOf(providerOfAccount(id))
+    await svc.refreshStatus(id)
     pushSnapshot()
     await refreshUsage(id)
   },
 
   async switchAccount(id) {
-    const from = accounts.active()
-    const to = accounts.get(id)
-    accounts.setActive(id)
+    const provider = providerOfAccount(id)
+    if (!provider) throw new Error('존재하지 않는 계정입니다.')
+    const svc = serviceOf(provider)
+    const from = svc.active()
+    const to = svc.get(id)
+    svc.setActive(id)
     void refreshUsage(id)
     if (from && to && from.id !== to.id) {
       // 수동 전환도 로그를 남긴다(주체는 사용자). 로그는 프로젝트별이므로 현재 프로젝트에 기록.
       const project = store.data.currentProject
       if (project) store.addLog(project, { kind: 'account_switch', text: `계정 전환: ${accountLabel(from)} → ${accountLabel(to)}`, agentName: '사용자' })
     }
-    if (from?.id !== to?.id) agents.restartAll() // 전원 새로 시작(작업 중이면 중단)
+    if (from?.id !== to?.id) agents.restartAll(provider) // 그 제공자의 에이전트만 새로 시작(작업 중이면 중단)
     pushSnapshot()
   },
 
   async removeAccount(id) {
-    const before = accounts.active()?.id
-    accounts.remove(id)
-    if (before !== accounts.active()?.id) agents.restartAll()
+    const provider = providerOfAccount(id)
+    if (!provider) return
+    const svc = serviceOf(provider)
+    const before = svc.active()?.id
+    svc.remove(id)
+    if (before !== svc.active()?.id) agents.restartAll(provider)
     pushSnapshot()
   },
 
-  async createAgent(name) {
-    return agents.create(requireProject(), name)
+  async createAgent(name, provider) {
+    return agents.create(requireProject(), name, provider === 'codex' ? 'codex' : 'claude')
   },
 
   async renameAgent(id, name) {
@@ -314,13 +347,20 @@ void app.whenReady().then(async () => {
   const current = store.data.currentProject
   if (current && fs.existsSync(current)) await files.startWatch(current)
   void (async () => {
-    for (const a of [...store.data.accounts]) {
-      await accounts.refreshStatus(a.id)
-      pushSnapshot()
-      await refreshUsage(a.id)
+    for (const svc of [accounts, codexAccounts]) {
+      for (const a of [...svc.list()]) {
+        await svc.refreshStatus(a.id)
+        pushSnapshot()
+        await refreshUsage(a.id)
+      }
     }
   })()
-  setInterval(() => void refreshUsage(accounts.active()?.id), USAGE_POLL_MS) // 사용 중인 계정만 주기 갱신
+  void refreshCodexModels()
+  setInterval(() => {
+    // 사용 중인 계정만 주기 갱신(제공자별)
+    void refreshUsage(accounts.active()?.id)
+    void refreshUsage(codexAccounts.active()?.id)
+  }, USAGE_POLL_MS)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
@@ -328,6 +368,7 @@ void app.whenReady().then(async () => {
 
 app.on('before-quit', () => {
   accounts.cancelLogin()
+  codexAccounts.cancelLogin()
   agents.shutdown()
   files.stopWatch()
   store.flush()

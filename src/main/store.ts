@@ -3,11 +3,14 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { migrateUsage } from '../core/limits'
 import { normalizeMarks } from './marks'
-import { DEFAULT_SETTINGS, type Account, type ActivityEntry, type AgentStatus, type ChatItem, type Settings, type TabState } from '../shared/types'
+import { DEFAULT_SETTINGS, type Account, type ActivityEntry, type AgentStatus, type ChatItem, type Provider, type Settings, type TabState } from '../shared/types'
 
 export interface AgentRecord {
   id: string
   name: string
+  /** 실행 제공자. 없으면(예전 저장 파일) claude */
+  provider?: Provider
+  /** Claude: 세션 id, Codex: thread id */
   sessionId?: string
   /** 이 에이전트가 마지막으로 실행에 쓴 계정(transcript 복사 원본 판단용) */
   lastAccountId?: string
@@ -42,6 +45,9 @@ interface PersistedState {
   settings: Settings
   accounts: Account[]
   activeAccountId?: string
+  /** Codex 계정(Claude 계정과 따로 저장). 예전 저장 파일에는 없음 */
+  codexAccounts?: Account[]
+  activeCodexAccountId?: string
   projects: string[]
   currentProject?: string
   agents: Record<string, AgentRecord[]>
@@ -73,8 +79,11 @@ export class Store {
         ...empty,
         ...parsed,
         settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
-        accounts: (parsed.accounts ?? []).map((a) => ({ ...a, usage: migrateUsage(a.usage) }))
+        accounts: (parsed.accounts ?? []).map((a) => ({ ...a, usage: migrateUsage(a.usage) })),
+        codexAccounts: (parsed.codexAccounts ?? []).map((a) => ({ ...a, usage: migrateUsage(a.usage) }))
       }
+      // 제공자가 없던 예전 에이전트는 Claude
+      for (const list of Object.values(data.agents)) for (const a of list) a.provider ??= 'claude'
       for (const records of Object.values(data.marks)) normalizeMarks(records)
       return data
     } catch {
@@ -124,7 +133,9 @@ export class Store {
 
   addLog(project: string, entry: Omit<ActivityEntry, 'id' | 'ts'>): void {
     const list = (this.data.logs[project] ??= [])
-    list.push({ id: randomUUID(), ts: Date.now(), ...entry })
+    // 기록에 제공자를 남겨 두면 에이전트가 지워진 뒤에도 아이콘을 보일 수 있다
+    const provider = entry.provider ?? this.agentsOf(project).find((a) => a.name === entry.agentName)?.provider
+    list.push({ id: randomUUID(), ts: Date.now(), ...entry, ...(provider ? { provider } : {}) })
     if (list.length > MAX_LOGS) list.splice(0, list.length - MAX_LOGS)
     this.save()
   }

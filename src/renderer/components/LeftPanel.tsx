@@ -1,10 +1,10 @@
 import { Fragment, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
-import { AVATAR_COLORS, EFFORT_LEVELS, MODEL_CHOICES, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Snapshot } from '../../shared/types'
+import { AVATAR_COLORS, EFFORT_LEVELS, MODEL_CHOICES, PROVIDER_LABEL, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Provider, type Snapshot } from '../../shared/types'
 import { actorKey, actorLabel } from '../../core/actor'
 import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logActorOptions, logText, hasLaterSibling, modelLabel, pickedSwatch, statusView, subagentName, subagentTree, type LogFilter } from '../format'
 import { LogDialog, useDialogs } from './Dialogs'
-import { Icon } from './Icons'
-import { Initials } from './Initials'
+import { Icon, ProviderIcon } from './Icons'
+import { Initials, ProviderMark } from './Initials'
 import { Popover } from './Popover'
 
 interface Props {
@@ -27,6 +27,18 @@ const toInput = (ms: number | undefined): string => {
 const KIND_ICON = Object.fromEntries(LOG_KINDS.map((k) => [k.kind, k])) as Record<ActivityKind, (typeof LOG_KINDS)[number]>
 const cap = (s: string): string => s[0].toUpperCase() + s.slice(1)
 
+/** 모델 칩 표시: Claude는 별칭(Opus), Codex는 model/list의 표시 이름(모르면 id, 아직 목록이 없으면 '기본') */
+function modelName(a: Pick<AgentMeta, 'provider'>, snap: Pick<Snapshot, 'codexModels'>, id: string): string {
+  if (a.provider === 'claude') return cap(id)
+  return snap.codexModels.find((m) => m.id === id)?.name ?? (id || '기본')
+}
+
+/** 추론 강도 선택지: Claude는 고정 목록, Codex는 지금 고른 모델이 지원하는 값 */
+function effortChoices(a: AgentMeta, snap: Pick<Snapshot, 'codexModels'>): readonly string[] {
+  if (a.provider === 'claude') return EFFORT_LEVELS
+  return snap.codexModels.find((m) => m.id === a.modelSetting)?.efforts ?? []
+}
+
 export function LeftPanel({ snap, selectedId, onSelect }: Props) {
   const api = window.api
   const [editingId, setEditingId] = useState<string>()
@@ -39,9 +51,9 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
   const hasProject = !!snap.currentProject
   const popAgent = pop && pop.kind !== 'filter' ? snap.agents.find((a) => a.id === pop.id) : undefined
 
-  const create = (): void => {
+  const create = (provider: Provider): void => {
     void api
-      .createAgent('')
+      .createAgent('', provider)
       .then(onSelect)
       .catch((e: Error) => notify(e.message))
   }
@@ -92,8 +104,12 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
     <aside className="left">
       <section className="agents">
         <h3>에이전트 <span className="count">{snap.agents.length}</span></h3>
-        <div className="row">
-          <button className="primary" disabled={!hasProject} onClick={create}><Icon name="plus" />생성</button>
+        <div className="row create-row">
+          {(['claude', 'codex'] as const).map((p) => (
+            <button key={p} className={`primary create ${p}`} disabled={!hasProject} title={`${PROVIDER_LABEL[p]} 에이전트 생성`} onClick={() => create(p)}>
+              <ProviderIcon provider={p} size={15} />{PROVIDER_LABEL[p]}
+            </button>
+          ))}
         </div>
         <ul className="agent-list">
           {snap.agents.map((a: AgentMeta) => (
@@ -115,15 +131,15 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                   />
                 ) : (
                   <span className="agent-name" onDoubleClick={() => { setEditingId(a.id); setEditName(a.name) }} title="더블클릭으로 이름 변경">
-                    {a.name}
+                    <ProviderMark provider={a.provider} size={13} />{a.name}
                   </span>
                 )}
                 <span className="agent-meta">
                   <button className="chip" data-pop-trigger title="모델 (다음 실행부터 적용)" onClick={(e) => open(e, 'model', a.id)}>
-                    {cap(a.modelSetting)}<Icon name="down" size={10} />
+                    {modelName(a, snap, a.modelSetting)}<Icon name="down" size={10} />
                   </button>
                   <button className="chip" data-pop-trigger title="추론 강도 (다음 실행부터 적용)" onClick={(e) => open(e, 'effort', a.id)}>
-                    {a.effortSetting}<Icon name="down" size={10} />
+                    {a.effortSetting || '기본'}<Icon name="down" size={10} />
                   </button>
                 </span>
               </span>
@@ -154,9 +170,9 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                 })}
                 <span className="agent-avatar"><Initials name={subagentName(s)} colors={{ fg: a.avatarFg, bg: a.avatarBg }} /></span>
                 <span className="agent-info">
-                  <span className="agent-name">{subagentName(s)}</span>
+                  <span className="agent-name"><ProviderMark provider={a.provider} size={13} />{subagentName(s)}</span>
                   <span className="agent-meta">
-                    <span className="chip ro" title="모델">{modelLabel(s.model, MODEL_CHOICES)}</span>
+                    <span className="chip ro" title="모델">{a.provider === 'codex' ? (s.model ? modelName(a, snap, s.model) : '—') : modelLabel(s.model, MODEL_CHOICES)}</span>
                     <span className="chip ro" title="추론 강도">{s.effort ?? '—'}</span>
                   </span>
                 </span>
@@ -227,7 +243,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                   const key = actorKey(a)
                   return (
                     <button key={key} className={`filter-opt${filter.agents.includes(key) ? ' on' : ''}${a.sub === undefined ? '' : ' sub'}`} aria-pressed={filter.agents.includes(key)} title={actorLabel(a)} onClick={() => setFilter((f) => ({ ...f, agents: toggle(f.agents, key) }))}>
-                      <Initials name={a.sub ?? a.agentName} colorOf={a.agentName} /><span className="ellipsis">{actorLabel(a)}</span>
+                      <Initials name={a.sub ?? a.agentName} colorOf={a.agentName} /><ProviderMark name={a.agentName} /><span className="ellipsis">{actorLabel(a)}</span>
                     </button>
                   )
                 })}
@@ -278,12 +294,14 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
         <Popover anchor={pop.rect} onClose={() => setPop(undefined)} className="menu-pop">
           {pop.kind === 'model' && (
             <>
-              {MODEL_CHOICES.map((m) => option(popAgent.modelSetting === m, cap(m), () => update(popAgent.id, { model: m })))}
+              {popAgent.provider === 'codex'
+                ? snap.codexModels.map((m) => option(popAgent.modelSetting === m.id, m.name, () => update(popAgent.id, { model: m.id })))
+                : MODEL_CHOICES.map((m) => option(popAgent.modelSetting === m, cap(m), () => update(popAgent.id, { model: m })))}
             </>
           )}
           {pop.kind === 'effort' && (
             <>
-              {EFFORT_LEVELS.map((v) => option(popAgent.effortSetting === v, v, () => update(popAgent.id, { effort: v })))}
+              {effortChoices(popAgent, snap).map((v) => option(popAgent.effortSetting === v, v, () => update(popAgent.id, { effort: v })))}
             </>
           )}
         </Popover>

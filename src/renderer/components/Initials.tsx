@@ -1,8 +1,10 @@
 import { createContext, useContext, type CSSProperties } from 'react'
+import type { Provider } from '../../shared/types'
 import { initials, isLatin } from '../format'
+import { ProviderIcon } from './Icons'
 
-/** 에이전트 이름 -> 배지 색 프리셋 id. 로그·파일처럼 이름만 아는 곳에서 쓴다. 목록에 없는 이름은 기본색 */
-export type AvatarColors = Map<string, { fg?: string; bg?: string }>
+/** 에이전트 이름 -> 배지 색 프리셋 id와 제공자. 로그·파일처럼 이름만 아는 곳에서 쓴다. 목록에 없는 이름은 기본색·아이콘 없음 */
+export type AvatarColors = Map<string, { fg?: string; bg?: string; provider?: Provider }>
 export const AvatarColorContext = createContext<AvatarColors>(new Map())
 
 /** 이름 앞 2글자 원형 배지. colors를 주면 이름 대신 그 색을, colorOf를 주면 그 이름의 색을 쓴다(저장된 기록의 서브에이전트는 부모 이름으로 부모 색).
@@ -17,4 +19,15 @@ export function Initials({ name, colors, colorOf }: { name: string; colors?: { f
       <span>{Array.from(initials(name)).map((ch, i) => (isLatin(ch) ? <span key={i} className="lat">{ch}</span> : ch))}</span>
     </span>
   )
+}
+
+/**
+ * 에이전트 이름 앞에 붙이는 제공자 아이콘. provider를 알면 그것을, 이름만 알면(로그·파일 표시) 현재 에이전트 목록에서 이름으로 찾는다.
+ * 지워진 에이전트처럼 어디서도 찾을 수 없으면 아무것도 그리지 않는다(과거 기록이 깨지지 않는다).
+ * 서브에이전트는 부모 에이전트의 이름(또는 provider)을 넘기면 부모의 아이콘이 된다.
+ */
+export function ProviderMark({ name, provider, size = 12, tint = true }: { name?: string; provider?: Provider; size?: number; tint?: boolean }) {
+  const known = useContext(AvatarColorContext)
+  const p = provider ?? (name === undefined ? undefined : known.get(name)?.provider)
+  return p ? <ProviderIcon provider={p} size={size} tint={tint} className="name-icon" /> : null
 }

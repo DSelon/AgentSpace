@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { DEFAULT_PERMISSION, PERMISSION_MODES, type AgentMeta, type Attachment, type ChatItem, type CommandInfo, type QuestionRequest } from '../../shared/types'
+import { defaultPermissionOf, permissionModesOf, type AgentMeta, type Attachment, type ChatItem, type CommandInfo, type QuestionRequest } from '../../shared/types'
 import { formatWhen, matchCommands, slashQuery, statusView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
-import { Initials } from './Initials'
+import { Initials, ProviderMark } from './Initials'
 import { Popover } from './Popover'
 import { splitTables } from '../chatTable'
 import { cardScrollDelta, nextStick } from '../chatScroll'
@@ -317,7 +317,10 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
     toBottom()
     for (const c of messagesEl.current?.children ?? []) ro.current?.observe(c)
   }, [items, streaming, agent.questions?.length])
-  const query = slashQuery(text)
+  // 슬래시 명령 목록은 Claude Code(Agent SDK) 전용이다. Codex에는 없어 메뉴를 열지 않는다
+  const query = agent.provider === 'codex' ? undefined : slashQuery(text)
+  const modes = permissionModesOf(agent.provider)
+  const currentMode = agent.permissionSetting || defaultPermissionOf(agent.provider)
   const matches = useMemo(() => (query === undefined || !commands ? [] : matchCommands(commands, query)), [commands, query])
   const menuOpen = matches.length > 0 && closedFor !== text
   useEffect(() => setPick(0), [query])
@@ -377,7 +380,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
     <div className="chat">
       <div className="chat-head">
         <span className="agent-avatar"><Initials name={agent.name} colors={{ fg: agent.avatarFg, bg: agent.avatarBg }} /></span>
-        <strong>{agent.name}</strong>
+        <strong><ProviderMark provider={agent.provider} size={13} />{agent.name}</strong>
         <span className={`status ${statusView(agent.status, agent.awaiting).tone}`}>{statusView(agent.status, agent.awaiting).label}</span>
         {agent.waitUntil !== undefined && <span className="muted">재개 예정 {formatWhen(agent.waitUntil)}</span>}
         {!readOnly && !busy && agent.status !== 'idle' && <button onClick={() => void api.stopAgent(agent.id)}>대기 취소</button>}
@@ -387,13 +390,13 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
         )}
         {!readOnly && (
           <button className="chip mode-chip" data-pop-trigger title="권한 모드" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setModeRect((p) => (p ? undefined : r)) }}>
-            {(PERMISSION_MODES.find((p) => p.id === (agent.permissionSetting || DEFAULT_PERMISSION)) ?? PERMISSION_MODES[0]).label}<Icon name="down" size={10} />
+            {(modes.find((p) => p.id === currentMode) ?? modes[0]).label}<Icon name="down" size={10} />
           </button>
         )}
         {modeRect && (
           <Popover anchor={modeRect} onClose={() => setModeRect(undefined)} className="mode-pop">
-            {PERMISSION_MODES.map((m) => {
-              const on = m.id === (agent.permissionSetting || DEFAULT_PERMISSION)
+            {modes.map((m) => {
+              const on = m.id === currentMode
               return (
                 <button key={m.id} className={on ? 'opt mode-opt on' : 'opt mode-opt'} onClick={() => { setModeRect(undefined); void api.updateAgent(agent.id, { permission: m.id }).catch((e: Error) => notify(e.message)) }}>
                   <span className="mode-text"><b>{m.label}</b><span>{m.desc}</span></span>

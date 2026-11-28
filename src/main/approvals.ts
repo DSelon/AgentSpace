@@ -29,12 +29,13 @@ export class ApprovalQueue {
     return (this.map.get(agentId) ?? []).map((e) => e.req)
   }
 
-  request(agentId: string, tool: string, input: Record<string, unknown>, opts: { signal?: AbortSignal; suggestions?: PermissionUpdate[] } = {}): Promise<PermissionResult> {
+  /** canAlways: SDK 권한 제안이 없어도 '항상 허용'을 줄 수 있다(Codex: 세션 동안 허용). 이때 항상 허용의 결과에는 updatedPermissions가 빈 배열로 실린다 */
+  request(agentId: string, tool: string, input: Record<string, unknown>, opts: { signal?: AbortSignal; suggestions?: PermissionUpdate[]; canAlways?: boolean } = {}): Promise<PermissionResult> {
     return new Promise((resolve) => {
       const entry: Entry = {
-        req: { id: `${agentId}:${++this.seq}`, tool, detail: describeInput(input), canAlways: !!opts.suggestions?.length },
+        req: { id: `${agentId}:${++this.seq}`, tool, detail: describeInput(input), canAlways: opts.canAlways ?? !!opts.suggestions?.length },
         input,
-        suggestions: opts.suggestions,
+        suggestions: opts.suggestions ?? (opts.canAlways ? [] : undefined),
         resolve
       }
       if (opts.signal?.aborted) return resolve({ behavior: 'deny', message: DENY_MESSAGE })

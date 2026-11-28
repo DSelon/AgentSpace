@@ -12,3 +12,18 @@ describe('PERMISSION_MODES', () => {
     expect(PERMISSION_MODES.some((p) => p.id === DEFAULT_PERMISSION)).toBe(true)
   })
 })
+
+describe('제공자별 권한 모드', () => {
+  it('Codex 권한 모드는 위험 전체 접근·승인 없음을 두지 않고 기본값이 목록에 있다', async () => {
+    const { CODEX_PERMISSION_MODES, DEFAULT_CODEX_PERMISSION, defaultPermissionOf, permissionModesOf } = await import('./types')
+    expect(CODEX_PERMISSION_MODES.map((m) => m.id)).toEqual(['auto', 'default', 'readOnly'])
+    expect(CODEX_PERMISSION_MODES.some((m) => String(m.sandbox) === 'danger-full-access' || String(m.approval) === 'never')).toBe(false)
+    expect(permissionModesOf('codex').some((m) => m.id === DEFAULT_CODEX_PERMISSION)).toBe(true)
+    expect(permissionModesOf('claude')).toBe(PERMISSION_MODES)
+    expect(defaultPermissionOf('claude')).toBe(DEFAULT_PERMISSION)
+  })
+  it('Claude와 Codex 자동 전환·재개 설정은 별도 키다', async () => {
+    const { DEFAULT_SETTINGS } = await import('./types')
+    expect(Object.keys(DEFAULT_SETTINGS)).toEqual(expect.arrayContaining(['autoSwitch', 'autoResume', 'resumeMessage', 'codexAutoSwitch', 'codexAutoResume', 'codexResumeMessage']))
+  })
+})
