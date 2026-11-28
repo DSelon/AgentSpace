@@ -6,6 +6,7 @@ export type CodexUserInput =
   | { type: 'text'; text: string; text_elements: [] }
   | { type: 'localImage'; path: string }
   | { type: 'image'; url: string }
+  | { type: 'skill'; name: string; path: string }
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const EMPTY_TEXT = '첨부한 파일을 확인해 주세요.'

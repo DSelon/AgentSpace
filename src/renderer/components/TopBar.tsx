@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react'
-import { PROVIDER_LABEL, type Account, type Provider, type Snapshot, type UsageWindowKey } from '../../shared/types'
+import { PROVIDER_LABEL, type Account, type Provider, type Snapshot } from '../../shared/types'
+import { orderedUsage } from '../../core/limits'
 import { accountLabel, formatWhen, levelClass, usageView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
@@ -22,23 +23,18 @@ function splitPath(p: string): { name: string; parent: string } {
   return { name, parent: parts.join('\\') }
 }
 
-const WINDOWS: { key: UsageWindowKey; label: string }[] = [
-  { key: 'five_hour', label: '5시간' },
-  { key: 'seven_day', label: '주간' }
-]
-
-/** 제공자 하나의 현재 계정 사용량: 5시간/주간 각각 게이지, 사용률, 초기화 시각. 제공자 아이콘·색으로 다른 제공자와 구분한다 */
+/** 제공자 하나의 현재 계정 사용량: 요금제가 가진 구간마다(있는 것만) 게이지, 사용률, 초기화 시각. 제공자 아이콘·색으로 다른 제공자와 구분한다 */
 function Usage({ provider, account, now, refreshing, onRefresh }: { provider: Provider; account: Account; now: number; refreshing: boolean; onRefresh(): void }) {
   const limited = account.limitedUntil !== undefined && account.limitedUntil > now
   return (
     <div className={`usage-group ${provider}`}>
       <ProviderIcon provider={provider} size={15} tint className="usage-mark" />
       <div className="usage-main">
-      {WINDOWS.map((w) => {
-        const v = usageView(account.usage?.[w.key], now)
+      {orderedUsage(account.usage).map((w) => {
+        const v = usageView(w.window, now)
         return (
           <div key={w.key} className={`meter${levelClass(v.value)}`} title={`${PROVIDER_LABEL[provider]} ${w.label} · ${v.updated} · 초기화 ${v.reset}`}>
-            <span className="meter-label">{w.label}</span>
+            <span className="meter-label" title={w.label}>{w.label}</span>
             <span className="meter-bar"><i style={{ width: `${v.value ?? 0}%` }} /></span>
             <b className="meter-pct">{v.percent}</b>
             <span className="meter-reset"><Icon name="clock" size={11} /><span className="reset-time">{v.reset}</span></span>

@@ -58,8 +58,8 @@ h3 { margin: 0; padding: 12px 14px 8px; font-size: 11px; font-weight: 600; lette
 .account-btn .icon { color: var(--accent); }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .usage-main { display: flex; align-items: center; gap: 8px; }
-.meter { display: flex; width: 192px; flex: none; align-items: center; gap: 7px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.meter-label { font-size: 11px; color: var(--muted); width: 28px; }
+.meter { display: flex; width: 216px; flex: none; align-items: center; gap: 7px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meter-label { font-size: 11px; color: var(--muted); width: 54px; flex: none; overflow: hidden; text-overflow: ellipsis; } /* 구간 이름(5시간·주간·Opus 주간 등)을 같은 폭으로 */
 .meter-bar { width: 44px; height: 4px; border-radius: 2px; background: var(--border-strong); overflow: hidden; flex: none; }
 .meter-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
 .meter-pct { font-size: 13px; font-weight: 700; min-width: 30px; text-align: right; }
@@ -85,7 +85,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .resizer.col::after { left: 2px; right: 2px; top: 0; bottom: 0; }
 .resizer.row::after { top: 2px; bottom: 2px; left: 0; right: 0; }
 .resizer:hover::after, .resizer:active::after { opacity: 0.7; }
-.left, .right { background: var(--panel); display: flex; min-height: 0; }
+.left, .right { display: flex; min-height: 0; }
+.left { background: var(--side-left); }
+.right { background: var(--side-right); }
 .left { flex-direction: column; }
 .right { flex-direction: column; }
 .horizontal .left { border-right: 1px solid var(--border); }
@@ -134,7 +136,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .tg.h { top: 50%; bottom: auto; left: 3px; width: 7px; height: 0; border-left: 0; border-top: 1px solid var(--faint); }
 .agent.sub.selected { border-left-color: var(--accent); }
 .agent.sub .agent-avatar { width: 26px; height: 26px; letter-spacing: -0.5px; border: 1px solid transparent; }
-.chip.ro { cursor: inherit; display: inline-flex; align-items: center; border: 1px solid transparent; }
+.chip.ro { white-space: nowrap; cursor: inherit; display: inline-flex; align-items: center; border: 1px solid transparent; }
 .agent.sub .sub-gap { flex: none; width: 25px; visibility: hidden; }
 .agent:hover .icon-btn, .agent.selected .icon-btn, .project-opt:hover .icon-btn, .project-opt.on .icon-btn { opacity: 1; }
 .status { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
@@ -244,7 +246,7 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .mode-pop .mode-opt > .icon:last-child:not(:first-child) { margin-left: auto; }
 .mode-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }
 .mode-text b { font-weight: 600; }
-.mode-text span { font-size: 11px; font-weight: 400; color: var(--muted); }
+.mode-text span { font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* 설명은 한 줄. 폭을 넘으면 말줄임 */
 .ctx-chip.err { color: var(--err); background: var(--err-tint); }
 .messages { flex: 1; overflow: auto; overflow-x: hidden; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .msg { position: relative; white-space: pre-wrap; overflow-wrap: anywhere; padding: 9px 12px; border-radius: 14px; background: var(--bubble); border: 1px solid var(--bubble-border); max-width: 85%; line-height: 1.55; }
@@ -403,14 +405,15 @@ button.danger.solid:hover:not(:disabled) { filter: brightness(1.1); }
 .check input { margin: 0; accent-color: var(--accent-bg); width: 15px; height: 15px; }
 .field { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 12px; }
 .field textarea { height: 76px; resize: vertical; color: var(--text); font-size: 13px; }
-.account-list li { display: flex; align-items: center; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.account-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .account-order { width: 22px; height: 22px; border-radius: 50%; background: var(--panel2); color: var(--muted); display: flex; align-items: center; justify-content: center; font-size: 11px; flex: none; }
-.account-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.account-name { flex: 1 1 90px; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .account-name em { color: var(--ok); background: var(--ok-tint); font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 9px; flex: none; }
 .account-name small.warn { color: var(--warn); font-size: 11px; flex: none; }
-.account-usage { display: flex; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
-.usage-chip { display: inline-flex; gap: 5px; align-items: center; width: 128px; box-sizing: border-box; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); }
+.account-usage { display: flex; flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
+.usage-chip { display: inline-flex; gap: 5px; align-items: center; width: 148px; box-sizing: border-box; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); }
 .usage-chip b { margin-left: auto; width: 32px; text-align: center; }
+.usage-chip .chip-label { flex: none; width: 56px; overflow: hidden; text-overflow: ellipsis; } /* 구간 이름은 같은 폭 */
 .chip-reset { flex: none; display: inline-flex; align-items: center; gap: 2px; width: 40px; justify-content: flex-start; }
 .usage-chip b { color: var(--text); font-size: 12px; }
 .usage-chip.mid b { color: var(--warn); }
@@ -591,6 +594,7 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .provider-icon.tint.codex { color: var(--codex); }
 .name-icon { flex: none; margin-right: 5px; vertical-align: -2px; }
 .tab .name-icon { margin-right: 0; }
+.detail-meta .name-icon, .log-agent .name-icon, .filter-opt .name-icon { margin-right: -2px; } /* 부모 flex gap(6px)이 이미 간격을 주므로 이중 간격을 없애고 이름에 4px로 붙인다 */
 .tab-label { min-width: 0; }
 .chat-head strong { display: inline-flex; align-items: center; min-width: 0; }
 .agent-name .name-icon, .tip-line .name-icon { vertical-align: 0; }
@@ -622,12 +626,13 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .usage-group .meter.high .meter-bar i { background: var(--err); }
 /* 창이 좁으면 먼저 초기화 시각 글자를, 더 좁으면 게이지 막대를 숨긴다(값은 툴팁에 남는다) */
 @media (max-width: 1620px) {
-  .usage-group .meter { width: 146px; }
+  .usage-group .meter { width: 170px; }
   .usage-group .meter-reset { display: none; }
 }
 @media (max-width: 1300px) {
   .usage-group .meter { width: auto; }
   .usage-group .meter-bar { display: none; }
+  .usage-group .meter { gap: 5px; padding: 2px 7px; }
   .account-btn { max-width: 230px; }
 }
 

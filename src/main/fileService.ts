@@ -104,33 +104,59 @@ export class FileService {
 
   // ---------- 트리/읽기/쓰기 ----------
 
+  /**
+   * 프로젝트의 파일 트리. 항목 수에 한도(MAX_TREE_ENTRIES)가 있어 깊이 우선으로 훑으면 앞 폴더가 한도를 다 써서 뒤 폴더가 통째로 빠진다.
+   * 그래서 얕은 층부터 훑고, 한 층에서는 항목이 적은 폴더부터 남은 한도를 균등하게 나눠 준다(작은 폴더는 항상 다 보인다).
+   * 심볼릭 링크는 가리키는 대상의 종류로 보여 주고(프로젝트 밖·순환은 내용을 펼치지 않는다), 제외하는 것은 node_modules·.git 폴더뿐이다.
+   */
   async tree(project: string): Promise<FileNode[]> {
-    const budget = { left: MAX_TREE_ENTRIES }
-    return this.walk(project, '', budget)
-  }
-
-  private async walk(root: string, relDir: string, budget: { left: number }): Promise<FileNode[]> {
-    let entries: fs.Dirent[]
-    try {
-      entries = await fs.promises.readdir(path.join(root, relDir), { withFileTypes: true })
-    } catch {
-      return []
-    }
-    entries.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
-    const nodes: FileNode[] = []
-    for (const entry of entries) {
-      if (budget.left <= 0) break
-      const rel = relDir ? `${relDir}/${entry.name}` : entry.name
-      if (isIgnoredRel(rel)) continue
-      if (!entry.isDirectory() && !entry.isFile()) continue
-      budget.left--
-      if (entry.isDirectory()) {
-        nodes.push({ name: entry.name, rel, isDir: true, children: await this.walk(root, rel, budget) })
-      } else {
-        nodes.push({ name: entry.name, rel, isDir: false })
+    const realRoot = await fs.promises.realpath(project).catch(() => project)
+    const seen = new Set<string>([realRoot])
+    const top: FileNode[] = []
+    let left = MAX_TREE_ENTRIES
+    let level: { rel: string; nodes: FileNode[] }[] = [{ rel: '', nodes: top }]
+    while (level.length > 0 && left > 0) {
+      const read = await Promise.all(
+        level.map(async (dir) => {
+          const entries = await fs.promises.readdir(path.join(project, dir.rel), { withFileTypes: true }).catch(() => [] as fs.Dirent[])
+          return { dir, entries: entries.filter((e) => !((e.isDirectory() || e.isSymbolicLink()) && (e.name === 'node_modules' || e.name === '.git'))) }
+        })
+      )
+      const order = [...read].sort((x, y) => x.entries.length - y.entries.length)
+      const next: typeof level = []
+      for (let i = 0; i < order.length; i++) {
+        const { dir, entries } = order[i]
+        const quota = Math.min(entries.length, Math.floor(left / (order.length - i)))
+        left -= quota
+        entries.sort((x, y) => Number(y.isDirectory()) - Number(x.isDirectory()) || x.name.localeCompare(y.name))
+        for (const entry of entries.slice(0, quota)) {
+          const rel = dir.rel ? `${dir.rel}/${entry.name}` : entry.name
+          let isDir = entry.isDirectory()
+          let isFile = entry.isFile()
+          let expand = isDir
+          if (entry.isSymbolicLink()) {
+            const st = await fs.promises.stat(path.join(project, rel)).catch(() => undefined)
+            if (!st) continue // 끊어진 링크
+            isDir = st.isDirectory()
+            isFile = st.isFile()
+            const real = isDir ? await fs.promises.realpath(path.join(project, rel)).catch(() => undefined) : undefined
+            expand = !!real && isInside(realRoot, real) && !seen.has(real)
+            if (real && expand) seen.add(real)
+          }
+          if (!isDir && !isFile) continue
+          if (isDir) {
+            const node: FileNode = { name: entry.name, rel, isDir: true, children: [] }
+            dir.nodes.push(node)
+            if (expand) next.push({ rel, nodes: node.children! })
+          } else {
+            dir.nodes.push({ name: entry.name, rel, isDir: false })
+          }
+        }
       }
+      for (const { dir } of read) dir.nodes.sort((x, y) => Number(y.isDir) - Number(x.isDir) || x.name.localeCompare(y.name))
+      level = next
     }
-    return nodes
+    return top
   }
 
   /** 심볼릭 링크 등으로 프로젝트 밖을 가리키지 않는지: 존재하는 가장 가까운 상위 경로의 실제 경로로 검사 */

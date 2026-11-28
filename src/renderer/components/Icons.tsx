@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import claudeSvg from '../assets/providers/claude.svg?raw'
+import codexSvg from '../assets/providers/codex.svg?raw'
 import { PROVIDER_LABEL, type Provider } from '../../shared/types'
 
 const paths: Record<string, ReactNode> = {
@@ -141,16 +143,12 @@ export function Icon({ name, size = 14, className }: { name: IconName; size?: nu
   )
 }
 
-const providerPaths: Record<Provider, ReactNode> = {
-  // 임시 마크: Claude는 방사형 별(여덟 갈래), Codex는 둥근 구름 안의 프롬프트(>_). 이미지로 바꿀 때는 이 컴포넌트만 고치면 된다
-  claude: <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" />,
-  codex: (
-    <>
-      <path d="M8 18.5a4.5 4.5 0 0 1-.7-8.95A5.5 5.5 0 0 1 17.9 8.3 5 5 0 0 1 17 18.5z" />
-      <path d="m9.5 11.5 2.5 2-2.5 2M13.5 15.5h2" />
-    </>
-  )
-}
+/**
+ * 제공자 아이콘 원본: src/renderer/assets/providers/<제공자>.svg. 파일만 바꾸면 모든 화면의 아이콘이 바뀐다(색은 currentColor, viewBox 24).
+ * 지금 파일은 공식 로고가 아닌 원본 도형이다(Anthropic·OpenAI 상표 지침상 변형·임의 사용 불가, 공식 파일은 사전 승인 필요).
+ */
+const providerSvg: Record<Provider, string> = { claude: claudeSvg, codex: codexSvg }
+const innerOf = (svg: string): string => svg.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')
 
 /**
  * 제공자(Claude Code, Codex) 아이콘. 모든 화면이 이 컴포넌트 하나만 쓴다. 색은 currentColor이고, tint면 제공자 고유 색을 쓴다.
@@ -160,7 +158,7 @@ export function ProviderIcon({ provider, size = 14, tint, className }: { provide
   return (
     <svg className={cls} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={PROVIDER_LABEL[provider]}>
       <title>{PROVIDER_LABEL[provider]}</title>
-      {providerPaths[provider]}
+      <g dangerouslySetInnerHTML={{ __html: innerOf(providerSvg[provider]) }} />
     </svg>
   )
 }

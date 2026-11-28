@@ -13,7 +13,7 @@ import { nextResetAt } from '../core/resets'
 import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
 import { normalizeSdkMessage } from '../core/sdkMessages'
-import { AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, MODEL_CHOICES, defaultPermissionOf, permissionModesOf, type CodexModelInfo, type Provider, type Account, type Actor, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent } from '../shared/types'
+import { PROVIDER_LABEL, AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, MODEL_CHOICES, defaultPermissionOf, permissionModesOf, type ClaudeModelInfo, type CodexModelInfo, type CommandInfo, type Provider, type Account, type Actor, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
 import { promptSender } from '../core/promptSender'
@@ -21,7 +21,10 @@ import { AwaitingTracker, buildToolHooks } from './toolHooks'
 import { ApprovalQueue } from './approvals'
 import { QuestionQueue } from './questions'
 import { hasCodexSession, hasSession, transferCodexSession, transferSession } from './sessionTransfer'
+import { codexRejectedResetsAt } from '../core/codexUsage'
 import { CodexQuery } from './codex/session'
+import { CLAUDE_BRIDGE_TOOL, McpHub, claudeBridgeServer, type RelayResult } from './bridge'
+import { codexCommandList, parseSlash } from '../core/codexCommands'
 import { CodexRpc, spawnCodexTransport } from './codex/rpc'
 import type { AgentRecord, Store } from './store'
 import { SubagentTracker } from './subagentTracker'
@@ -66,6 +69,8 @@ const CLIENT_VERSION = '1.0.0'
 const MAX_TIMER_MS = 2 ** 31 - 1
 const START_STAGGER_MS = 150
 const INTERRUPT_GRACE_MS = 8000
+/** 사용자 입력 없이 에이전트끼리 연속으로 주고받을 수 있는 메시지 수(핑퐁 방지). 사용자가 메시지를 보내면 다시 센다 */
+export const MAX_RELAYS = 6
 
 export class AgentManager {
   private sessions = new Map<string, Session>()
@@ -96,6 +101,8 @@ export class AgentManager {
 
   /** Codex가 제공하는 모델 목록(model/list). 비어 있으면 서버 기본값만 쓴다 */
   private codexModels: CodexModelInfo[] = []
+  private claudeModels: ClaudeModelInfo[] = []
+  private claudeModelsLoading = false
 
   constructor(
     private store: Store,
@@ -105,9 +112,32 @@ export class AgentManager {
     /** Codex 계정. 없으면 Codex 에이전트는 시작하지 않는다 */
     private codexAccounts?: AccountService,
     /** codex app-server 연결을 연다(테스트는 가짜 서버로 바꾼다) */
-    private connectCodex: (env: NodeJS.ProcessEnv, cwd: string) => CodexRpc = (env, cwd) => new CodexRpc(spawnCodexTransport(env, cwd))
+    private connectCodex: (env: NodeJS.ProcessEnv, cwd: string) => CodexRpc = (env, cwd) => new CodexRpc(spawnCodexTransport(env, cwd)),
+    /** Codex 에이전트에 에이전트 간 메시지 도구(MCP)의 주소를 주는 로컬 서버(테스트는 가짜로 바꾼다) */
+    private hub: Pick<McpHub, 'urlFor' | 'forget' | 'close'> = new McpHub((from, to, message) => this.relay(from, to, message))
   ) {
     this.subs = new SubagentTracker(notify)
+  }
+
+  /** 사용자 입력 없이 이어진 에이전트 간 메시지 수 */
+  private relayCount = 0
+
+  claudeModelList(): ClaudeModelInfo[] {
+    return this.claudeModels
+  }
+
+  /** Claude 세션에서 모델 목록(별칭 → 실제 모델 id)을 한 번 받아 둔다. 실패하면 다음 세션에서 다시 시도한다 */
+  private loadClaudeModels(q: Query): void {
+    if (this.claudeModels.length > 0 || this.claudeModelsLoading || typeof q.supportedModels !== 'function') return
+    this.claudeModelsLoading = true
+    void q
+      .supportedModels()
+      .then((models) => {
+        this.claudeModels = models.map((m) => ({ value: m.value, resolvedModel: m.resolvedModel, displayName: m.displayName }))
+        this.notify.snapshot()
+      })
+      .catch(() => undefined)
+      .finally(() => (this.claudeModelsLoading = false))
   }
 
   setCodexModels(models: CodexModelInfo[]): void {
@@ -264,13 +294,17 @@ export class AgentManager {
       // 서브에이전트의 대화(텍스트)를 받는다. 이것이 없으면 손자 이상(서브가 띄운 서브)의 메시지는 아예 오지 않아 대화·모델이 비어 있다.
       forwardSubagentText: true,
       permissionMode: (agent.permissionSetting ?? defaultPermissionOf("claude")) as PermissionMode,
-      allowedTools: ['Read', 'Glob', 'Grep'],
+      allowedTools: ['Read', 'Glob', 'Grep', CLAUDE_BRIDGE_TOOL],
+      // 에이전트 간 메시지 도구(앱이 중계). 앱 소유 도구라 승인 없이 허용한다
+      mcpServers: { agentspace: claudeBridgeServer(agent.id, (from, to, message) => this.relay(from, to, message)) },
       // 승인이 필요한 도구 호출은 대화 창에 승인 요청으로 올린다(수동=모든 변경, 편집 자동 수락=편집 외, 자동=분류기가 못 정한 것).
       // 질문 도구(AskUserQuestion)는 질문 카드로 답을 받는다. ExitPlanMode(계획 승인)는 일반 승인 요청으로 보인다.
       canUseTool: async (tool, input, o) =>
-        tool === 'AskUserQuestion'
-          ? this.questions.request(agent.id, input, { signal: o.signal })
-          : this.approvals.request(agent.id, tool, input, { signal: o.signal, suggestions: o.suggestions }),
+        tool === CLAUDE_BRIDGE_TOOL
+          ? { behavior: 'allow', updatedInput: input }
+          : tool === 'AskUserQuestion'
+            ? this.questions.request(agent.id, input, { signal: o.signal })
+            : this.approvals.request(agent.id, tool, input, { signal: o.signal, suggestions: o.suggestions }),
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       abortController: abort,
       pathToClaudeCodeExecutable: resolveClaudePath(),
@@ -286,6 +320,7 @@ export class AgentManager {
     this.sessions.set(agent.id, session)
     this.store.save()
     this.fallbackAuto(loc, session)
+    this.loadClaudeModels(session.q as Query)
     void this.pump(loc, session, awaiting)
     return true
   }
@@ -413,12 +448,14 @@ export class AgentManager {
     this.unsent.delete(agentId)
     this.queue.delete(agentId)
     this.subs.clearSubagents(agentId)
+    this.hub.forget(agentId)
     this.store.save()
     this.notify.snapshot()
   }
 
   /** 앱 종료 시 실행 중인 세션과 타이머를 정리 */
   shutdown(): void {
+    this.hub.close()
     clearTimeout(this.resetTimer)
     for (const t of this.timers.values()) clearTimeout(t)
     this.timers.clear()
@@ -468,11 +505,13 @@ export class AgentManager {
     const busy = this.sessions.get(agentId)?.busy === true
     const isClear = prompt === '/clear' && attachments.length === 0
     if (busy && isClear) throw new Error('작업 중에는 /clear를 사용할 수 없습니다. 먼저 중단하세요.')
+    this.relayCount = 0 // 사용자가 개입했으니 에이전트 간 연속 메시지 수를 다시 센다
     this.cancelTimer(agentId)
     if (isClear) {
       this.clear(loc)
       return
     }
+    if (this.providerOf(loc.agent) === 'codex' && attachments.length === 0 && this.codexCommand(loc, prompt, busy)) return
     const isImage = (a: Attachment): boolean => !!a.thumb
     const files = attachments.filter((a) => !isImage(a)).map((a) => a.name)
     const images = attachments.filter(isImage).map((a) => a.thumb as string)
@@ -485,6 +524,79 @@ export class AgentManager {
       return
     }
     void this.dispatch(loc, out)
+  }
+
+  /**
+   * Codex 슬래시 명령 중 앱이 직접 처리하는 것(/compact, /model). 처리했으면 true. 스킬(/이름)은 처리하지 않고 본문 그대로 보낸다
+   * (CodexQuery가 스킬 아이템으로 바꾼다).
+   */
+  private codexCommand(loc: Located, prompt: string, busy: boolean): boolean {
+    const cmd = parseSlash(prompt)
+    if (cmd?.name === 'compact') {
+      if (busy) throw new Error('작업 중에는 /compact를 사용할 수 없습니다. 먼저 중단하세요.')
+      const s = this.sessions.get(loc.agent.id)
+      if (!s?.codex) throw new Error('Codex가 아직 시작되지 않았습니다. 잠시 뒤 다시 시도하세요.')
+      s.busy = true
+      s.interrupted = false
+      this.setStatus(loc.agent.id, 'running')
+      this.item(loc, 'system', '대화를 압축합니다.')
+      s.codex.compact()
+      return true
+    }
+    if (cmd?.name === 'model') {
+      if (cmd.arg) {
+        this.update(loc.agent.id, { model: cmd.arg })
+        this.item(loc, 'system', `모델을 ${this.codexModels.find((m) => m.id === cmd.arg)?.name ?? cmd.arg}(으)로 바꿨습니다. 다음 턴부터 적용됩니다.`)
+      } else {
+        const list = this.codexModels.map((m) => m.id).join(', ')
+        this.item(loc, 'system', `모델 id를 함께 입력하세요(/model <모델 id>). 사용 가능: ${list || '목록을 아직 받지 못했습니다'}`)
+      }
+      return true
+    }
+    return false
+  }
+
+  /** Codex 에이전트의 슬래시 메뉴: 앱이 처리하는 명령 + 그 작업 폴더에서 쓸 수 있는 스킬(세션이 없으면 명령만) */
+  async codexCommands(agentId: string): Promise<CommandInfo[]> {
+    const skills = await this.sessions.get(agentId)?.codex?.listSkills().catch(() => [])
+    return codexCommandList(skills ?? [])
+  }
+
+  /**
+   * 에이전트 간 메시지 중계(send_to_agent). 같은 프로젝트의 다른 에이전트에게 사용자 입력처럼 전달하고 받는 쪽 대화 창에 peer 말풍선으로 보인다.
+   * 받는 쪽이 작업 중이거나 한도로 멈춰 있으면 대기열에 둔다(한도 대기 중의 자동 재개 메시지와 섞이지 않는다).
+   * 없는 이름·자기 자신·연속 MAX_RELAYS회 초과는 오류를 돌려준다.
+   */
+  relay(fromId: string, toName: string, message: string): RelayResult {
+    const from = this.store.findAgent(fromId)
+    if (!from) return { ok: false, text: '보낸 에이전트를 찾을 수 없습니다.' }
+    const text = message.trim()
+    const name = toName.trim()
+    const list = this.store.agentsOf(from.project)
+    const target = list.find((a) => a.name === name) ?? list.find((a) => a.name.toLowerCase() === name.toLowerCase())
+    if (!target) {
+      const names = list.filter((a) => a.id !== fromId).map((a) => a.name)
+      return { ok: false, text: `'${name}' 에이전트가 없습니다. 보낼 수 있는 에이전트: ${names.length > 0 ? names.join(', ') : '없음'}` }
+    }
+    if (target.id === fromId) return { ok: false, text: '자기 자신에게는 메시지를 보낼 수 없습니다.' }
+    if (!text) return { ok: false, text: '보낼 내용이 비어 있습니다.' }
+    if (this.relayCount >= MAX_RELAYS) return { ok: false, text: `사용자 입력 없이 에이전트끼리 ${MAX_RELAYS}회 연속으로 메시지를 주고받아 멈췄습니다. 사용자가 메시지를 보내면 다시 보낼 수 있습니다.` }
+    this.relayCount++
+    const loc: Located = { project: from.project, agent: target }
+    const fromProvider = this.providerOf(from.agent)
+    this.item(loc, 'peer', text, undefined, undefined, undefined, from.agent.name, undefined, fromProvider)
+    const out: Outgoing = { text: `[${PROVIDER_LABEL[fromProvider]} 에이전트 '${from.agent.name}'가 보낸 메시지]\n${text}`, attachments: [] }
+    const s = this.sessions.get(target.id)
+    const status = this.store.runtime.get(target.id)?.status
+    const parked = status === 'waiting_limit' || status === 'limited' || this.unsent.has(target.id)
+    if (s?.busy || s?.interrupted || parked) {
+      const q = this.queue.get(target.id) ?? []
+      q.push(out)
+      this.queue.set(target.id, q)
+      return { ok: true, text: `'${target.name}'에게 전달했습니다. 지금 작업 중이거나 한도로 멈춰 있어 대기열에 두었습니다.` }
+    }
+    void this.dispatch(loc, out)
+    return { ok: true, text: `'${target.name}'에게 전달했습니다.` }
   }
 
   /** /clear: 화면의 대화 내역을 비우고 세션도 끊는다(프로세스를 새 세션으로 다시 연다). */
@@ -927,7 +1039,7 @@ export class AgentManager {
     const rpc = this.connectCodex(accounts.envFor(account) as NodeJS.ProcessEnv, project)
     const q = new CodexQuery(
       rpc,
-      { cwd: project, resumeThreadId: agent.sessionId, model: agent.modelSetting, effort: agent.effortSetting, permission: agent.permissionSetting, name: agent.name },
+      { cwd: project, resumeThreadId: agent.sessionId, model: agent.modelSetting, effort: agent.effortSetting, permission: agent.permissionSetting, name: agent.name, mcpUrl: () => this.hub.urlFor(agent.id) },
       {
         approval: (tool, input, o) => this.approvals.request(agent.id, tool, input, o),
         question: (input) => this.questions.request(agent.id, input)
@@ -963,8 +1075,7 @@ export class AgentManager {
     await accounts.fetchUsage(id).catch(() => undefined)
     const usage = accounts.get(id)?.usage
     const now = Date.now()
-    const times = [usage?.five_hour, usage?.seven_day].filter((w) => w?.status === 'rejected' && (w.resetsAt ?? 0) > now).map((w) => w!.resetsAt as number)
-    return times.length > 0 ? Math.max(...times) : undefined
+    return codexRejectedResetsAt(usage, now)
   }
 
   /** Codex 도구 항목 하나의 시작을 파일 추적기에 알린다. 파일 변경(apply_patch)은 파일마다 쓰기 도구처럼 알린다 */
@@ -1064,8 +1175,8 @@ export class AgentManager {
     this.notify.snapshot()
   }
 
-  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[], from?: string, input?: unknown): void {
-    const item = this.store.addItem(loc.agent, kind, text, tool, files, images, from, input)
+  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[], from?: string, input?: unknown, fromProvider?: Provider): void {
+    const item = this.store.addItem(loc.agent, kind, text, tool, files, images, from, input, fromProvider)
     this.notify.push({ type: 'item', agentId: loc.agent.id, item })
   }
 }

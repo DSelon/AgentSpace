@@ -49,8 +49,11 @@ export const DEFAULT_SETTINGS: Settings = {
   panelSizes: {}
 }
 
-/** 표시하는 사용량 구간: 5시간 세션, 주간 */
-export type UsageWindowKey = 'five_hour' | 'seven_day'
+/**
+ * 사용량 구간 키. 요금제마다 구간 종류·개수가 달라 고정하지 않는다.
+ * Claude: SDK의 rate_limits 키·rateLimitType(five_hour, seven_day, seven_day_opus, overage 등), Codex: 5시간·주간은 five_hour·seven_day, 그 밖은 버킷|길이
+ */
+export type UsageWindowKey = string
 
 /** Agent SDK의 rate_limit_event에서 얻은 한 구간의 마지막 사용량 정보. 단위는 정규화된 값. */
 export interface UsageWindow {
@@ -61,10 +64,16 @@ export interface UsageWindow {
   utilizationPercent?: number
   /** 마지막으로 이벤트를 받은 시각 */
   updatedAt: number
+  /** 한국어 표시 이름. 없으면 키로 정한다(알려진 Claude 구간) */
+  label?: string
+  /** 구간 길이(분). 표시 순서를 정하는 데 쓴다 */
+  mins?: number
+  /** (Codex) 이 구간이 속한 한도 버킷 id. 기본 버킷(codex)만 계정 한도 판정에 쓴다 */
+  group?: string
 }
 
-/** 구간별 마지막 사용량. 이벤트가 오지 않은 구간은 없다. */
-export type UsageInfo = Partial<Record<UsageWindowKey, UsageWindow>>
+/** 구간별 마지막 사용량. 받은 적 없는 구간은 없다. */
+export type UsageInfo = Record<UsageWindowKey, UsageWindow>
 
 export interface Account {
   id: string
@@ -85,8 +94,10 @@ export interface ChatItem {
   ts: number
   kind: 'user' | 'assistant' | 'tool' | 'system' | 'peer'
   text: string
-  /** peer(다른 에이전트가 SendMessage로 보낸 메시지)일 때 보낸 에이전트 이름 */
+  /** peer(다른 에이전트가 SendMessage 또는 앱의 send_to_agent로 보낸 메시지)일 때 보낸 에이전트 이름 */
   from?: string
+  /** peer가 앱 중계(send_to_agent)로 온 것이면 보낸 에이전트의 제공자(아이콘 표시용) */
+  fromProvider?: Provider
   tool?: string
   /** tool일 때 도구 입력(긴 문자열은 잘림). 클릭 펼침·diff 표시용 */
   input?: unknown
@@ -227,9 +238,9 @@ export const DEFAULT_PERMISSION: PermissionModeId = 'auto'
  * 위험 전체 접근(danger-full-access)·승인 없음(never)은 두지 않는다.
  */
 export const CODEX_PERMISSION_MODES = [
-  { id: 'auto', label: '자동', desc: '작업 폴더 안에서 편집·실행하고, 그 밖은 확인합니다', approval: 'on-request', sandbox: 'workspace-write' },
-  { id: 'default', label: '수동', desc: '신뢰하지 않는 명령은 항상 확인합니다', approval: 'untrusted', sandbox: 'workspace-write' },
-  { id: 'readOnly', label: '읽기 전용', desc: '파일을 읽기만 하고 변경은 확인합니다', approval: 'on-request', sandbox: 'read-only' }
+  { id: 'auto', label: '자동', desc: '작업 폴더 안에서 편집·실행합니다', approval: 'on-request', sandbox: 'workspace-write' },
+  { id: 'default', label: '수동', desc: '신뢰하지 않는 명령을 확인합니다', approval: 'untrusted', sandbox: 'workspace-write' },
+  { id: 'readOnly', label: '읽기 전용', desc: '읽기만 하고 변경은 확인합니다', approval: 'on-request', sandbox: 'read-only' }
 ] as const
 export const DEFAULT_CODEX_PERMISSION = 'auto'
 
@@ -239,6 +250,13 @@ export function permissionModesOf(provider: Provider): readonly { id: string; la
 }
 export function defaultPermissionOf(provider: Provider): string {
   return provider === 'codex' ? DEFAULT_CODEX_PERMISSION : DEFAULT_PERMISSION
+}
+
+/** Claude supportedModels의 한 행(별칭 → 실제 모델 id). 모델 이름에 버전을 붙이는 데 쓴다 */
+export interface ClaudeModelInfo {
+  value: string
+  resolvedModel?: string
+  displayName: string
 }
 
 /** Codex model/list의 한 모델(숨김 제외) */
@@ -318,6 +336,8 @@ export interface Snapshot {
   addingCodexAccount: boolean
   /** Codex가 제공하는 모델 목록(아직 못 불러왔으면 빈 목록) */
   codexModels: CodexModelInfo[]
+  /** Claude가 알려 준 모델 목록(아직 못 불러왔으면 빈 목록) */
+  claudeModels: ClaudeModelInfo[]
   projects: string[]
   currentProject?: string
   agents: AgentMeta[]
@@ -369,8 +389,8 @@ export interface InvokeApi {
   /** 질문 도구 요청에 응답(null=건너뛰기) */
   answerQuestion(agentId: string, requestId: string, answer: QuestionAnswer): Promise<void>
   sendMessage(id: string, text: string, attachments?: Attachment[]): Promise<void>
-  /** 현재 프로젝트에서 쓸 수 있는 슬래시 명령 목록 */
-  listCommands(): Promise<CommandInfo[]>
+  /** 슬래시 명령 목록. Codex 에이전트(agentId)는 앱이 처리하는 명령과 그 작업 폴더의 스킬, 그 밖에는 현재 프로젝트의 Claude Code 명령 */
+  listCommands(agentId?: string): Promise<CommandInfo[]>
   stopAgent(id: string): Promise<void>
   agentItems(id: string): Promise<ChatItem[]>
   fileTree(): Promise<FileNode[]>

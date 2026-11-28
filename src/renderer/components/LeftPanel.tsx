@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
 import { AVATAR_COLORS, EFFORT_LEVELS, MODEL_CHOICES, PROVIDER_LABEL, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Provider, type Snapshot } from '../../shared/types'
 import { actorKey, actorLabel } from '../../core/actor'
+import { claudeChoiceName, claudeModelName } from '../../core/modelName'
 import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logActorOptions, logText, hasLaterSibling, modelLabel, pickedSwatch, statusView, subagentName, subagentTree, type LogFilter } from '../format'
 import { LogDialog, useDialogs } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
@@ -27,10 +28,17 @@ const toInput = (ms: number | undefined): string => {
 const KIND_ICON = Object.fromEntries(LOG_KINDS.map((k) => [k.kind, k])) as Record<ActivityKind, (typeof LOG_KINDS)[number]>
 const cap = (s: string): string => s[0].toUpperCase() + s.slice(1)
 
-/** 모델 칩 표시: Claude는 별칭(Opus), Codex는 model/list의 표시 이름(모르면 id, 아직 목록이 없으면 '기본') */
-function modelName(a: Pick<AgentMeta, 'provider'>, snap: Pick<Snapshot, 'codexModels'>, id: string): string {
-  if (a.provider === 'claude') return cap(id)
+/** 모델 칩 표시: 둘 다 버전까지. Claude는 별칭의 실제 모델 id에서(Opus 5.5), Codex는 model/list의 표시 이름(모르면 id, 아직 목록이 없으면 '기본') */
+function modelName(a: Pick<AgentMeta, 'provider' | 'model'>, snap: Pick<Snapshot, 'codexModels' | 'claudeModels'>, id: string): string {
+  if (a.provider === 'claude') return claudeChoiceName(id, snap.claudeModels, a.model)
   return snap.codexModels.find((m) => m.id === id)?.name ?? (id || '기본')
+}
+
+/** 서브에이전트가 쓰는 모델 칩: 실행에서 확인한 모델 id를 같은 형식으로 */
+function subModelName(a: Pick<AgentMeta, 'provider'>, snap: Pick<Snapshot, 'codexModels'>, model: string | undefined): string {
+  if (!model) return '—'
+  if (a.provider === 'codex') return snap.codexModels.find((m) => m.id === model)?.name ?? model
+  return claudeModelName(model) ?? modelLabel(model, MODEL_CHOICES)
 }
 
 /** 추론 강도 선택지: Claude는 고정 목록, Codex는 지금 고른 모델이 지원하는 값 */
@@ -172,7 +180,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                 <span className="agent-info">
                   <span className="agent-name"><ProviderMark provider={a.provider} size={13} />{subagentName(s)}</span>
                   <span className="agent-meta">
-                    <span className="chip ro" title="모델">{a.provider === 'codex' ? (s.model ? modelName(a, snap, s.model) : '—') : modelLabel(s.model, MODEL_CHOICES)}</span>
+                    <span className="chip ro" title="모델">{subModelName(a, snap, s.model)}</span>
                     <span className="chip ro" title="추론 강도">{s.effort ?? '—'}</span>
                   </span>
                 </span>
@@ -296,7 +304,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
             <>
               {popAgent.provider === 'codex'
                 ? snap.codexModels.map((m) => option(popAgent.modelSetting === m.id, m.name, () => update(popAgent.id, { model: m.id })))
-                : MODEL_CHOICES.map((m) => option(popAgent.modelSetting === m, cap(m), () => update(popAgent.id, { model: m })))}
+                : MODEL_CHOICES.map((m) => option(popAgent.modelSetting === m, modelName(popAgent, snap, m), () => update(popAgent.id, { model: m })))}
             </>
           )}
           {pop.kind === 'effort' && (

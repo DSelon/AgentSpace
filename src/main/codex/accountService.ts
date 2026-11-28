@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { usageFromCodex } from '../../core/codexUsage'
+import { usageFromCodexRead } from '../../core/codexUsage'
 import type { Account, CodexModelInfo } from '../../shared/types'
 import { AccountService, type PendingLogin } from '../accountService'
 import type { Store } from '../store'
@@ -136,16 +136,16 @@ export class CodexAccountService extends AccountService {
     }
   }
 
-  /** account/rateLimits/read로 5시간/주간 사용량을 조회한다(모델 호출 없음). 실패하면 기존 값을 유지한다. */
+  /** account/rateLimits/read로 전 한도 버킷의 사용량을 조회한다(모델 호출 없음). 실패하면 기존 값을 유지한다. */
   override async fetchUsage(id: string): Promise<void> {
     const account = this.get(id)
     if (!account?.loggedIn) return
     let rpc: CodexRpc | undefined
     try {
       rpc = await this.open(account)
-      const res = await rpc.request<{ rateLimits?: unknown }>('account/rateLimits/read')
-      const usage = usageFromCodex(res.rateLimits as never, Date.now())
-      if (usage && this.get(id)) this.setUsage(id, usage)
+      const res = await rpc.request<Parameters<typeof usageFromCodexRead>[0]>('account/rateLimits/read')
+      const usage = usageFromCodexRead(res, Date.now())
+      if (usage && this.get(id)) this.setUsage(id, usage, true)
     } catch (e) {
       console.error('Codex 사용량 조회 실패', (e as Error).message)
     } finally {

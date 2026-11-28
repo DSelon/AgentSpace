@@ -317,8 +317,8 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
     toBottom()
     for (const c of messagesEl.current?.children ?? []) ro.current?.observe(c)
   }, [items, streaming, agent.questions?.length])
-  // 슬래시 명령 목록은 Claude Code(Agent SDK) 전용이다. Codex에는 없어 메뉴를 열지 않는다
-  const query = agent.provider === 'codex' ? undefined : slashQuery(text)
+  // 슬래시 명령 목록: Claude는 Agent SDK의 명령, Codex는 앱이 처리하는 명령(/clear·/compact·/model)과 스킬
+  const query = slashQuery(text)
   const modes = permissionModesOf(agent.provider)
   const currentMode = agent.permissionSetting || defaultPermissionOf(agent.provider)
   const matches = useMemo(() => (query === undefined || !commands ? [] : matchCommands(commands, query)), [commands, query])
@@ -326,8 +326,8 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
   useEffect(() => setPick(0), [query])
   // '/'를 처음 입력할 때 SDK에서 명령 목록을 받아 둔다(실패하면 다음 입력 때 다시 시도)
   useEffect(() => {
-    if (query !== undefined && !commands) void api.listCommands().then(setCommands).catch(() => undefined)
-  }, [query, commands, api])
+    if (query !== undefined && !commands) void api.listCommands(agent.id).then(setCommands).catch(() => undefined)
+  }, [query, commands, api, agent.id])
 
   const choose = (c: CommandInfo): void => {
     setText(`/${c.name} `)
@@ -399,7 +399,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
               const on = m.id === currentMode
               return (
                 <button key={m.id} className={on ? 'opt mode-opt on' : 'opt mode-opt'} onClick={() => { setModeRect(undefined); void api.updateAgent(agent.id, { permission: m.id }).catch((e: Error) => notify(e.message)) }}>
-                  <span className="mode-text"><b>{m.label}</b><span>{m.desc}</span></span>
+                  <span className="mode-text"><b>{m.label}</b><span title={m.desc}>{m.desc}</span></span>
                   {on && <Icon name="check" size={13} />}
                 </button>
               )
@@ -415,7 +415,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
                 <ToolItem item={i} />
               ) : (
                 <>
-                  {i.kind === 'peer' && <span className="peer-from" title="SendMessage로 받은 메시지">{i.from ?? '알 수 없음'}</span>}
+                  {i.kind === 'peer' && <span className="peer-from" title={i.fromProvider ? '다른 에이전트가 보낸 메시지' : 'SendMessage로 받은 메시지'}>{i.fromProvider && <ProviderMark provider={i.fromProvider} size={12} />}{i.from ?? '알 수 없음'}</span>}
                   {i.images && (
                     <span className="msg-images">
                       {i.images.map((src, k) => <img key={k} src={src} alt="첨부 이미지" onLoad={toBottom} />)}

@@ -159,3 +159,81 @@ describe('CodexQuery 서버 요청(승인·질문)', () => {
     expect(unknown.error?.message).toContain('지원하지 않는')
   })
 })
+
+describe('Windows 샌드박스: 자동 모드에서 작업 폴더 안 파일 작업이 승인을 묻지 않아야 한다', () => {
+  /** 실제 app-server(0.172, Windows)의 동작: 샌드박스를 켜지 않으면 workspace-write 요청이 readOnly로 낮아진다 */
+  const effective: Record<string, unknown>[] = []
+  const realistic = (p: unknown): unknown => {
+    const q = p as { sandbox?: string; config?: { windows?: { sandbox?: string } } }
+    const downgraded = q.sandbox === 'workspace-write' && !q.config?.windows?.sandbox
+    const sandbox = downgraded ? { type: 'readOnly', networkAccess: false } : q.sandbox === 'workspace-write' ? { type: 'workspaceWrite', writableRoots: [] } : { type: 'readOnly', networkAccess: false }
+    effective.push(sandbox)
+    return { thread: { id: 'thread-1' }, model: 'm', sandbox }
+  }
+
+  it('Windows에서는 thread/start에 unelevated 샌드박스 설정을 보내 workspace-write가 유지된다', async () => {
+    effective.length = 0
+    const { server, q } = setup({ windows: true, permission: 'auto' })
+    server.handlers['thread/start'] = realistic
+    await q.start('1')
+    expect(server.requests('thread/start')[0].params.config).toEqual({ windows: { sandbox: 'unelevated' } })
+    expect(effective[0]).toMatchObject({ type: 'workspaceWrite' })
+  })
+
+  it('이전 thread를 이어서 열 때(thread/resume)도 같은 설정을 보낸다', async () => {
+    effective.length = 0
+    const { server, q } = setup({ windows: true, resumeThreadId: 'old' })
+    server.handlers['thread/resume'] = realistic
+    await q.start('1')
+    expect(server.requests('thread/resume')[0].params.config).toEqual({ windows: { sandbox: 'unelevated' } })
+    expect(effective[0]).toMatchObject({ type: 'workspaceWrite' })
+  })
+
+  it('설정이 없으면(예전 동작) 자동 모드가 읽기 전용으로 낮아진다: 이 테스트가 회귀를 재현한다', async () => {
+    effective.length = 0
+    const { server, q } = setup({ windows: false, permission: 'auto' })
+    server.handlers['thread/start'] = realistic
+    await q.start('1')
+    expect(server.requests('thread/start')[0].params.config).toBeUndefined()
+    expect(effective[0]).toMatchObject({ type: 'readOnly' })
+  })
+
+  it('안전 한도는 그대로: 자동 모드는 on-request, 읽기 전용 모드는 샌드박스 read-only', async () => {
+    const auto = setup({ windows: true, permission: 'auto' })
+    await auto.q.start('1')
+    expect(auto.server.requests('thread/start')[0].params).toMatchObject({ approvalPolicy: 'on-request', sandbox: 'workspace-write' })
+    const ro = setup({ windows: true, permission: 'readOnly' })
+    await ro.q.start('1')
+    expect(ro.server.requests('thread/start')[0].params).toMatchObject({ approvalPolicy: 'on-request', sandbox: 'read-only' })
+  })
+})
+
+describe('에이전트 간 메시지 도구(MCP) 등록', () => {
+  it('mcpUrl이 있으면 thread/start·resume 설정에 mcp_servers.agentspace를 넣고 호출 승인은 자동 승인으로 둔다', async () => {
+    const fresh = setup({ windows: false, mcpUrl: async () => 'http://127.0.0.1:9/mcp/abc' })
+    await fresh.q.start('1')
+    expect(fresh.server.requests('thread/start')[0].params.config).toEqual({
+      mcp_servers: { agentspace: { url: 'http://127.0.0.1:9/mcp/abc', default_tools_approval_mode: 'approve', tools: { send_to_agent: { approval_mode: 'approve' } } } }
+    })
+    const resumed = setup({ windows: true, resumeThreadId: 'old', mcpUrl: async () => 'http://x/mcp/t' })
+    resumed.server.handlers['thread/resume'] = () => ({ thread: { id: 'old' }, model: 'm' })
+    await resumed.q.start('1')
+    expect(resumed.server.requests('thread/resume')[0].params.config).toMatchObject({ windows: { sandbox: 'unelevated' }, mcp_servers: { agentspace: { url: 'http://x/mcp/t' } } })
+  })
+
+  it('도구 서버를 열지 못해도 대화는 시작한다', async () => {
+    const { server, q } = setup({ windows: false, mcpUrl: async () => { throw new Error('포트 없음') } })
+    await q.start('1')
+    expect(server.requests('thread/start')[0].params.config).toBeUndefined()
+  })
+
+  it('앱의 도구 서버에 대한 호출 승인 요청(elicitation)은 승인 카드 없이 허용하고, 다른 MCP 서버는 거절한다', async () => {
+    const { server, q, p } = setup()
+    await q.start('1')
+    const mine = await server.ask('mcpServer/elicitation/request', { threadId: 'thread-1', turnId: 't', serverName: 'agentspace', mode: 'form', message: 'Allow?', requestedSchema: {} })
+    expect(mine.result).toMatchObject({ action: 'accept' })
+    const other = await server.ask('mcpServer/elicitation/request', { threadId: 'thread-1', turnId: 't', serverName: 'evil', mode: 'form', message: 'Allow?', requestedSchema: {} })
+    expect(other.result).toMatchObject({ action: 'decline' })
+    expect(p.approval).not.toHaveBeenCalled()
+  })
+})

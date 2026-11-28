@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FALLBACK_WAIT_MS, applyRateLimit, isLimited, limitedUntilFor, migrateUsage, nextUsageReset, normalizeResetsAtMs, normalizeUtilizationPercent, toUsageWindow, usageFromReport } from './limits'
+import { FALLBACK_WAIT_MS, applyRateLimit, isLimited, limitedUntilFor, mergeReportUsage, migrateUsage, nextUsageReset, normalizeResetsAtMs, normalizeUtilizationPercent, orderedUsage, toUsageWindow, usageFromReport, usageLabel } from './limits'
 
 describe('limits', () => {
   it('resetsAt: 초 단위는 ms로, ms 단위는 그대로', () => {
@@ -25,11 +25,14 @@ describe('limits', () => {
     expect(usage?.five_hour).toMatchObject({ utilizationPercent: 50, updatedAt: 3 })
     expect(usage?.seven_day?.utilizationPercent).toBe(40)
   })
-  it('applyRateLimit: 표시 대상이 아닌 타입/타입 없음은 저장하지 않는다', () => {
-    expect(applyRateLimit(undefined, { status: 'allowed', rateLimitType: 'overage' }, 1)).toBeUndefined()
+  it('applyRateLimit: 5시간·주간 외 구간(Opus 주간, 추가 사용 등)도 구간별로 저장하고, 타입이 없으면 저장하지 않는다', () => {
     expect(applyRateLimit(undefined, { status: 'allowed' }, 1)).toBeUndefined()
     const prev = { five_hour: { status: 'allowed' as const, updatedAt: 1 } }
-    expect(applyRateLimit(prev, { status: 'allowed', rateLimitType: 'seven_day_opus' }, 2)).toBe(prev)
+    expect(applyRateLimit(prev, { status: 'allowed' }, 2)).toBe(prev)
+    const next = applyRateLimit(prev, { status: 'allowed_warning', rateLimitType: 'seven_day_opus', utilization: 80 }, 2)
+    expect(next?.seven_day_opus).toMatchObject({ status: 'allowed_warning', utilizationPercent: 80 })
+    expect(next?.five_hour).toBe(prev.five_hour)
+    expect(applyRateLimit(undefined, { status: 'rejected', rateLimitType: 'overage' }, 1)?.overage?.status).toBe('rejected')
   })
   it('migrateUsage: 이전 단일 형식은 버리고 구간 형식은 유지', () => {
     expect(migrateUsage({ status: 'allowed', resetsAt: 5, utilizationPercent: 3, updatedAt: 9 })).toBeUndefined()
@@ -84,5 +87,49 @@ describe('사용량 유지: 새 값을 못 받으면 마지막 값을 유지한�
     expect(nextUsageReset(prev, T + 86_400_000)).toBeUndefined()
     expect(nextUsageReset({ five_hour: { status: 'allowed', updatedAt: 1 } }, 0)).toBeUndefined()
     expect(nextUsageReset(undefined, 0)).toBeUndefined()
+  })
+})
+
+describe('usageFromReport: 요금제별 구간', () => {
+  it('rate_limits의 모든 구간(opus·앱, 모르는 새 구간)과 모델별 주간·추가 사용을 담는다', () => {
+    const w = (u: number) => ({ utilization: u, resets_at: '2026-11-15T06:10:00Z' })
+    const info = usageFromReport(
+      { five_hour: w(10), seven_day: w(20), seven_day_opus: w(30), seven_day_sonnet: null, seven_day_oauth_apps: w(5), seven_day_future_x: w(7), model_scoped: [{ display_name: 'Fable', utilization: 55, resets_at: null }], extra_usage: { is_enabled: true, utilization: 12, monthly_limit: 1, used_credits: 1 } },
+      1
+    )
+    expect(Object.keys(info ?? {}).sort()).toEqual(['five_hour', 'model:Fable', 'overage', 'seven_day', 'seven_day_future_x', 'seven_day_oauth_apps', 'seven_day_opus'])
+    expect(info?.['model:Fable']).toMatchObject({ label: 'Fable 주간', utilizationPercent: 55 })
+    expect(info?.overage.utilizationPercent).toBe(12)
+  })
+  it('추가 사용이 꺼져 있으면 담지 않는다', () => {
+    expect(usageFromReport({ extra_usage: { is_enabled: false, utilization: 50 } }, 1)).toBeUndefined()
+  })
+  it('100%면 rejected', () => {
+    expect(usageFromReport({ seven_day_opus: { utilization: 100, resets_at: null } }, 1)?.seven_day_opus.status).toBe('rejected')
+  })
+})
+
+describe('라벨·순서', () => {
+  it('한국어 라벨: 알려진 키, seven_day_<이름>, 저장된 label 우선', () => {
+    expect(usageLabel('five_hour')).toBe('5시간')
+    expect(usageLabel('seven_day')).toBe('주간')
+    expect(usageLabel('seven_day_opus')).toBe('Opus 주간')
+    expect(usageLabel('seven_day_haiku_x')).toBe('Haiku x 주간')
+    expect(usageLabel('overage')).toBe('추가 사용')
+    expect(usageLabel('x', { label: '내 라벨' })).toBe('내 라벨')
+  })
+  it('짧은 구간이 먼저, 추가 사용은 마지막', () => {
+    const win = { status: 'allowed' as const, updatedAt: 1 }
+    const keys = orderedUsage({ overage: win, seven_day_opus: win, seven_day: win, five_hour: win }).map((x) => x.key)
+    expect(keys).toEqual(['five_hour', 'seven_day', 'seven_day_opus', 'overage'])
+  })
+})
+
+describe('mergeReportUsage', () => {
+  it('조회 결과로 바꾸되 이벤트로만 오는 추가 사용은 유지한다', () => {
+    const win = { status: 'allowed' as const, updatedAt: 1 }
+    const next = mergeReportUsage({ five_hour: win, seven_day_opus: win, overage: { ...win, status: 'rejected' as const } }, { five_hour: { ...win, updatedAt: 2 } })
+    expect(Object.keys(next).sort()).toEqual(['five_hour', 'overage'])
+    expect(next.five_hour.updatedAt).toBe(2)
   })
 })

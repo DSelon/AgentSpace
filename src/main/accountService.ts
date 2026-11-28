@@ -5,7 +5,7 @@ import { resolveClaudePath } from './claudePath'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { randomUUID } from 'node:crypto'
 import { releaseDue } from '../core/resets'
-import { applyRateLimit, limitedUntilFor, usageFromReport, type RawRateLimit } from '../core/limits'
+import { applyRateLimit, limitedUntilFor, mergeReportUsage, usageFromReport, type RawRateLimit } from '../core/limits'
 import type { Account, Provider, UsageInfo } from '../shared/types'
 import type { Store } from './store'
 
@@ -190,7 +190,7 @@ export class AccountService {
   }
 
   /**
-   * 에이전트를 실행하지 않고 사용량(5시간/주간)을 조회한다.
+   * 에이전트를 실행하지 않고 사용량(요금제의 모든 구간)을 조회한다.
    * 입력이 오지 않는 세션을 열어 SDK의 usage_EXPERIMENTAL...(/usage의 데이터)만 호출한다. 모델 호출은 없다.
    * 실험적 API라 SDK 업데이트 때 바뀔 수 있다. 실패하면 기존 값을 유지한다.
    */
@@ -212,7 +212,7 @@ export class AccountService {
       ])
       const info = usageFromReport(report.rate_limits, Date.now())
       if (info && this.get(id)) {
-        account.usage = { ...account.usage, ...info }
+        account.usage = mergeReportUsage(account.usage, info)
         this.store.save()
       }
     } catch (e) {
@@ -223,11 +223,11 @@ export class AccountService {
     }
   }
 
-  /** 이미 정규화된 사용량(Codex)을 구간별로 덮어쓴다 */
-  setUsage(id: string, usage: UsageInfo): void {
+  /** 이미 정규화된 사용량(Codex)을 반영한다. replace면 전체 조회 결과라 이전 구간을 모두 바꾸고, 아니면 받은 구간만 덮어쓴다 */
+  setUsage(id: string, usage: UsageInfo, replace = false): void {
     const account = this.get(id)
     if (!account) return
-    account.usage = { ...account.usage, ...usage }
+    account.usage = replace ? usage : { ...account.usage, ...usage }
     this.store.save()
   }
 

@@ -1,6 +1,7 @@
 import { actorLabel } from '../../core/actor'
 import { createContext, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { PROVIDER_LABEL, type Account, type ActivityEntry, type LayoutSetting, type Provider, type Settings, type Snapshot, type ThemeSetting } from '../../shared/types'
+import { orderedUsage } from '../../core/limits'
 import { accountLabel, levelClass, LOG_KINDS, usageView } from '../format'
 import { Icon, ProviderIcon, type IconName } from './Icons'
 import { Initials, ProviderMark } from './Initials'
@@ -173,11 +174,11 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
 
 const UsageChips = ({ account, now }: { account: Account; now: number }) => (
   <span className="account-usage">
-    {(['five_hour', 'seven_day'] as const).map((k) => {
-      const v = usageView(account.usage?.[k], now)
+    {orderedUsage(account.usage).map(({ key, label, window }) => {
+      const v = usageView(window, now)
       return (
-        <span key={k} className={`usage-chip${levelClass(v.value)}`} title={`${k === 'five_hour' ? '5시간' : '주간'} · ${v.updated}`}>
-          <span>{k === 'five_hour' ? '5시간' : '주간'}</span><b>{v.percent}</b>
+        <span key={key} className={`usage-chip${levelClass(v.value)}`} title={`${label} · ${v.updated}`}>
+          <span className="chip-label">{label}</span><b>{v.percent}</b>
           <span className="chip-reset"><Icon name="clock" size={10} /><span className="reset-time">{v.reset}</span></span>
         </span>
       )

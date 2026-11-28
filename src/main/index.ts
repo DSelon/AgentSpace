@@ -49,6 +49,7 @@ function buildSnapshot(): Snapshot {
     activeCodexAccountId: store.data.activeCodexAccountId,
     addingCodexAccount: codexAccounts.adding,
     codexModels,
+    claudeModels: agents.claudeModelList(),
     projects: store.data.projects,
     currentProject: project,
     agents: project ? agents.metas(project) : [],
@@ -227,7 +228,8 @@ const impl: InvokeApi = {
     agents.send(id, text, attachments)
   },
 
-  async listCommands() {
+  async listCommands(agentId) {
+    if (agentId && store.findAgent(agentId)?.agent.provider === 'codex') return agents.codexCommands(agentId)
     const active = accounts.active()
     return commands.list(requireProject(), active ? accounts.envFor(active) : { ...process.env })
   },

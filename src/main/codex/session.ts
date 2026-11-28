@@ -1,5 +1,7 @@
 import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
-import { buildCodexInput } from '../../core/codexInput'
+import { buildCodexInput, type CodexUserInput } from '../../core/codexInput'
+import { isBuiltinCommand, parseSlash, type CodexSkill } from '../../core/codexCommands'
+import { BRIDGE_SERVER, BRIDGE_TOOL } from '../bridge'
 import { CodexNormalizer } from '../../core/codexMessages'
 import { InputStream } from '../../core/inputStream'
 import type { AgentEvent } from '../../core/sdkMessages'
@@ -24,7 +26,17 @@ export interface CodexSessionOptions {
   permission?: string
   /** 새 thread에 붙일 이름(에이전트 이름) */
   name?: string
+  /** Windows인지(기본: 이 프로세스의 플랫폼). Windows에서는 작업 폴더 쓰기 샌드박스를 켠다 */
+  windows?: boolean
+  /** 에이전트 간 메시지 도구(MCP 서버)의 주소를 얻는다. 없으면 도구를 등록하지 않는다 */
+  mcpUrl?: () => Promise<string>
 }
+
+/**
+ * Windows는 샌드박스를 따로 켜지 않으면(windowsSandbox/readiness가 notConfigured) workspace-write를 읽기 전용으로 낮춘다.
+ * 그러면 작업 폴더 안의 파일 복사·제거도 명령마다 승인을 묻는다. 관리자 권한이 필요 없는 unelevated 샌드박스를 thread 설정으로 켠다.
+ */
+export const WINDOWS_SANDBOX_CONFIG = { windows: { sandbox: 'unelevated' } } as const
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
@@ -102,7 +114,14 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
   private async open(version: string): Promise<void> {
     await this.rpc.initialize(version)
     const mode = permissionOf(this.permission)
-    const base = { cwd: this.opts.cwd, approvalPolicy: mode.approval, sandbox: mode.sandbox, ...(this.model ? { model: this.model } : {}) }
+    const windows = this.opts.windows ?? process.platform === 'win32'
+    const mcp = await this.opts.mcpUrl?.().catch(() => undefined) // 도구를 못 열어도 대화는 계속한다
+    const config = {
+      ...(windows ? WINDOWS_SANDBOX_CONFIG : {}),
+      // 앱 소유 도구라 호출 승인을 묻지 않게 한다(승인 요청이 와도 아래 elicitation 처리에서 허용)
+      ...(mcp ? { mcp_servers: { [BRIDGE_SERVER]: { url: mcp, default_tools_approval_mode: 'approve', tools: { [BRIDGE_TOOL]: { approval_mode: 'approve' } } } } } : {})
+    }
+    const base = { cwd: this.opts.cwd, approvalPolicy: mode.approval, sandbox: mode.sandbox, ...(Object.keys(config).length > 0 ? { config } : {}), ...(this.model ? { model: this.model } : {}) }
     let res: { thread?: { id?: string }; model?: string } | undefined
     if (this.opts.resumeThreadId) {
       try {
@@ -130,10 +149,10 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
     const mode = permissionOf(this.permission)
     const { model, effort } = this
     void this.ready
-      .then(() =>
+      .then(async () =>
         this.rpc.request<{ turn?: { id?: string } }>('turn/start', {
           threadId: this.threadId,
-          input: buildCodexInput(text, attachments),
+          input: await this.inputFor(text, attachments),
           approvalPolicy: mode.approval,
           sandboxPolicy: sandboxPolicyOf(mode),
           ...(model ? { model } : {}),
@@ -149,6 +168,50 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
         this.events.push({ kind: 'result', ok: false, text: e.message })
       })
   }
+
+  /** 입력 아이템. '/스킬이름 요청'이면 스킬 호출 아이템 + 요청 본문으로 보낸다(내장 명령·모르는 이름은 그대로 본문) */
+  private async inputFor(text: string, attachments: Attachment[]): Promise<CodexUserInput[]> {
+    const slash = parseSlash(text)
+    if (!slash || isBuiltinCommand(slash.name)) return buildCodexInput(text, attachments)
+    const skill = (await this.listSkills().catch(() => [])).find((s) => s.name === slash.name)
+    if (!skill) return buildCodexInput(text, attachments)
+    const item: CodexUserInput = { type: 'skill', name: skill.name, path: skill.path }
+    return slash.arg || attachments.length > 0 ? [item, ...buildCodexInput(slash.arg, attachments)] : [item]
+  }
+
+  private skills: Promise<CodexSkill[]> | undefined
+
+  /** 이 작업 폴더에서 쓸 수 있는 스킬(skills/list, 켜진 것만). 한 번 받으면 이 연결에서는 다시 묻지 않는다 */
+  listSkills(): Promise<CodexSkill[]> {
+    this.skills ??= (this.ready ?? Promise.resolve())
+      .then(() => this.rpc.request<{ data?: { skills?: { name?: unknown; description?: unknown; path?: unknown; enabled?: unknown }[] }[] }>('skills/list', { cwds: [this.opts.cwd] }))
+      .then((res) =>
+        (res.data ?? [])
+          .flatMap((e) => e.skills ?? [])
+          .filter((s) => s.enabled !== false && typeof s.name === 'string' && typeof s.path === 'string')
+          .map((s) => ({ name: s.name as string, description: typeof s.description === 'string' ? s.description : '', path: s.path as string }))
+      )
+      .catch((e: Error) => {
+        this.skills = undefined // 다음에 다시 시도한다
+        throw e
+      })
+    return this.skills
+  }
+
+  /** 대화 압축(thread/compact/start). 끝나면 턴 결과 이벤트로 알린다 */
+  compact(): void {
+    if (!this.ready) throw new Error('Codex가 아직 시작되지 않았습니다.')
+    this.compacting = true
+    void this.ready
+      .then(() => this.rpc.request('thread/compact/start', { threadId: this.threadId }))
+      .catch((e: Error) => {
+        this.compacting = false
+        this.events.push({ kind: 'result', ok: false, text: e.message })
+      })
+  }
+
+  /** 압축 중(thread/compacted 또는 turn/completed 중 먼저 오는 것이 끝으로 본다) */
+  private compacting = false
 
   async interrupt(): Promise<void> {
     if (!this.threadId) return
@@ -191,6 +254,12 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
       const summary = typeof item.command === 'string' ? item.command : Array.isArray(item.changes) ? item.changes.map((c) => (isObj(c) ? String(c.path ?? '') : '')).join('\n') : ''
       if (summary) this.summaries.set(item.id as string, summary)
     }
+    if (this.compacting && isObj(params) && params.threadId === this.threadId) {
+      if (method === 'thread/compacted') {
+        this.compacting = false
+        this.events.push({ kind: 'result', ok: true, text: '' })
+      } else if (method === 'turn/completed') this.compacting = false // 일반 턴 결과가 끝을 알린다
+    }
     for (const ev of this.normalizer.handle(method, params)) this.events.push(ev)
   }
 
@@ -229,7 +298,8 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
         return answersFrom(await this.prompter.question(input), qs)
       }
       case 'mcpServer/elicitation/request':
-        return { action: 'decline', content: null, _meta: null }
+        // 앱이 연 에이전트 간 메시지 도구의 호출 승인만 허용한다. 그 밖의 MCP 요청은 거절
+        return p.serverName === BRIDGE_SERVER ? { action: 'accept', content: null, _meta: null } : { action: 'decline', content: null, _meta: null }
       default:
         throw new Error(`지원하지 않는 요청입니다: ${method}`)
     }
