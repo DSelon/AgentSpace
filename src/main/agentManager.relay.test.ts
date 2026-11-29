@@ -60,7 +60,16 @@ describe('에이전트 간 메시지(send_to_agent) 중계', () => {
     const peer = mgr.items(receiver).find((i) => i.kind === 'peer')
     expect(peer).toMatchObject({ text: '이 함수 고쳐줘', from: '리뷰어', fromProvider: 'claude' })
     await vi.waitFor(() => expect(turns(servers(mgr)[0])).toHaveLength(1))
-    expect(turns(servers(mgr)[0])[0].params.input[0].text).toBe("[Claude Code 에이전트 '리뷰어'가 보낸 메시지]\n이 함수 고쳐줘")
+    expect(turns(servers(mgr)[0])[0].params.input[0].text).toBe("[Claude Code 에이전트 '리뷰어'가 보낸 메시지]\n이 함수 고쳐줘\n\n(답은 사용자에게 쓰지 말고 send_to_agent(to='리뷰어')로 보내세요. 더 보낼 내용이 없으면 답하지 않습니다.)")
+    expect(mgr.items(receiver).filter((i) => i.kind === 'peer')).toHaveLength(1) // 말풍선은 원문 하나(안내문 없음)
+  })
+
+  it('list_agents: 같은 프로젝트의 모든 에이전트를 이름·제공자·상태로 보이고 호출자를 표시한다', () => {
+    const { mgr, project } = setup()
+    const a = mgr.create(project, 'A', 'codex')
+    mgr.create(project, 'B', 'claude')
+    expect(mgr.listAgents(a)).toEqual({ ok: true, text: '- A (Codex, idle) (나)\n- B (Claude Code, idle)' })
+    expect(mgr.listAgents('nope').ok).toBe(false)
   })
 
   it('Codex 에이전트가 보낸 메시지는 보낸 쪽 제공자(codex)를 기록한다', async () => {

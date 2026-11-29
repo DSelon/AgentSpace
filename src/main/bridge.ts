@@ -9,6 +9,10 @@ import { z } from 'zod'
 export const BRIDGE_SERVER = 'agentspace'
 export const BRIDGE_TOOL = 'send_to_agent'
 export const CLAUDE_BRIDGE_TOOL = `mcp__${BRIDGE_SERVER}__${BRIDGE_TOOL}`
+export const LIST_TOOL = 'list_agents'
+export const CLAUDE_LIST_TOOL = `mcp__${BRIDGE_SERVER}__${LIST_TOOL}`
+
+const LIST_DESCRIPTION = '같은 프로젝트의 모든 에이전트(Claude Code·Codex)의 이름·제공자·상태를 돌려줍니다. send_to_agent로 보낼 수 있는 이름을 확인할 때 씁니다.'
 
 const DESCRIPTION =
   '같은 프로젝트의 다른 에이전트(Claude Code 또는 Codex)에게 메시지를 보냅니다. 받은 에이전트는 사용자 입력처럼 받아 처리하며, 답은 그 에이전트가 다시 이 도구로 보냅니다. 결과를 기다리지 않고 전달 여부만 돌려줍니다.'
@@ -22,14 +26,18 @@ export interface RelayResult {
 /** 보낸 에이전트 id, 받을 에이전트 이름, 내용 */
 export type Relay = (fromAgentId: string, to: string, message: string) => RelayResult
 
+/** 호출한 에이전트 id -> 같은 프로젝트 에이전트 목록(호출자는 "(나)" 표시) */
+export type List = (fromAgentId: string) => RelayResult
+
 const textResult = (r: RelayResult): { content: { type: 'text'; text: string }[]; isError?: boolean } => ({ content: [{ type: 'text', text: r.text }], ...(r.ok ? {} : { isError: true }) })
 
 /** Claude 세션용 인프로세스 MCP 서버. 보낸 쪽은 세션(에이전트)에 묶여 있다 */
-export function claudeBridgeServer(agentId: string, relay: Relay): ReturnType<typeof createSdkMcpServer> {
+export function claudeBridgeServer(agentId: string, relay: Relay, list: List): ReturnType<typeof createSdkMcpServer> {
   return createSdkMcpServer({
     name: BRIDGE_SERVER,
     tools: [
-      tool(BRIDGE_TOOL, DESCRIPTION, { to: z.string().describe('받을 에이전트 이름'), message: z.string().describe('보낼 내용') }, async (args) => textResult(relay(agentId, args.to, args.message)))
+      tool(BRIDGE_TOOL, DESCRIPTION, { to: z.string().describe('받을 에이전트 이름'), message: z.string().describe('보낼 내용') }, async (args) => textResult(relay(agentId, args.to, args.message))),
+      tool(LIST_TOOL, LIST_DESCRIPTION, {}, async () => textResult(list(agentId)))
     ]
   })
 }
@@ -44,7 +52,10 @@ export class McpHub {
   /** 토큰 -> 에이전트 id */
   private tokens = new Map<string, string>()
 
-  constructor(private relay: Relay) {}
+  constructor(
+    private relay: Relay,
+    private list: List
+  ) {}
 
   /** 이 에이전트가 Codex 설정(mcp_servers.agentspace.url)에 넣을 주소. 서버가 아직 없으면 연다 */
   async urlFor(agentId: string): Promise<string> {
@@ -91,6 +102,7 @@ export class McpHub {
     }
     const server = new McpServer({ name: BRIDGE_SERVER, version: '1.0.0' })
     server.registerTool(BRIDGE_TOOL, { description: DESCRIPTION, inputSchema: { to: z.string().describe('받을 에이전트 이름'), message: z.string().describe('보낼 내용') } }, async (args) => textResult(this.relay(agentId, args.to, args.message)))
+    server.registerTool(LIST_TOOL, { description: LIST_DESCRIPTION }, async () => textResult(this.list(agentId)))
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     res.on('close', () => {
       void transport.close()

@@ -18,23 +18,25 @@ describe('McpHub: Codex가 호출하는 로컬 MCP 서버', () => {
     const hub = new McpHub((from, to, message) => {
       calls.push({ from, to, message })
       return { ok: true, text: `${to}에게 전달` }
-    })
+    }, (from) => ({ ok: true, text: `목록 for ${from}` }))
     hubs.push(hub)
     const [urlA, urlB] = [await hub.urlFor('A'), await hub.urlFor('B')]
     expect(urlA).not.toBe(urlB)
     expect(await hub.urlFor('A')).toBe(urlA) // 같은 에이전트는 같은 주소
     const client = await connect(urlA)
-    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['send_to_agent'])
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['send_to_agent', 'list_agents'])
     const res = await client.callTool({ name: 'send_to_agent', arguments: { to: '작업자', message: '안녕' } })
     expect(res.content).toEqual([{ type: 'text', text: '작업자에게 전달' }])
     expect(res.isError).toBeUndefined()
     await (await connect(urlB)).callTool({ name: 'send_to_agent', arguments: { to: 'x', message: 'y' } })
     expect(calls).toEqual([{ from: 'A', to: '작업자', message: '안녕' }, { from: 'B', to: 'x', message: 'y' }])
+    const listed = await client.callTool({ name: 'list_agents', arguments: {} })
+    expect(listed.content).toEqual([{ type: 'text', text: '목록 for A' }]) // 호출자(토큰)에 묶인다
     await client.close()
   })
 
   it('중계가 실패하면 도구 오류로 사유를 돌려준다', async () => {
-    const hub = new McpHub(() => ({ ok: false, text: "'없음' 에이전트가 없습니다." }))
+    const hub = new McpHub(() => ({ ok: false, text: "'없음' 에이전트가 없습니다." }), () => ({ ok: true, text: '' }))
     hubs.push(hub)
     const client = await connect(await hub.urlFor('A'))
     const res = await client.callTool({ name: 'send_to_agent', arguments: { to: '없음', message: 'x' } })
@@ -44,7 +46,7 @@ describe('McpHub: Codex가 호출하는 로컬 MCP 서버', () => {
   })
 
   it('모르는 토큰이거나 에이전트가 사라지면 거절한다', async () => {
-    const hub = new McpHub(() => ({ ok: true, text: '' }))
+    const hub = new McpHub(() => ({ ok: true, text: '' }), () => ({ ok: true, text: '' }))
     hubs.push(hub)
     const url = await hub.urlFor('A')
     expect((await fetch(url.replace(/[0-9a-f]{32}$/, '0'.repeat(32)), { method: 'POST', body: '{}' })).status).toBe(404)

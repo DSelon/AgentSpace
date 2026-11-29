@@ -23,7 +23,7 @@ import { QuestionQueue } from './questions'
 import { hasCodexSession, hasSession, transferCodexSession, transferSession } from './sessionTransfer'
 import { codexRejectedResetsAt } from '../core/codexUsage'
 import { CodexQuery } from './codex/session'
-import { CLAUDE_BRIDGE_TOOL, McpHub, claudeBridgeServer, type RelayResult } from './bridge'
+import { CLAUDE_BRIDGE_TOOL, CLAUDE_LIST_TOOL, McpHub, claudeBridgeServer, type RelayResult } from './bridge'
 import { applyOrder } from '../core/agentOrder'
 import { codexCommandList, parseSlash } from '../core/codexCommands'
 import { CodexRpc, spawnCodexTransport } from './codex/rpc'
@@ -115,7 +115,7 @@ export class AgentManager {
     /** codex app-server 연결을 연다(테스트는 가짜 서버로 바꾼다) */
     private connectCodex: (env: NodeJS.ProcessEnv, cwd: string) => CodexRpc = (env, cwd) => new CodexRpc(spawnCodexTransport(env, cwd)),
     /** Codex 에이전트에 에이전트 간 메시지 도구(MCP)의 주소를 주는 로컬 서버(테스트는 가짜로 바꾼다) */
-    private hub: Pick<McpHub, 'urlFor' | 'forget' | 'close'> = new McpHub((from, to, message) => this.relay(from, to, message))
+    private hub: Pick<McpHub, 'urlFor' | 'forget' | 'close'> = new McpHub((from, to, message) => this.relay(from, to, message), (from) => this.listAgents(from))
   ) {
     this.subs = new SubagentTracker(notify)
   }
@@ -295,13 +295,13 @@ export class AgentManager {
       // 서브에이전트의 대화(텍스트)를 받는다. 이것이 없으면 손자 이상(서브가 띄운 서브)의 메시지는 아예 오지 않아 대화·모델이 비어 있다.
       forwardSubagentText: true,
       permissionMode: (agent.permissionSetting ?? defaultPermissionOf("claude")) as PermissionMode,
-      allowedTools: ['Read', 'Glob', 'Grep', CLAUDE_BRIDGE_TOOL],
+      allowedTools: ['Read', 'Glob', 'Grep', CLAUDE_BRIDGE_TOOL, CLAUDE_LIST_TOOL],
       // 에이전트 간 메시지 도구(앱이 중계). 앱 소유 도구라 승인 없이 허용한다
-      mcpServers: { agentspace: claudeBridgeServer(agent.id, (from, to, message) => this.relay(from, to, message)) },
+      mcpServers: { agentspace: claudeBridgeServer(agent.id, (from, to, message) => this.relay(from, to, message), (from) => this.listAgents(from)) },
       // 승인이 필요한 도구 호출은 대화 창에 승인 요청으로 올린다(수동=모든 변경, 편집 자동 수락=편집 외, 자동=분류기가 못 정한 것).
       // 질문 도구(AskUserQuestion)는 질문 카드로 답을 받는다. ExitPlanMode(계획 승인)는 일반 승인 요청으로 보인다.
       canUseTool: async (tool, input, o) =>
-        tool === CLAUDE_BRIDGE_TOOL
+        tool === CLAUDE_BRIDGE_TOOL || tool === CLAUDE_LIST_TOOL
           ? { behavior: 'allow', updatedInput: input }
           : tool === 'AskUserQuestion'
             ? this.questions.request(agent.id, input, { signal: o.signal })
@@ -594,7 +594,10 @@ export class AgentManager {
     const loc: Located = { project: from.project, agent: target }
     const fromProvider = this.providerOf(from.agent)
     this.item(loc, 'peer', text, undefined, undefined, undefined, from.agent.name, undefined, fromProvider)
-    const out: Outgoing = { text: `[${PROVIDER_LABEL[fromProvider]} 에이전트 '${from.agent.name}'가 보낸 메시지]\n${text}`, attachments: [] }
+    const header = `[${PROVIDER_LABEL[fromProvider]} 에이전트 '${from.agent.name}'가 보낸 메시지]`
+    // 모델용 입력에만 붙는 안내(말풍선은 원문 그대로)
+    const guide = `(답은 사용자에게 쓰지 말고 send_to_agent(to='${from.agent.name}')로 보내세요. 더 보낼 내용이 없으면 답하지 않습니다.)`
+    const out: Outgoing = { text: `${header}\n${text}\n\n${guide}`, attachments: [] }
     const s = this.sessions.get(target.id)
     const status = this.store.runtime.get(target.id)?.status
     const parked = status === 'waiting_limit' || status === 'limited' || this.unsent.has(target.id)
@@ -606,6 +609,14 @@ export class AgentManager {
     }
     void this.dispatch(loc, out)
     return { ok: true, text: `'${target.name}'에게 전달했습니다.` }
+  }
+
+  /** list_agents: 같은 프로젝트의 모든 에이전트(이름·제공자·상태). 호출자는 "(나)"로 표시 */
+  listAgents(fromId: string): RelayResult {
+    const from = this.store.findAgent(fromId)
+    if (!from) return { ok: false, text: '호출한 에이전트를 찾을 수 없습니다.' }
+    const lines = this.store.agentsOf(from.project).map((a) => `- ${a.name} (${PROVIDER_LABEL[this.providerOf(a)]}, ${this.store.runtime.get(a.id)?.status ?? 'idle'})${a.id === fromId ? ' (나)' : ''}`)
+    return { ok: true, text: lines.join('\n') }
   }
 
   /** /clear: 화면의 대화 내역을 비우고 세션도 끊는다(프로세스를 새 세션으로 다시 연다). */

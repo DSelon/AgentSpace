@@ -35,10 +35,12 @@ describe('Claude 에이전트의 에이전트 간 메시지 도구', () => {
     const id = mgr.create(project, '리뷰어', 'claude')
     const opts = captured.options
     expect(opts.allowedTools).toContain('mcp__agentspace__send_to_agent')
+    expect(opts.allowedTools).toContain('mcp__agentspace__list_agents')
     expect(Object.keys(opts.mcpServers)).toEqual(['agentspace'])
     // 승인 카드: 앱 도구는 바로 허용, 다른 도구는 승인 요청으로 올라간다
     const o = { signal: new AbortController().signal, suggestions: undefined }
     await expect(opts.canUseTool('mcp__agentspace__send_to_agent', { to: 'B', message: 'x' }, o)).resolves.toEqual({ behavior: 'allow', updatedInput: { to: 'B', message: 'x' } })
+    await expect(opts.canUseTool('mcp__agentspace__list_agents', {}, o)).resolves.toEqual({ behavior: 'allow', updatedInput: {} })
     expect(mgr.metas(project)[0].approvals ?? []).toHaveLength(0)
     void opts.canUseTool('Bash', { command: 'ls' }, o)
     expect(mgr.metas(project)[0].approvals).toHaveLength(1)
@@ -50,6 +52,8 @@ describe('Claude 에이전트의 에이전트 간 메시지 도구', () => {
     const res = await client.callTool({ name: 'send_to_agent', arguments: { to: '작업자', message: '봐줘' } })
     expect(res.content).toEqual([{ type: 'text', text: '전달함' }])
     expect(relay).toHaveBeenCalledWith(id, '작업자', '봐줘')
+    const listed = await client.callTool({ name: 'list_agents', arguments: {} })
+    expect(listed.content).toEqual([{ type: 'text', text: '- 리뷰어 (Claude Code, idle) (나)' }])
     // 모델 목록(별칭 → 실제 모델 id)을 받아 둔다
     await vi.waitFor(() => expect(mgr.claudeModelList()).toEqual([{ value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus' }]))
     mgr.shutdown()

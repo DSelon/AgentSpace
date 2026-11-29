@@ -213,7 +213,7 @@ describe('에이전트 간 메시지 도구(MCP) 등록', () => {
     const fresh = setup({ windows: false, mcpUrl: async () => 'http://127.0.0.1:9/mcp/abc' })
     await fresh.q.start('1')
     expect(fresh.server.requests('thread/start')[0].params.config).toEqual({
-      mcp_servers: { agentspace: { url: 'http://127.0.0.1:9/mcp/abc', default_tools_approval_mode: 'approve', tools: { send_to_agent: { approval_mode: 'approve' } } } }
+      mcp_servers: { agentspace: { url: 'http://127.0.0.1:9/mcp/abc', default_tools_approval_mode: 'approve', tools: { send_to_agent: { approval_mode: 'approve' }, list_agents: { approval_mode: 'approve' } } } }
     })
     const resumed = setup({ windows: true, resumeThreadId: 'old', mcpUrl: async () => 'http://x/mcp/t' })
     resumed.server.handlers['thread/resume'] = () => ({ thread: { id: 'old' }, model: 'm' })

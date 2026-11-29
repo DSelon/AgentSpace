@@ -1,7 +1,7 @@
 import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
 import { buildCodexInput, type CodexUserInput } from '../../core/codexInput'
 import { isBuiltinCommand, parseSlash, type CodexSkill } from '../../core/codexCommands'
-import { BRIDGE_SERVER, BRIDGE_TOOL } from '../bridge'
+import { BRIDGE_SERVER, BRIDGE_TOOL, LIST_TOOL } from '../bridge'
 import { CodexNormalizer } from '../../core/codexMessages'
 import { InputStream } from '../../core/inputStream'
 import type { AgentEvent } from '../../core/sdkMessages'
@@ -119,7 +119,7 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
     const config = {
       ...(windows ? WINDOWS_SANDBOX_CONFIG : {}),
       // 앱 소유 도구라 호출 승인을 묻지 않게 한다(승인 요청이 와도 아래 elicitation 처리에서 허용)
-      ...(mcp ? { mcp_servers: { [BRIDGE_SERVER]: { url: mcp, default_tools_approval_mode: 'approve', tools: { [BRIDGE_TOOL]: { approval_mode: 'approve' } } } } } : {})
+      ...(mcp ? { mcp_servers: { [BRIDGE_SERVER]: { url: mcp, default_tools_approval_mode: 'approve', tools: { [BRIDGE_TOOL]: { approval_mode: 'approve' }, [LIST_TOOL]: { approval_mode: 'approve' } } } } } : {})
     }
     const base = { cwd: this.opts.cwd, approvalPolicy: mode.approval, sandbox: mode.sandbox, ...(Object.keys(config).length > 0 ? { config } : {}), ...(this.model ? { model: this.model } : {}) }
     let res: { thread?: { id?: string }; model?: string } | undefined
