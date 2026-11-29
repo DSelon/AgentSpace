@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FileService } from './fileService'
 import type { Store } from './store'
@@ -417,5 +418,71 @@ describe('FileService 서브에이전트 귀속', () => {
     expect(m.lastBy).toBe('A')
     expect(m.lastSub).toBeUndefined()
     expect(m.lasts).toEqual([{ agentName: 'A', at: 1 }])
+  })
+})
+
+describe('FileService.readChatImage', () => {
+  let project: string
+  let outside: string
+  const service = new FileService({ data: { marks: {} } } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+  beforeEach(() => {
+    project = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-chat-'))
+    outside = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-chatout-'))
+    fs.mkdirSync(path.join(project, 'img dir'))
+    fs.writeFileSync(path.join(project, 'img dir', 'p.png'), Buffer.from([1, 2, 3]))
+    fs.writeFileSync(path.join(project, 'a.svg'), '<svg/>')
+    fs.writeFileSync(path.join(project, 'n.txt'), 'x')
+    fs.writeFileSync(path.join(outside, 'secret.png'), Buffer.from([9]))
+  })
+  afterEach(() => {
+    fs.rmSync(project, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  })
+
+  it('프로젝트 안 절대 경로·상대 경로·file:// 이미지를 읽고, SVG도 data URL로 준다', async () => {
+    const abs = path.join(project, 'img dir', 'p.png')
+    expect(await service.readChatImage(project, abs)).toBe('data:image/png;base64,AQID')
+    expect(await service.readChatImage(project, abs.split(path.sep).join('/'))).toBe('data:image/png;base64,AQID')
+    expect(await service.readChatImage(project, 'img dir/p.png')).toBe('data:image/png;base64,AQID')
+    expect(await service.readChatImage(project, 'img%20dir/p.png')).toBe('data:image/png;base64,AQID')
+    expect(await service.readChatImage(project, pathToFileURL(abs).href)).toBe('data:image/png;base64,AQID')
+    expect(await service.readChatImage(project, 'a.svg')).toBe('data:image/svg+xml;base64,PHN2Zy8+')
+  })
+  it('프로젝트 밖(절대·상대·file://)은 거부', async () => {
+    const secret = path.join(outside, 'secret.png')
+    expect(await service.readChatImage(project, secret)).toBeUndefined()
+    expect(await service.readChatImage(project, pathToFileURL(secret).href)).toBeUndefined()
+    expect(await service.readChatImage(project, path.relative(project, secret))).toBeUndefined()
+  })
+  it('프로젝트 안 심볼릭 링크가 밖을 가리키면 거부', async () => {
+    try {
+      fs.symlinkSync(outside, path.join(project, 'link'), 'junction')
+    } catch {
+      return
+    }
+    expect(await service.readChatImage(project, 'link/secret.png')).toBeUndefined()
+  })
+  it('이미지가 아닌 확장자·없는 파일·외부 URL·UNC·큰 파일은 undefined', async () => {
+    expect(await service.readChatImage(project, 'n.txt')).toBeUndefined()
+    expect(await service.readChatImage(project, 'none.png')).toBeUndefined()
+    expect(await service.readChatImage(project, 'https://e.com/p.png')).toBeUndefined()
+    expect(await service.readChatImage(project, 'data:image/png;base64,AA==')).toBeUndefined()
+    expect(await service.readChatImage(project, '\\host\share\p.png')).toBeUndefined()
+    fs.writeFileSync(path.join(project, 'big.png'), Buffer.alloc(8 * 1024 * 1024 + 1))
+    expect(await service.readChatImage(project, 'big.png')).toBeUndefined()
+  })
+  it('file://host/share(UNC)는 realpath 호출 전에 거부', async () => {
+    const spy = vi.spyOn(fs.promises, 'realpath')
+    try {
+      expect(await service.readChatImage(project, 'file://host/share/a.png')).toBeUndefined()
+      expect(await service.readChatImage(project, 'file:////host/share/a.png')).toBeUndefined()
+      expect(spy).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+  it('readImage·readImageFile 동작은 그대로(SVG 거부는 readImageFile만)', async () => {
+    expect(await service.readImageFile(path.join(project, 'a.svg'))).toBeUndefined()
+    expect(await service.readImage(project, 'x.md', 'img dir/p.png')).toBe('data:image/png;base64,AQID')
   })
 })

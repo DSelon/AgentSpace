@@ -5,7 +5,7 @@ import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 import { Initials, ProviderMark } from './Initials'
 import { Popover } from './Popover'
-import { splitTables } from '../chatTable'
+import { hideIncompleteImage, splitTables } from '../chatTable'
 import { cardScrollDelta, nextStick } from '../chatScroll'
 import { MermaidView } from './Mermaid'
 import { ctxTip } from '../toolPhase'
@@ -47,9 +47,23 @@ function ToolItem({ item, onImageLoad }: { item: ChatItem; onImageLoad?: () => v
 /** 이미지 한 장의 최대 크기(Claude API 제한) */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
-/** assistant 본문: 표 구간은 표로, 닫힌 mermaid 블록은 다이어그램으로, 나머지는 평문 그대로 */
-function AssistantText({ text, dark }: { text: string; dark: boolean }) {
-  const segs = useMemo(() => splitTables(text).map((s) => (s.type === 'table' ? { ...s, html: renderMarkdown(s.text) } : s)), [text])
+/** 답변 속 마크다운 이미지 한 장. 프로젝트 안 파일만 읽히고, 읽기 실패·차단이면 alt를 점선 박스로 보인다 */
+function ChatImage({ src, alt, onLoad }: { src: string; alt: string; onLoad?: () => void }) {
+  const [url, setUrl] = useState<string | null>()
+  useEffect(() => {
+    let alive = true
+    setUrl(undefined)
+    void window.api.readChatImage(src).then((u) => alive && setUrl(u ?? null))
+    return () => { alive = false }
+  }, [src])
+  if (url === null) return <span className="img-blocked" title={src}><Icon name="image" size={12} />{alt || src}</span>
+  if (url === undefined) return <span className="chat-image loading" aria-hidden="true" />
+  return <img className="chat-image" src={url} alt={alt} onLoad={onLoad} onError={() => setUrl(null)} />
+}
+
+/** assistant 본문: 표 구간은 표로, 닫힌 mermaid 블록은 다이어그램으로, ![alt](경로)는 이미지로, 나머지는 평문 그대로 */
+function AssistantText({ text, dark, streaming, onImageLoad }: { text: string; dark: boolean; streaming?: boolean; onImageLoad?: () => void }) {
+  const segs = useMemo(() => splitTables(streaming ? hideIncompleteImage(text) : text).map((s) => (s.type === 'table' ? { ...s, html: renderMarkdown(s.text) } : s)), [text, streaming])
   const onClick = (e: MouseEvent<HTMLDivElement>): void => {
     const a = (e.target as HTMLElement).closest('a')
     if (!a) return
@@ -61,6 +75,8 @@ function AssistantText({ text, dark }: { text: string; dark: boolean }) {
     <>
       {segs.map((s, k) => s.type === 'mermaid'
         ? <MermaidView key={k} code={s.text} dark={dark} />
+        : s.type === 'image'
+        ? <ChatImage key={k} src={s.text} alt={s.alt ?? ''} onLoad={onImageLoad} />
         : 'html' in s
         ? <div key={k} className="md msg-table" onClick={onClick} dangerouslySetInnerHTML={{ __html: s.html }} />
         : <span key={k}>{s.text}</span>)}
@@ -430,7 +446,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
                       {i.images.map((src, k) => <img key={k} src={src} alt="첨부 이미지" onLoad={toBottom} />)}
                     </span>
                   )}
-                  {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} dark={dark} /> : i.text}
+                  {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} dark={dark} onImageLoad={toBottom} /> : i.text}
                   {i.files && (
                     <span className="msg-files">
                       {i.files.map((n, k) => (
@@ -450,7 +466,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
             </div>
           ) : bubble
         })}
-        {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} dark={dark} /></div>}
+        {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} dark={dark} streaming onImageLoad={toBottom} /></div>}
         {!readOnly && (agent.questions ?? []).map((r) => <QuestionCard key={r.id} req={r} onAnswer={(a) => void api.answerQuestion(agent.id, r.id, a)} />)}
       </div>
       {readOnly && busy && <div className="composer-box" style={{ paddingBottom: 10 }}>{busy && <Spinner tokens={outTokens} />}</div>}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { splitTables } from './chatTable'
+import { hideIncompleteImage, splitTables } from './chatTable'
 
 const TABLE = '| a | b |\n|---|:-:|\n| 1 | 2 |'
 
@@ -45,5 +45,41 @@ describe('splitTables', () => {
   })
   it('표 없는 글은 그대로', () => {
     expect(splitTables('안녕\n- 목록')).toEqual([{ type: 'text', text: '안녕\n- 목록' }])
+  })
+})
+
+describe('마크다운 이미지', () => {
+  it('![alt](경로)를 image 구간으로 나눈다(앞뒤 글과 줄바꿈 하나는 정리)', () => {
+    expect(splitTables('앞\n![여자](C:\Files\a b.svg)\n뒤')).toEqual([
+      { type: 'text', text: '앞' },
+      { type: 'image', text: 'C:\Files\a b.svg', alt: '여자' },
+      { type: 'text', text: '뒤' },
+    ])
+  })
+  it('한 줄에 둘, 꺾쇠 경로와 제목, 상대 경로, file://', () => {
+    const segs = splitTables('![a](<x y.png>) 와 ![b](./i/p.png "제목") ![](file:///C:/z.png)').filter((s) => s.type === 'image')
+    expect(segs).toEqual([
+      { type: 'image', text: 'x y.png', alt: 'a' },
+      { type: 'image', text: './i/p.png', alt: 'b' },
+      { type: 'image', text: 'file:///C:/z.png', alt: '' },
+    ])
+  })
+  it('코드 펜스 안과 미완성 구문은 이미지로 보지 않는다', () => {
+    const fenced = '```\n![a](b.png)\n```'
+    expect(splitTables(fenced).some((s) => s.type === 'image')).toBe(false)
+    expect(splitTables('![a](C:\fo').some((s) => s.type === 'image')).toBe(false)
+  })
+  it('[텍스트](경로) 링크는 이미지가 아니다', () => {
+    expect(splitTables('[a](b.png)')).toEqual([{ type: 'text', text: '[a](b.png)' }])
+  })
+  it('표 안의 글과 섞여도 표는 유지', () => {
+    const segs = splitTables('![a](b.png)\n\n' + TABLE)
+    expect(segs.map((s) => s.type)).toEqual(['image', 'table'])
+  })
+  it('스트리밍 중 끝의 미완성 구문만 숨긴다', () => {
+    expect(hideIncompleteImage('글 ![al')).toBe('글 ')
+    expect(hideIncompleteImage('글 ![a](C:\fo')).toBe('글 ')
+    expect(hideIncompleteImage('글 ![a](b.png)')).toBe('글 ![a](b.png)')
+    expect(hideIncompleteImage('느낌표! 끝')).toBe('느낌표! 끝')
   })
 })

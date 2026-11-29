@@ -415,6 +415,8 @@ export interface InvokeApi {
   /** 파일 창 미디어(사진·동영상·오디오) 서버 주소의 앞부분 */
   mediaBase(): Promise<string>
   readImage(mdRel: string, src: string): Promise<string | undefined>
+  /** 대화 답변의 마크다운 이미지(절대·상대 경로, file://)를 data URL로(SVG 포함). 현재 프로젝트 폴더 안 파일만, 아니면 undefined */
+  readChatImage(src: string): Promise<string | undefined>
   /** 이미지 생성 카드의 savedPath(작업 폴더 밖 가능)를 data URL로. 카드에 기록된 경로가 아니면 undefined */
   readGeneratedImage(file: string): Promise<string | undefined>
   /** 마크다운 미리보기용: 각 경로(mdRel 폴더 → 프로젝트 루트 순으로 해석)가 프로젝트 안의 파일이면 프로젝트 상대 경로, 아니면 undefined */
@@ -466,6 +468,7 @@ export const API_METHODS = [
   'mediaBase',
   'readImage',
   'readGeneratedImage',
+  'readChatImage',
   'resolveFileLinks',
   'openExternal'
 ] as const

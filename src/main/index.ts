@@ -309,6 +309,10 @@ const impl: InvokeApi = {
     return files.readImage(requireProject(), mdRel, src)
   },
 
+  async readChatImage(src) {
+    return files.readChatImage(requireProject(), src)
+  },
+
   async readGeneratedImage(file) {
     return agents.readGeneratedImage(file)
   },

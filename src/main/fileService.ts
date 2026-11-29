@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { actorKey, attributeActor, isAgentActor } from '../core/actor'
 import { extractToolTarget } from '../core/fileTools'
 import { copyName, fileLinkCandidates, isHeavyDirName, isHeavyRel, isIgnoredRel, isInside, resolveImageRel, resolveInside, toProjectRel, validateEntryName } from '../core/paths'
@@ -256,6 +257,50 @@ export class FileService {
     } catch {
       return undefined
     }
+  }
+
+  /**
+   * 대화 답변의 마크다운 이미지 경로(절대 경로, 프로젝트 상대 경로, file://)를 data URL로. 심볼릭 링크를 풀어도 프로젝트 안인 이미지 파일(SVG 포함)만 읽는다.
+   * 프로젝트 밖·없는 파일·큰 파일은 undefined. SVG는 <img>로만 쓰도록 data URL로 돌려준다.
+   */
+  async readChatImage(project: string, src: string): Promise<string | undefined> {
+    if (typeof src !== 'string' || src === '' || src.length > MAX_LINK_LENGTH) return undefined
+    const candidates = (): string[] => {
+      if (/^file:/i.test(src)) {
+        try {
+          const host = new URL(src).hostname
+          if (host !== '' && host !== 'localhost') return []
+          return [fileURLToPath(src)]
+        } catch {
+          return []
+        }
+      }
+      if (/^[a-z][a-z0-9+.-]{2,}:/i.test(src) || src.startsWith('//') || src.startsWith('\\')) return []
+      const noQuery = src.split(/[?#]/)[0]
+      let decoded = src
+      try {
+        decoded = decodeURIComponent(src)
+      } catch {
+        /* 디코딩할 수 없으면 그대로 */
+      }
+      return [...new Set([src, decoded, noQuery])]
+    }
+    for (const c of candidates()) {
+      try {
+        if (/^[\\/]{2}/.test(c)) continue
+        const abs = path.isAbsolute(c) ? path.resolve(c) : path.resolve(project, c)
+        if (/^[\\/]{2}/.test(abs)) continue
+        const mime = IMAGE_MIME[path.extname(abs).toLowerCase()]
+        if (!mime) continue
+        await this.assertRealInside(project, abs)
+        const stat = await fs.promises.stat(abs)
+        if (!stat.isFile() || stat.size > MAX_IMAGE_BYTES) continue
+        return `data:${mime};base64,${(await fs.promises.readFile(abs)).toString('base64')}`
+      } catch {
+        /* 다음 후보 */
+      }
+    }
+    return undefined
   }
 
   /** 절대 경로 이미지 파일 한 개를 data URL로(프로젝트 밖도 가능). 호출하는 쪽이 이 경로를 읽어도 되는지 먼저 확인해야 한다 */
