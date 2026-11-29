@@ -398,7 +398,21 @@ describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)'
       look
     ])
     expect(seen).toEqual([['t1:completed'], ['t1:running'], ['t1:running'], ['t1:completed']])
-    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'assistant: 구현 1', 'assistant: 구현 2'])
+    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'assistant: 구현 1', 'peer(A): 추가 작업', 'assistant: 구현 2'])
+  })
+
+  it('SendMessage는 도는 서브에는 바로, 서브 안에서 보내면 보낸 서브 이름으로 말풍선이 되고, 서브가 아닌 수신자는 무시한다', async () => {
+    const t = fakeSession()
+    await t.run([
+      ...launchBg('tu1', 't1', 'worker', '구현해'),
+      ...launchBg('tu2', 't2', 'tester', '시험해'),
+      use('sm1', 'SendMessage', { to: 't1', message: '진행해' }),
+      use('sm2', 'SendMessage', { to: 't1', message: '시험 결과' }, 'tu2'),
+      use('sm3', 'SendMessage', { to: 'other', message: '무시' }),
+      peer('B', '다른 에이전트 메시지')
+    ])
+    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'peer(A): 진행해', 'peer(tester): 시험 결과'])
+    expect(lines(t.mgr.items('a')).filter((l) => l.startsWith('peer'))).toEqual(['peer(B): 다른 에이전트 메시지'])
   })
 
   it('서브 안의 출력 토큰은 그 서브 창으로 보내고 메인 토큰에 섞지 않는다', async () => {

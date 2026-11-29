@@ -789,6 +789,7 @@ export class AgentManager {
               if (!ev.sub) this.item(loc, kind, text, tool, undefined, undefined, undefined, input)
               else this.subs.subItem(ev.sub, kind, text, tool, input)
               if (ev.kind === 'tool' && ev.name === 'Agent' && ev.id) this.subs.onAgentCall(agent, ev.id, ev.sub, ev.input)
+              if (ev.kind === 'tool' && ev.name === 'SendMessage' && ev.id) this.subs.onSendMessage(agent, ev.id, ev.sub, ev.input)
               if (s.codex && ev.kind === 'tool') this.codexToolStart(loc, ev)
               break
             }

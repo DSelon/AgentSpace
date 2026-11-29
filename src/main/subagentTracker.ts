@@ -122,6 +122,25 @@ export class SubagentTracker {
     this.flushPrompt(toolUseId)
   }
 
+  /**
+   * SendMessage 도구 호출({to, message})을 받는 서브에이전트 대화에 peer 말풍선으로 넣는다.
+   * 받는 서브가 도는 중이면 바로, 끝났으면 재개(같은 task_id의 task_started)될 때 넣는다. 이 에이전트의 서브가 아니면 무시한다.
+   */
+  onSendMessage(agent: { id: string; name: string }, toolUseId: string, parentTool: string | undefined, input: unknown): void {
+    const o = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
+    if (typeof o.to !== 'string' || typeof o.message !== 'string' || o.message.trim() === '') return
+    const list = this.subagents.get(agent.id) ?? []
+    const target = list.find((s) => s.id === o.to)
+    if (!target) return
+    const parentId = parentTool ? this.subByTool.get(parentTool) : undefined
+    const parent = parentId ? list.find((s) => s.id === parentId) : undefined
+    const from = promptSender(parent, agent.name)
+    if (target.status === 'running') {
+      for (const [tool, id] of this.subByTool) if (id === target.id) return this.subItem(tool, 'peer', o.message, undefined, undefined, from)
+    }
+    this.agentPrompts.set(toolUseId, { text: o.message, from })
+  }
+
   private flushPrompt(toolUseId: string): void {
     const p = this.agentPrompts.get(toolUseId)
     if (!p || !this.subByTool.has(toolUseId)) return
