@@ -5,6 +5,7 @@ import { orderedUsage } from '../../core/limits'
 import { accountLabel, levelClass, LOG_KINDS, usageView } from '../format'
 import { Icon, ProviderIcon, type IconName } from './Icons'
 import { Initials, ProviderMark } from './Initials'
+import { UsageLabel } from './UsageLabel'
 
 const modalStack: object[] = [] // 겹쳐 열린 모달 중 맨 위 것만 Esc로 닫는다
 export const modalOpen = (): boolean => modalStack.length > 0
@@ -172,19 +173,23 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
   )
 }
 
-const UsageChips = ({ account, now }: { account: Account; now: number }) => (
-  <span className="account-usage">
-    {orderedUsage(account.usage).map(({ key, label, window }) => {
-      const v = usageView(window, now)
-      return (
-        <span key={key} className={`usage-chip${levelClass(v.value)}`} title={`${label} · ${v.updated}`}>
-          <span className="chip-label">{label}</span><b>{v.percent}</b>
-          <span className="chip-reset"><Icon name="clock" size={10} /><span className="reset-time">{v.reset}</span></span>
-        </span>
-      )
-    })}
-  </span>
-)
+const UsageChips = ({ account, now }: { account: Account; now: number }) => {
+  const windows = orderedUsage(account.usage)
+  const labels = windows.map((w) => w.label)
+  return (
+    <span className="account-usage">
+      {windows.map(({ key, label, window }) => {
+        const v = usageView(window, now)
+        return (
+          <span key={key} className={`usage-chip${levelClass(v.value)}`} title={`${label} · ${v.updated}`}>
+            <UsageLabel label={label} all={labels} className="chip-label" /><b>{v.percent}</b>
+            <span className="chip-reset"><Icon name="clock" size={10} /><span className="reset-time">{v.reset}</span></span>
+          </span>
+        )
+      })}
+    </span>
+  )
+}
 
 interface SectionProps {
   provider: Provider

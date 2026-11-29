@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent } from '../core/sdkMessages'
 import { promptSender } from '../core/promptSender'
-import type { ChatItem, PushEvent, SubagentMeta } from '../shared/types'
+import type { ChatItem, Provider, PushEvent, SubagentMeta } from '../shared/types'
 
 const MAX_SUB_ITEMS = 500
 
@@ -19,7 +19,29 @@ export class SubagentTracker {
   /** 서브에이전트가 아직 시작되지 않은 Agent 호출의 지시(도구 호출 id → 지시) */
   private agentPrompts = new Map<string, { text: string; from: string }>()
 
-  constructor(private notify: { snapshot(): void; push(e: PushEvent): void }) {}
+  /** 서브에이전트 id -> 그 서브를 띄운 에이전트의 제공자(말풍선 보낸 쪽 아이콘). 서브와 상위는 같은 제공자다 */
+  private providers = new Map<string, Provider>()
+  /** 서브에이전트 id -> 도구 호출(SendMessage·Agent)로 이미 말풍선을 만든 메시지 본문. 같은 메시지가 수신 쪽 origin.peer로 또 돌아오면 한 번만 보인다 */
+  private echoes = new Map<string, string[]>()
+
+  constructor(private notify: { snapshot(): void; push(e: PushEvent): void }, private providerOf: (agentId: string) => Provider = () => 'claude') {}
+
+  /** 서브 대화에 넣을 peer가 방금 도구 호출로 만든 말풍선의 되돌아온 사본이면 true(한 번만 소비한다) */
+  isEcho(toolUseId: string, text: string): boolean {
+    const id = this.subByTool.get(toolUseId)
+    const seen = id ? this.echoes.get(id) : undefined
+    const at = seen?.indexOf(text.trim()) ?? -1
+    if (!seen || at < 0) return false
+    seen.splice(at, 1)
+    return true
+  }
+
+  /** 그 서브 대화의 마지막 줄이 같은 본문의 peer이면 true(같은 보고가 task_notification과 tool_result로 두 번 오는 경우) */
+  endsWithPeer(toolUseId: string, text: string): boolean {
+    const id = this.subByTool.get(toolUseId)
+    const last = id ? this.subItems.get(id)?.at(-1) : undefined
+    return last?.kind === 'peer' && last.text === text
+  }
 
   /** 에이전트의 서브에이전트 목록(없으면 빈 목록) */
   list(agentId: string): SubagentMeta[] {
@@ -55,6 +77,7 @@ export class SubagentTracker {
         return
       }
       list.push({ id: ev.id, description: ev.description, type: ev.type, status: 'running', parentId: ev.parentId })
+      this.providers.set(ev.id, this.providerOf(agentId))
       this.subagents.set(agentId, list)
       if (ev.toolUseId) {
         this.subByTool.set(ev.toolUseId, ev.id)
@@ -86,7 +109,11 @@ export class SubagentTracker {
   clearSubagents(agentId: string, onlyEnded = false): void {
     const list = this.subagents.get(agentId) ?? []
     const ids = new Set(list.filter((s) => !onlyEnded || s.status !== 'running').map((s) => s.id))
-    for (const id of ids) this.subItems.delete(id)
+    for (const id of ids) {
+      this.subItems.delete(id)
+      this.providers.delete(id)
+      this.echoes.delete(id)
+    }
     for (const [tool, id] of this.subByTool) if (ids.has(id)) this.subByTool.delete(tool)
     const kept = list.filter((s) => !ids.has(s.id))
     if (kept.length > 0) this.subagents.set(agentId, kept)
@@ -101,11 +128,13 @@ export class SubagentTracker {
   }
 
   /** 서브에이전트 대화 한 줄을 만들어 알린다(귀속 못 하는 메시지는 버린다) */
-  subItem(toolUseId: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string): void {
+  subItem(toolUseId: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string, echo = false): void {
     const id = this.subByTool.get(toolUseId)
     if (!id) return
     const list = this.subItems.get(id) ?? []
-    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input, from }
+    const fromProvider = kind === 'peer' && from !== undefined ? this.providers.get(id) : undefined
+    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input, from, ...(fromProvider ? { fromProvider } : {}) }
+    if (echo) this.echoes.set(id, [...(this.echoes.get(id) ?? []), text.trim()].slice(-20))
     list.push(item)
     if (list.length > MAX_SUB_ITEMS) list.splice(0, list.length - MAX_SUB_ITEMS)
     this.subItems.set(id, list)
@@ -136,7 +165,7 @@ export class SubagentTracker {
     const parent = parentId ? list.find((s) => s.id === parentId) : undefined
     const from = promptSender(parent, agent.name)
     if (target.status === 'running') {
-      for (const [tool, id] of this.subByTool) if (id === target.id) return this.subItem(tool, 'peer', o.message, undefined, undefined, from)
+      for (const [tool, id] of this.subByTool) if (id === target.id) return this.subItem(tool, 'peer', o.message, undefined, undefined, from, true)
     }
     this.agentPrompts.set(toolUseId, { text: o.message, from })
   }
@@ -145,7 +174,7 @@ export class SubagentTracker {
     const p = this.agentPrompts.get(toolUseId)
     if (!p || !this.subByTool.has(toolUseId)) return
     this.agentPrompts.delete(toolUseId)
-    this.subItem(toolUseId, 'peer', p.text, undefined, undefined, p.from)
+    this.subItem(toolUseId, 'peer', p.text, undefined, undefined, p.from, true)
   }
 
   /** 서브에이전트 하나를 고쳐 쓰고, 바뀌었으면(변경 함수가 true) 스냅샷을 보낸다 */

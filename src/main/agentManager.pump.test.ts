@@ -239,17 +239,45 @@ describe('pump: 중첩 보고(52d6bda·1977055·4371faa·dcb93fb)', () => {
     expect(peers(t, 'P')).toEqual(['peer(A): 계획해', 'peer(worker): 구현 끝'])
   })
 
-  it('현재 동작: task_notification 보고 뒤 같은 tool_result 보고가 오면 두 번 넣는다(중복 확인은 task_notification 쪽에만 있다)', async () => {
-    const t = fakeSession()
-    await t.run([...nest, notified('W', 'tuW', 'completed', '구현 끝'), toolResult('tuW', handback('구현 끝'), 'tuP')])
-    expect(peers(t, 'P')).toEqual(['peer(A): 계획해', 'peer(worker): 구현 끝', 'peer(worker): 구현 끝'])
-  })
-
   it('메인 대화의 peer 보고는 머리말·agentId·usage 줄 없이 본문만 보인다(origin.body·봉투 모두)', async () => {
     const t = fakeSession()
     const envelope = { type: 'user', parent_tool_use_id: null, session_id: SID, origin: { kind: 'peer', from: 'w1', name: 'worker' }, message: { role: 'user', content: `<teammate-message teammate_id="w1">${handback('구현 보고')}</teammate-message>` } }
     await t.run([peer('planner', handback('계획 보고')), envelope])
     expect(peers(t, 'a')).toEqual(['peer(planner): 계획 보고', 'peer(worker): 구현 보고'])
+  })
+})
+
+describe('pump: 서브 대화 회귀(중복·제공자 아이콘)', () => {
+  const nest = [callAgent('tuP', 'planner', '계획해'), started('P', 'tuP', 'planner'), callAgent('tuW', 'worker', '구현해', 'tuP'), started('W', 'tuW', 'worker', 'P')]
+  const peers = (t: Fake, id: string) => lines(t.mgr.items(id)).filter((l) => l.startsWith('peer'))
+  /** 받는 쪽이 SendMessage로 받은 메시지의 사본(origin.peer, 서브 안) */
+  const echo = (from: string, body: string, parent: string) => peer(from, body, parent)
+
+  it('SendMessage 호출로 만든 말풍선과 수신 서브가 받는 origin.peer 사본이 겹쳐도 한 번만 보인다(서브 안 발신·메인 발신 모두)', async () => {
+    const t = fakeSession()
+    await t.run([
+      ...nest,
+      use('sm1', 'SendMessage', { to: 'P', message: '진행 상황 공유' }, 'tuW'), echo('worker', '진행 상황 공유', 'tuP'),
+      use('sm2', 'SendMessage', { to: 'W', message: '서두르세요' }), echo('team-lead', '서두르세요', 'tuW'),
+      echo('team-lead', '서두르세요', 'tuW') // 두 번째 사본은 호출 없이 온 별개 메시지라 그대로 보인다
+    ])
+    expect(peers(t, 'P')).toEqual(['peer(A): 계획해', 'peer(worker): 진행 상황 공유'])
+    expect(peers(t, 'W')).toEqual(['peer(planner): 구현해', 'peer(A): 서두르세요', 'peer(team-lead): 서두르세요'])
+  })
+
+  it('같은 보고가 task_notification 뒤 tool_result로 와도 한 번만 보인다', async () => {
+    const t = fakeSession()
+    await t.run([...nest, notified('W', 'tuW', 'completed', '구현 끝'), toolResult('tuW', handback('구현 끝'), 'tuP')])
+    expect(peers(t, 'P')).toEqual(['peer(A): 계획해', 'peer(worker): 구현 끝'])
+  })
+
+  it('Agent 지시·서브 보고·SendMessage 말풍선과 메인 대화의 peer는 보낸 쪽 제공자(fromProvider)를 갖고, 도구·일반 말풍선은 갖지 않는다', async () => {
+    const t = fakeSession()
+    await t.run([...nest, say('구현 중', 'tuW'), toolResult('tuW', handback('구현 끝'), 'tuP'), peer('worker', '메인에 보고')])
+    const flags = (id: string) => t.mgr.items(id).map((i) => (i.kind === 'peer' ? i.fromProvider ?? '-' : '.'))
+    expect(flags('W')).toEqual(['claude', '.'])
+    expect(flags('P')).toEqual(['claude', '.', 'claude'])
+    expect(flags('a')).toEqual(['.', 'claude', '.'])
   })
 })
 

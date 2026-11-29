@@ -5,6 +5,7 @@ import { accountLabel, formatWhen, levelClass, usageView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
 import { Popover } from './Popover'
+import { UsageLabel } from './UsageLabel'
 
 interface Props {
   snap: Snapshot
@@ -24,17 +25,19 @@ function splitPath(p: string): { name: string; parent: string } {
 }
 
 /** 제공자 하나의 현재 계정 사용량: 요금제가 가진 구간마다(있는 것만) 게이지, 사용률, 초기화 시각. 제공자 아이콘·색으로 다른 제공자와 구분한다 */
-function Usage({ provider, account, now, refreshing, onRefresh }: { provider: Provider; account: Account; now: number; refreshing: boolean; onRefresh(): void }) {
+function Usage({ provider, account, now }: { provider: Provider; account: Account; now: number }) {
+  const windows = orderedUsage(account.usage)
+  const labels = windows.map((w) => w.label)
   const limited = account.limitedUntil !== undefined && account.limitedUntil > now
   return (
     <div className={`usage-group ${provider}`}>
       <ProviderIcon provider={provider} size={15} tint className="usage-mark" />
       <div className="usage-main">
-      {orderedUsage(account.usage).map((w) => {
+      {windows.map((w) => {
         const v = usageView(w.window, now)
         return (
           <div key={w.key} className={`meter${levelClass(v.value)}`} title={`${PROVIDER_LABEL[provider]} ${w.label} · ${v.updated} · 초기화 ${v.reset}`}>
-            <span className="meter-label" title={w.label}>{w.label}</span>
+            <UsageLabel label={w.label} all={labels} className="meter-label" />
             <span className="meter-bar"><i style={{ width: `${v.value ?? 0}%` }} /></span>
             <b className="meter-pct">{v.percent}</b>
             <span className="meter-reset"><Icon name="clock" size={11} /><span className="reset-time">{v.reset}</span></span>
@@ -43,9 +46,6 @@ function Usage({ provider, account, now, refreshing, onRefresh }: { provider: Pr
       })}
       {limited && <span className="limit-badge" title={`초기화 ${formatWhen(account.limitedUntil!)}`}>한도 도달</span>}
       </div>
-      <button className="icon-btn usage-refresh" title={`${PROVIDER_LABEL[provider]} 사용량 새로고침`} aria-label={`${PROVIDER_LABEL[provider]} 사용량 새로고침`} disabled={refreshing} onClick={onRefresh}>
-        <Icon name="refresh" className={refreshing ? 'spin' : undefined} />
-      </button>
     </div>
   )
 }
@@ -56,6 +56,7 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
   const active = snap.accounts.find((a) => a.id === snap.activeAccountId)
   const activeCodex = snap.codexAccounts.find((a) => a.id === snap.activeCodexAccountId)
   const actives = ([['claude', active], ['codex', activeCodex]] as const).filter((x): x is readonly [Provider, Account] => !!x[1])
+  const spinning = actives.some(([, a]) => refreshing.includes(a.id))
   const { notify, ask } = useDialogs()
   const [projectPop, setProjectPop] = useState<DOMRect>()
   const run = (p: Promise<unknown>): void => void p.catch((e: Error) => notify(e.message))
@@ -111,8 +112,13 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
           <button onClick={onOpenAccounts}><Icon name="user" />계정</button>
         )}
         {actives.map(([p, a]) => (
-          <Usage key={p} provider={p} account={a} now={now} refreshing={refreshing.includes(a.id)} onRefresh={() => onRefresh(a.id)} />
+          <Usage key={p} provider={p} account={a} now={now} />
         ))}
+        {actives.length > 0 && (
+          <button className="icon-btn usage-refresh" title="Claude Code·Codex 사용량 새로고침" aria-label="Claude Code·Codex 사용량 새로고침" disabled={spinning} onClick={() => actives.forEach(([, a]) => onRefresh(a.id))}>
+            <Icon name="refresh" className={spinning ? 'spin' : undefined} />
+          </button>
+        )}
       </section>
       {projectPop && (
         <Popover anchor={projectPop} onClose={() => setProjectPop(undefined)} className="project-pop">

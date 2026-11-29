@@ -117,7 +117,7 @@ export class AgentManager {
     /** Codex 에이전트에 에이전트 간 메시지 도구(MCP)의 주소를 주는 로컬 서버(테스트는 가짜로 바꾼다) */
     private hub: Pick<McpHub, 'urlFor' | 'forget' | 'close'> = new McpHub((from, to, message) => this.relay(from, to, message), (from) => this.listAgents(from))
   ) {
-    this.subs = new SubagentTracker(notify)
+    this.subs = new SubagentTracker(notify, (id) => { const a = this.store.findAgent(id)?.agent; return a ? this.providerOf(a) : 'claude' })
   }
 
   /** 사용자 입력 없이 이어진 에이전트 간 메시지 수 */
@@ -805,8 +805,10 @@ export class AgentManager {
               break
             }
             case 'peer':
-              if (ev.sub) this.subs.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.fromTool ? this.subs.subagentLabel(agent.id, ev.fromTool) : ev.from || agent.name)
-              else this.item(loc, 'peer', ev.text, undefined, undefined, undefined, ev.from)
+              if (ev.sub) {
+                if (this.subs.isEcho(ev.sub, ev.text) || (ev.fromTool && this.subs.endsWithPeer(ev.sub, ev.text))) break // 이미 보이는 메시지의 사본
+                this.subs.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.fromTool ? this.subs.subagentLabel(agent.id, ev.fromTool) : ev.from || agent.name)
+              } else this.item(loc, 'peer', ev.text, undefined, undefined, undefined, ev.from, undefined, this.providerOf(agent))
               break
             case 'toolResult':
               awaiting.remove(ev.id)

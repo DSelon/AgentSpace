@@ -4,7 +4,7 @@ import { Icon } from './Icons'
 
 type Size = { w: number; h: number }
 
-/** 사진 보기: 휠·버튼으로 확대/축소, 맞춤·원래 크기 복귀, 드래그로 이동 */
+/** 사진 보기: 휠·버튼으로 확대/축소, 맞춤 복귀, 드래그로 이동 */
 export function ImageViewer({ src, alt, onError }: { src: string; alt: string; onError(): void }) {
   const box = useRef<HTMLDivElement>(null)
   const [nat, setNat] = useState<Size>()
@@ -49,11 +49,6 @@ export function ImageViewer({ src, alt, onError }: { src: string; alt: string; o
     const b = size()
     fitMode.current = false
     setView((v) => v && zoomAt(v, factor, b.w / 2, b.h / 2))
-  }
-  const actual = (): void => {
-    if (!nat) return
-    fitMode.current = false
-    setView(centered(size(), nat, 1))
   }
   const onBar = (e: { target: EventTarget }): boolean => (e.target as HTMLElement).closest('.zoom-bar') !== null
 
@@ -100,7 +95,6 @@ export function ImageViewer({ src, alt, onError }: { src: string; alt: string; o
         <span className="zoom-pct">{view ? `${Math.round(view.s * 100)}%` : ''}</span>
         <button className="icon-btn" title="확대" aria-label="확대" onClick={() => zoomBy(1.25)}><Icon name="zoomIn" /></button>
         <button className="icon-btn" title="맞춤" aria-label="맞춤" onClick={() => nat && fit(nat)}><Icon name="fit" /></button>
-        <button className="icon-btn zoom-actual" title="원래 크기 (100%)" aria-label="원래 크기" onClick={actual}>1:1</button>
       </div>
     </div>
   )
