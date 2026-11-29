@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { mediaKind, mediaUrl } from '../../core/media'
 import { normalizeEol, restoreEol } from '../fold'
 import { isMarkdownFile } from '../markdown'
 import { CodeView } from './CodeView'
@@ -28,6 +29,7 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
   const [error, setError] = useState<string>()
   const [saving, setSaving] = useState(false)
   const isMd = isMarkdownFile(rel)
+  const media = mediaKind(rel)
   const [mode, setMode] = useState<'view' | 'edit'>('view')
   const [loaded, setLoaded] = useState(false)
   // 편집 버퍼는 LF로 맞추고, 저장할 때 원래 줄바꿈(CRLF 등)으로 되돌린다.
@@ -40,6 +42,7 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
   }, [rel, dirty, onDirtyChange])
 
   const load = useCallback(() => {
+    if (media) return // 미디어는 텍스트로 읽지 않는다
     void api.readFile(rel).then((r) => {
       if (r.ok) {
         const n = normalizeEol(r.content)
@@ -52,7 +55,7 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
         setError(r.message)
       }
     })
-  }, [api, rel])
+  }, [api, rel, media])
 
   useEffect(() => {
     if (!dirty) load()
@@ -68,6 +71,18 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
       .then(() => setOriginal(text))
       .catch((e: Error) => notify(e.message))
       .finally(() => setSaving(false))
+  }
+
+  if (media) {
+    const src = mediaUrl(rel, version)
+    return (
+      <div className="file-pane">
+        <div className="file-head"><strong title={rel}>{rel}</strong></div>
+        <div className="media-view" key={src}>
+          {media === 'image' ? <img src={src} alt={rel} /> : media === 'video' ? <video src={src} controls /> : <audio src={src} controls />}
+        </div>
+      </div>
+    )
   }
 
   if (error) return <div className="empty"><Icon name="file" size={28} />{error}</div>

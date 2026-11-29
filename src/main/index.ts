@@ -1,8 +1,10 @@
 import { accountLabel } from '../core/accountLabel'
 import fs from 'node:fs'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, shell } from 'electron'
+import { pathToFileURL } from 'node:url'
 import { coalesce } from '../core/coalesce'
+import { MEDIA_SCHEME, mediaKind, relFromMediaPath } from '../core/media'
 import { resolveInside } from '../core/paths'
 import { nextUsageReset } from '../core/limits'
 import { API_METHODS, EVENT_CHANNEL, type CodexModelInfo, type InvokeApi, type Provider, type PushEvent, type Snapshot } from '../shared/types'
@@ -320,6 +322,23 @@ function preloadPath(): string {
   return fs.existsSync(path.join(base, 'index.mjs')) ? path.join(base, 'index.mjs') : path.join(base, 'index.js')
 }
 
+// 파일 창의 사진·동영상·오디오: 큰 파일도 탐색(Range)할 수 있게 커스텀 스킴으로 프로젝트 안 파일만 읽어 준다.
+protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { secure: true, supportFetchAPI: true, stream: true, bypassCSP: true } }])
+
+function handleMedia(): void {
+  protocol.handle(MEDIA_SCHEME, async (request) => {
+    try {
+      const project = store.data.currentProject
+      const rel = relFromMediaPath(new URL(request.url).pathname)
+      if (!project || !mediaKind(rel)) return new Response('forbidden', { status: 403 })
+      const abs = await files.mediaPath(project, rel)
+      return await net.fetch(pathToFileURL(abs).toString(), { headers: request.headers })
+    } catch {
+      return new Response('not found', { status: 404 })
+    }
+  })
+}
+
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1400,
@@ -351,6 +370,7 @@ function createWindow(): void {
 void app.whenReady().then(async () => {
   Menu.setApplicationMenu(null) // 기본 메뉴 바 제거
   nativeTheme.themeSource = store.data.settings.theme
+  handleMedia()
   createWindow()
   void agents.startAll() // 모든 프로젝트의 모든 에이전트 프로세스 시작
   agents.sweepResets() // 앱이 꺼져 있는 동안 지난 한도 초기화를 즉시 기록

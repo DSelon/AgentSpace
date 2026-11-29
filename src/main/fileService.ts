@@ -232,6 +232,14 @@ export class FileService {
     }
   }
 
+  /** 미디어로 보여 줄 파일의 실제 경로. 프로젝트 밖(심볼릭 링크 포함)이거나 파일이 아니면 던진다 */
+  async mediaPath(project: string, rel: string): Promise<string> {
+    const abs = resolveInside(project, rel)
+    await this.assertRealInside(project, abs)
+    if (!(await fs.promises.stat(abs)).isFile()) throw new Error('파일이 아닙니다.')
+    return abs
+  }
+
   /** 마크다운 미리보기의 상대 경로 이미지. 프로젝트 안의 이미지 파일만 data URL로 돌려준다. */
   async readImage(project: string, mdRel: string, src: string): Promise<string | undefined> {
     try {
