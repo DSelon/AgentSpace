@@ -57,8 +57,8 @@ h3 { margin: 0; padding: 12px 14px 8px; font-size: 11px; font-weight: 600; lette
 .account-btn { max-width: 240px; min-width: 0; }
 .account-btn .icon { color: var(--accent); }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.usage-main { display: flex; align-items: stretch; gap: 8px; } /* 이름이 두 줄이 되는 칸이 있어도 같은 줄의 칸 높이를 맞춘다 */
-.meter { display: flex; width: 216px; flex: none; align-items: center; gap: 3px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.usage-main { display: flex; align-items: stretch; gap: 6px; } /* 이름이 두 줄이 되는 칸이 있어도 같은 줄의 칸 높이를 맞춘다 */
+.meter { display: flex; flex: none; align-items: center; gap: 3px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .meter-label { font-size: 11px; color: var(--muted); }
 /* 구간 이름: 왼쪽 정렬, 칸 폭은 같은 줄 이름들의 가장 긴 낱말에 맞추고 더 긴 이름은 공백에서 두 줄로 줄바꿈한다(보이지 않는 사본을 겹쳐 둔다) */
 .usage-label { display: inline-grid; flex: none; min-width: 0; text-align: left; }
@@ -73,7 +73,7 @@ h3 { margin: 0; padding: 12px 14px 8px; font-size: 11px; font-weight: 600; lette
 .meter.mid .meter-pct { color: var(--warn); }
 .meter.high .meter-pct { color: var(--err); }
 .usage-refresh { padding: 3px; color: var(--muted); border-color: transparent; background: transparent; }
-.meter-reset { display: flex; align-items: center; justify-content: flex-start; gap: 3px; font-size: 11px; color: var(--muted); margin-left: auto; width: 46px; flex: none; }
+.meter-reset { display: flex; align-items: center; justify-content: flex-start; gap: 3px; font-size: 11px; color: var(--muted); width: 46px; flex: none; }
 .reset-time { flex: 1; min-width: 0; }
 /* 사용량 값 칸은 비어 있어도 한 줄 높이를 유지한다(값이 있을 때와 같은 크기·위치) */
 .meter-pct, .usage-chip b, .reset-time { min-height: 1lh; }
@@ -424,9 +424,9 @@ button.danger.solid:hover:not(:disabled) { filter: brightness(1.1); }
 .account-name em { color: var(--ok); background: var(--ok-tint); font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 9px; flex: none; }
 .account-name small.warn { color: var(--warn); font-size: 11px; flex: none; }
 .account-usage { display: flex; flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
-.usage-chip { display: inline-flex; gap: 3px; align-items: center; width: 148px; box-sizing: border-box; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); }
-.usage-chip b { width: 32px; text-align: center; }
-.chip-reset { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 2px; width: 40px; justify-content: flex-start; }
+.usage-chip { display: inline-flex; gap: 3px; align-items: center; box-sizing: border-box; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); }
+.usage-chip b { width: 32px; text-align: right; }
+.chip-reset { flex: none; display: inline-flex; align-items: center; gap: 2px; width: 40px; justify-content: flex-start; }
 .usage-chip b { color: var(--text); font-size: 12px; }
 .usage-chip.mid b { color: var(--warn); }
 .usage-chip.high b { color: var(--err); }
@@ -628,7 +628,7 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .account-btn .acct.claude .icon { color: var(--claude); }
 .account-btn .acct.codex .icon { color: var(--codex); }
 .acct-sep { color: var(--faint); flex: none; }
-.usage-group { display: flex; align-items: center; gap: 6px; padding-left: 8px; border-left: 2px solid var(--prov); }
+.usage-group { flex: none; display: flex; align-items: center; gap: 6px; padding-left: 8px; border-left: 2px solid var(--prov); }
 .usage-group.claude { --prov: var(--claude); --prov-tint: var(--claude-tint); }
 .usage-group.codex { --prov: var(--codex); --prov-tint: var(--codex-tint); }
 .usage-group .usage-mark { flex: none; }
@@ -638,7 +638,6 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .usage-group .meter.high .meter-bar i { background: var(--err); }
 /* 창이 좁으면 먼저 초기화 시각 글자를, 더 좁으면 게이지 막대를 숨긴다(값은 툴팁에 남는다) */
 @media (max-width: 1620px) {
-  .usage-group .meter { width: 170px; }
   .usage-group .meter-reset { display: none; }
 }
 @media (max-width: 1300px) {
