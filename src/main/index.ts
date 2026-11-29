@@ -309,6 +309,10 @@ const impl: InvokeApi = {
     return files.readImage(requireProject(), mdRel, src)
   },
 
+  async readGeneratedImage(file) {
+    return agents.readGeneratedImage(file)
+  },
+
   async resolveFileLinks(mdRel, targets) {
     return files.resolveFileLinks(requireProject(), mdRel, targets)
   },

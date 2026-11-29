@@ -1,6 +1,7 @@
 import { accountLabel } from '../core/accountLabel'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { query, type EffortLevel, type Options, type PermissionMode, type Query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent } from '../core/sdkMessages'
@@ -23,6 +24,7 @@ import { QuestionQueue } from './questions'
 import { hasCodexSession, hasSession, transferCodexSession, transferSession } from './sessionTransfer'
 import { codexRejectedResetsAt } from '../core/codexUsage'
 import { CodexQuery } from './codex/session'
+import { savedImagePath } from './imageGeneration'
 import { CLAUDE_BRIDGE_TOOL, CLAUDE_LIST_TOOL, McpHub, claudeBridgeServer, type RelayResult } from './bridge'
 import { applyOrder } from '../core/agentOrder'
 import { codexCommandList, parseSlash } from '../core/codexCommands'
@@ -201,6 +203,17 @@ export class AgentManager {
   subagentName(agentId: string, subId: string): string | undefined {
     const s = this.subs.list(agentId).find((x) => x.id === subId)
     return s && promptSender(s, '서브에이전트')
+  }
+
+  /** Codex가 알려 준 생성 이미지 경로(savedPath). 작업 폴더 밖이라도 이 경로 한 파일만 읽을 수 있다 */
+  private generatedImages = new Set<string>()
+
+  /** 이미지 생성 카드가 가리키는 파일을 data URL로. 카드에 기록된 savedPath가 아니면 읽지 않는다 */
+  async readGeneratedImage(file: string): Promise<string | undefined> {
+    if (typeof file !== 'string' || !path.isAbsolute(file)) return undefined
+    const key = path.resolve(file)
+    const known = this.generatedImages.has(key) || Object.values(this.store.data.agents).some((list) => list.some((a) => a.items.some((i) => savedImagePath(i) === key)))
+    return known ? this.files.readImageFile(key) : undefined
   }
 
   items(agentId: string): ChatItem[] {
@@ -793,6 +806,10 @@ export class AgentManager {
             case 'text':
             case 'tool': {
               if (!ev.sub) this.selfTurn(agent.id, s)
+              if (ev.kind === 'tool') {
+                const saved = savedImagePath({ tool: ev.name, input: ev.input })
+                if (saved) this.generatedImages.add(saved)
+              }
               const kind = ev.kind === 'text' ? 'assistant' : 'tool'
               const text = ev.kind === 'text' ? ev.text : ev.summary
               const tool = ev.kind === 'tool' ? ev.name : undefined

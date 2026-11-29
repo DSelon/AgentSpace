@@ -191,6 +191,29 @@ describe('FileService.readImage', () => {
   })
 })
 
+describe('FileService.readImageFile', () => {
+  let dir: string
+  const service = new FileService({ data: { marks: {} } } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-gen-'))
+    fs.writeFileSync(path.join(dir, 'a.png'), Buffer.from([1, 2, 3]))
+    fs.writeFileSync(path.join(dir, 'a.svg'), '<svg/>')
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'x')
+  })
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  it('절대 경로 이미지를 data URL로(프로젝트 밖 포함)', async () => {
+    expect(await service.readImageFile(path.join(dir, 'a.png'))).toBe('data:image/png;base64,AQID')
+  })
+  it('상대 경로·이미지가 아닌 파일·svg·크기 초과·없는 파일은 undefined', async () => {
+    expect(await service.readImageFile('a.png')).toBeUndefined()
+    expect(await service.readImageFile(path.join(dir, 'a.txt'))).toBeUndefined()
+    expect(await service.readImageFile(path.join(dir, 'a.svg'))).toBeUndefined()
+    expect(await service.readImageFile(path.join(dir, 'a.png'), 2)).toBeUndefined()
+    expect(await service.readImageFile(path.join(dir, 'none.png'))).toBeUndefined()
+  })
+})
+
 describe('FileService.resolveFileLinks', () => {
   let project: string
   let outside: string

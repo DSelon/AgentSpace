@@ -107,3 +107,31 @@ describe('CodexNormalizer', () => {
     })
   })
 })
+
+const WIN_PATH = String.raw`C:\codex\generated_images\a\ig_1.png`
+
+describe('CodexNormalizer imageGeneration', () => {
+  it('시작하면 ImageGeneration 카드를 낸다', () => {
+    const evs = main().handle('item/started', { threadId: 'main', item: { type: 'imageGeneration', id: 'g1', status: 'inProgress', revisedPrompt: '노란 머리 소녀' } })
+    expect(evs).toEqual([{ kind: 'tool', name: 'ImageGeneration', summary: '노란 머리 소녀', input: { status: 'inProgress' }, id: 'g1' }])
+  })
+
+  it('성공하면 savedPath가 든 결과 카드와 성공 결과를 낸다', () => {
+    const evs = main().handle('item/completed', { threadId: 'main', item: { type: 'imageGeneration', id: 'g1', status: 'completed', savedPath: WIN_PATH, failure: null } })
+    expect(evs[0]).toMatchObject({ kind: 'tool', name: 'ImageGeneration', summary: 'ig_1.png', id: 'g1#result', input: { savedPath: WIN_PATH } })
+    expect(evs.slice(1)).toEqual([{ kind: 'toolResult', id: 'g1', ok: true }, { kind: 'toolResult', id: 'g1#result', ok: true }])
+  })
+
+  it('실패하면 사유를 요약에 담고 실패 결과를 낸다', () => {
+    const evs = main().handle('item/completed', { threadId: 'main', item: { type: 'imageGeneration', id: 'g2', status: 'failed', savedPath: null, failure: { type: 'usageLimitExceeded', limitId: 'x', resetsAt: 1 } } })
+    expect(evs[0]).toMatchObject({ kind: 'tool', summary: '이미지 생성 한도 초과', id: 'g2#result' })
+    expect(evs.slice(1)).toEqual([{ kind: 'toolResult', id: 'g2', ok: false }, { kind: 'toolResult', id: 'g2#result', ok: false }])
+  })
+
+  it('서브에이전트의 이미지 생성은 그 서브에 귀속된다', () => {
+    const n = main()
+    n.handle('thread/started', { thread: { id: 'sub1', parentThreadId: 'main' } })
+    const evs = n.handle('item/completed', { threadId: 'sub1', item: { type: 'imageGeneration', id: 'g3', status: 'completed', savedPath: '/x/a.png' } })
+    expect(evs[0]).toMatchObject({ kind: 'tool', sub: 'sub1' })
+  })
+})

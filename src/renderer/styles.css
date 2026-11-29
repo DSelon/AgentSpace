@@ -299,6 +299,8 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .tool-name { flex: none; }
 .tool-summary { flex: 1; }
 .tool-json, .tool-diff { margin: 6px 0 2px; max-height: 320px; overflow: auto; padding: 6px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border-faint); color: var(--text); font-size: 12px; line-height: 1.5; font-family: Consolas, 'Cascadia Mono', monospace; }
+.tool-fail { color: var(--err); }
+.tool-image { display: block; max-width: 100%; max-height: 360px; margin: 6px 0 2px; border-radius: 6px; border: 1px solid var(--border-faint); }
 .tool-json { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-diff { padding: 4px 0; }
 .diff-line { display: flex; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 8px; }

@@ -10,6 +10,7 @@ import type { Store } from './store'
 const MAX_READ_BYTES = 2 * 1024 * 1024
 const MAX_TREE_ENTRIES = 5000
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024
+const MAX_GENERATED_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_LINK_TARGETS = 500
 const MAX_LINK_LENGTH = 1024
 const IMAGE_MIME: Record<string, string> = {
@@ -252,6 +253,19 @@ export class FileService {
       if (!stat.isFile() || stat.size > MAX_IMAGE_BYTES) return undefined
       const data = await fs.promises.readFile(abs)
       return `data:${mime};base64,${data.toString('base64')}`
+    } catch {
+      return undefined
+    }
+  }
+
+  /** 절대 경로 이미지 파일 한 개를 data URL로(프로젝트 밖도 가능). 호출하는 쪽이 이 경로를 읽어도 되는지 먼저 확인해야 한다 */
+  async readImageFile(abs: string, maxBytes = MAX_GENERATED_IMAGE_BYTES): Promise<string | undefined> {
+    try {
+      const mime = IMAGE_MIME[path.extname(abs).toLowerCase()]
+      if (!path.isAbsolute(abs) || !mime || mime === 'image/svg+xml') return undefined
+      const stat = await fs.promises.stat(abs)
+      if (!stat.isFile() || stat.size > maxBytes) return undefined
+      return `data:${mime};base64,${(await fs.promises.readFile(abs)).toString('base64')}`
     } catch {
       return undefined
     }

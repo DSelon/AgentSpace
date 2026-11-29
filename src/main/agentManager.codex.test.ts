@@ -297,3 +297,34 @@ describe('계정 전환은 그 제공자의 에이전트만 다시 시작한다'
     expect(store.findAgent(codexId)?.agent.provider).toBe('codex')
   })
 })
+
+describe('Codex 이미지 생성 결과', () => {
+  const image = (id: string, savedPath: string | null) => ({ type: 'imageGeneration', id, status: savedPath ? 'completed' : 'failed', savedPath, failure: null })
+
+  it('생성 카드로 알려 준 savedPath 한 파일만 읽을 수 있다(작업 폴더 밖이어도)', async () => {
+    const { mgr, project, servers, dir, files } = setup()
+    const read = vi.fn(async (p: string) => `data:${p}`)
+    Object.assign(files, { readImageFile: read })
+    const id = mgr.create(project, '', 'codex')
+    mgr.send(id, '그려줘')
+    await vi.waitFor(() => expect(servers[0].requests('turn/start')).toHaveLength(1))
+    const saved = path.join(dir, 'outside', 'ig_1.png')
+    servers[0].notify('item/completed', { threadId: 'thread-1', item: image('g1', saved) })
+    await flush()
+    const items = mgr.items(id)
+    expect(items.find((i) => i.tool === 'ImageGeneration' && i.text === 'ig_1.png')?.input).toMatchObject({ savedPath: saved })
+    expect(await mgr.readGeneratedImage(saved)).toBe(`data:${saved}`)
+    expect(await mgr.readGeneratedImage(path.join(dir, 'outside', 'other.png'))).toBeUndefined()
+    expect(await mgr.readGeneratedImage('relative.png')).toBeUndefined()
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('저장된 대화 항목의 savedPath도 앱을 다시 열어도 읽을 수 있다', async () => {
+    const { mgr, project, store, files, dir } = setup()
+    Object.assign(files, { readImageFile: async (p: string) => `data:${p}` })
+    const id = mgr.create(project, '', 'codex')
+    const saved = path.join(dir, 'x', 'ig_2.png')
+    store.addItem(store.findAgent(id)!.agent, 'tool', 'ig_2.png', 'ImageGeneration', undefined, undefined, undefined, { savedPath: saved })
+    expect(await mgr.readGeneratedImage(saved)).toBe(`data:${saved}`)
+  })
+})

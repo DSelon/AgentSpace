@@ -415,6 +415,8 @@ export interface InvokeApi {
   /** 파일 창 미디어(사진·동영상·오디오) 서버 주소의 앞부분 */
   mediaBase(): Promise<string>
   readImage(mdRel: string, src: string): Promise<string | undefined>
+  /** 이미지 생성 카드의 savedPath(작업 폴더 밖 가능)를 data URL로. 카드에 기록된 경로가 아니면 undefined */
+  readGeneratedImage(file: string): Promise<string | undefined>
   /** 마크다운 미리보기용: 각 경로(mdRel 폴더 → 프로젝트 루트 순으로 해석)가 프로젝트 안의 파일이면 프로젝트 상대 경로, 아니면 undefined */
   resolveFileLinks(mdRel: string, targets: string[]): Promise<(string | undefined)[]>
   /** http/https/mailto 링크를 기본 브라우저로 연다 */
@@ -463,6 +465,7 @@ export const API_METHODS = [
   'pasteEntry',
   'mediaBase',
   'readImage',
+  'readGeneratedImage',
   'resolveFileLinks',
   'openExternal'
 ] as const

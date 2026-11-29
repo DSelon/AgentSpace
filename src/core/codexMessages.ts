@@ -22,6 +22,15 @@ const AGENT_STATE_END: Record<string, 'completed' | 'failed' | 'stopped' | undef
   shutdown: 'stopped'
 }
 
+/** 이미지 생성 도구 카드 이름. 대화 창이 이 이름의 카드에서 savedPath 이미지를 보여 준다 */
+export const IMAGE_GENERATION = 'ImageGeneration'
+
+/** imageGeneration 항목의 실패 사유(ImageGenerationFailure) 한 줄 */
+function imageFailure(item: Obj): string | undefined {
+  if (isObj(item.failure)) return item.failure.type === 'usageLimitExceeded' ? '이미지 생성 한도 초과' : str(item.failure.type) || '이미지 생성 실패'
+  return /fail|error|declin/i.test(str(item.status)) ? '이미지 생성 실패' : undefined
+}
+
 /** 도구 항목을 (표시 이름, 한 줄 요약, 입력)으로. 도구가 아닌 항목(메시지, 추론 등)은 undefined */
 function toolOf(item: Obj): { name: string; summary: string; input: unknown } | undefined {
   switch (item.type) {
@@ -40,6 +49,8 @@ function toolOf(item: Obj): { name: string; summary: string; input: unknown } | 
       return { name: 'WebSearch', summary: str(item.query), input: { query: str(item.query) } }
     case 'imageView':
       return { name: 'ImageView', summary: str(item.path), input: { path: str(item.path) } }
+    case 'imageGeneration':
+      return { name: IMAGE_GENERATION, summary: str(item.revisedPrompt).slice(0, 160) || '생성 중', input: { status: str(item.status) } }
     case 'collabAgentToolCall':
       return { name: str(item.tool) || 'collab', summary: str(item.prompt).slice(0, 160), input: compactInput({ prompt: item.prompt, model: item.model }) }
     default:
@@ -140,6 +151,7 @@ export class CodexNormalizer {
     const sub = this.subOf(params.threadId)
     if (!isObj(item) || sub === null) return []
     const out: AgentEvent[] = []
+    if (item.type === 'imageGeneration' && typeof item.id === 'string') return this.imageDone(item, sub)
     if ((item.type === 'agentMessage' || item.type === 'plan') && str(item.text).trim()) {
       out.push(sub ? { kind: 'text', text: str(item.text), sub } : { kind: 'text', text: str(item.text) })
     } else if (toolOf(item) && typeof item.id === 'string') {
@@ -148,6 +160,17 @@ export class CodexNormalizer {
     if (item.type === 'collabAgentToolCall') out.push(...this.collab(item, sub))
     if (item.type === 'subAgentActivity') out.push(...this.activity(item))
     return out
+  }
+
+  /** 이미지 생성 완료: 결과 카드(성공이면 savedPath, 실패면 사유)를 따로 내고 시작 카드를 닫는다 */
+  private imageDone(item: Obj, sub: string | undefined): AgentEvent[] {
+    const id = str(item.id)
+    const failure = imageFailure(item)
+    const savedPath = str(item.savedPath)
+    const input = { status: str(item.status), savedPath: savedPath || undefined, failure: isObj(item.failure) ? item.failure : undefined, revisedPrompt: str(item.revisedPrompt) || undefined }
+    const summary = failure ?? (savedPath ? savedPath.split(/[\\/]/).pop()! : '완료')
+    const card: AgentEvent = { kind: 'tool', name: IMAGE_GENERATION, summary, input, id: `${id}#result` }
+    return [sub ? { ...card, sub } : card, { kind: 'toolResult', id, ok: !failure }, { kind: 'toolResult', id: `${id}#result`, ok: !failure }]
   }
 
   /** collab 도구 호출: 새로 띄운 서브에이전트에 지시를 보여 주고, 알려진 상태로 끝난 서브를 닫는다 */
