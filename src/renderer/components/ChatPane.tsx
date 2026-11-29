@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { defaultPermissionOf, permissionModesOf, type AgentMeta, type Attachment, type ChatItem, type CommandInfo, type QuestionRequest } from '../../shared/types'
 import { formatWhen, matchCommands, slashQuery, statusView } from '../format'
 import { useDialogs } from './Dialogs'
@@ -8,13 +8,14 @@ import { Popover } from './Popover'
 import { hideIncompleteImage, splitTables } from '../chatTable'
 import { cardScrollDelta, nextStick } from '../chatScroll'
 import { MermaidView } from './Mermaid'
+import { ImageLightbox, zoomable } from './ImageLightbox'
 import { ctxTip } from '../toolPhase'
 import { SPINNER_VERBS } from '../spinnerVerbs'
 import { isExternalLink, renderMarkdown } from '../markdown'
 import { formatInput, toolDiff } from '../../core/toolDetail'
 
 /** 도구 호출: 평소엔 1줄, 클릭하면 입력 전체(또는 diff)를 펼친다 */
-function ToolItem({ item, onImageLoad }: { item: ChatItem; onImageLoad?: () => void }) {
+function ToolItem({ item, onImageLoad, onZoom }: { item: ChatItem; onImageLoad?: () => void; onZoom(src: string, alt: string): void }) {
   const [open, setOpen] = useState(false)
   const input = item.tool === 'ImageGeneration' && typeof item.input === 'object' && item.input !== null ? (item.input as { savedPath?: unknown; failure?: unknown }) : undefined
   const savedPath = typeof input?.savedPath === 'string' ? input.savedPath : undefined
@@ -33,7 +34,7 @@ function ToolItem({ item, onImageLoad }: { item: ChatItem; onImageLoad?: () => v
         <span className="tool-name">{item.tool}</span>
         <span className={failed ? 'tool-summary tool-fail ellipsis' : 'tool-summary ellipsis'}>{item.text}</span>
       </button>
-      {image && <img className="tool-image" src={image} alt={item.text} onLoad={onImageLoad} />}
+      {image && <img {...zoomable((s) => onZoom(s, item.text), image)} className="tool-image zoomable-img" aria-label={item.text} src={image} alt={item.text} onLoad={onImageLoad} />}
       {diff && (
         <div className="tool-diff">
           {diff.map((l, k) => <div key={k} className={`diff-line ${l.type}`}><span className="diff-sign">{l.type === 'add' ? '+' : l.type === 'del' ? '−' : ' '}</span>{l.text || ' '}</div>)}
@@ -48,7 +49,7 @@ function ToolItem({ item, onImageLoad }: { item: ChatItem; onImageLoad?: () => v
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 /** 답변 속 마크다운 이미지 한 장. 프로젝트 안 파일만 읽히고, 읽기 실패·차단이면 alt를 점선 박스로 보인다 */
-function ChatImage({ src, alt, onLoad }: { src: string; alt: string; onLoad?: () => void }) {
+function ChatImage({ src, alt, onLoad, onZoom }: { src: string; alt: string; onLoad?: () => void; onZoom(src: string, alt: string): void }) {
   const [url, setUrl] = useState<string | null>()
   useEffect(() => {
     let alive = true
@@ -58,11 +59,11 @@ function ChatImage({ src, alt, onLoad }: { src: string; alt: string; onLoad?: ()
   }, [src])
   if (url === null) return <span className="img-blocked" title={src}><Icon name="image" size={12} />{alt || src}</span>
   if (url === undefined) return <span className="chat-image loading" aria-hidden="true" />
-  return <img className="chat-image" src={url} alt={alt} onLoad={onLoad} onError={() => setUrl(null)} />
+  return <img {...zoomable((s) => onZoom(s, alt), url)} className="chat-image zoomable-img" aria-label={alt || '사진'} src={url} alt={alt} onLoad={onLoad} onError={() => setUrl(null)} />
 }
 
 /** assistant 본문: 표 구간은 표로, 닫힌 mermaid 블록은 다이어그램으로, ![alt](경로)는 이미지로, 나머지는 평문 그대로 */
-function AssistantText({ text, dark, streaming, onImageLoad }: { text: string; dark: boolean; streaming?: boolean; onImageLoad?: () => void }) {
+function AssistantText({ text, dark, streaming, onImageLoad, onZoom }: { text: string; dark: boolean; streaming?: boolean; onImageLoad?: () => void; onZoom(src: string, alt: string): void }) {
   const segs = useMemo(() => splitTables(streaming ? hideIncompleteImage(text) : text).map((s) => (s.type === 'table' ? { ...s, html: renderMarkdown(s.text) } : s)), [text, streaming])
   const onClick = (e: MouseEvent<HTMLDivElement>): void => {
     const a = (e.target as HTMLElement).closest('a')
@@ -76,7 +77,7 @@ function AssistantText({ text, dark, streaming, onImageLoad }: { text: string; d
       {segs.map((s, k) => s.type === 'mermaid'
         ? <MermaidView key={k} code={s.text} dark={dark} />
         : s.type === 'image'
-        ? <ChatImage key={k} src={s.text} alt={s.alt ?? ''} onLoad={onImageLoad} />
+        ? <ChatImage key={k} src={s.text} alt={s.alt ?? ''} onLoad={onImageLoad} onZoom={onZoom} />
         : 'html' in s
         ? <div key={k} className="md msg-table" onClick={onClick} dangerouslySetInnerHTML={{ __html: s.html }} />
         : <span key={k}>{s.text}</span>)}
@@ -318,6 +319,9 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
     }
   }, [busy])
 
+  const [zoomImg, setZoomImg] = useState<{ src: string; alt: string }>()
+  const openZoom = (src: string, alt: string): void => setZoomImg({ src, alt })
+  const closeZoom = useCallback(() => setZoomImg(undefined), [])
   const toBottom = (): void => {
     const el = messagesEl.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
@@ -437,16 +441,16 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
           const bubble = (
             <div key={i.id} className={`msg ${i.kind}`}>
               {i.kind === 'tool' ? (
-                <ToolItem item={i} onImageLoad={toBottom} />
+                <ToolItem item={i} onImageLoad={toBottom} onZoom={openZoom} />
               ) : (
                 <>
                   {i.kind === 'peer' && <span className="peer-from" title={i.fromProvider ? '다른 에이전트가 보낸 메시지' : 'SendMessage로 받은 메시지'}>{i.fromProvider && <ProviderMark provider={i.fromProvider} size={12} />}{i.from ?? '알 수 없음'}</span>}
                   {i.images && (
                     <span className="msg-images">
-                      {i.images.map((src, k) => <img key={k} src={src} alt="첨부 이미지" onLoad={toBottom} />)}
+                      {i.images.map((src, k) => <img key={k} {...zoomable((s) => openZoom(s, '첨부 이미지'), src)} aria-label="첨부 이미지" src={src} alt="첨부 이미지" onLoad={toBottom} />)}
                     </span>
                   )}
-                  {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} dark={dark} onImageLoad={toBottom} /> : i.text}
+                  {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} dark={dark} onImageLoad={toBottom} onZoom={openZoom} /> : i.text}
                   {i.files && (
                     <span className="msg-files">
                       {i.files.map((n, k) => (
@@ -466,7 +470,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
             </div>
           ) : bubble
         })}
-        {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} dark={dark} streaming onImageLoad={toBottom} /></div>}
+        {streaming && <div className="msg assistant streaming"><AssistantText text={streaming} dark={dark} streaming onImageLoad={toBottom} onZoom={openZoom} /></div>}
         {!readOnly && (agent.questions ?? []).map((r) => <QuestionCard key={r.id} req={r} onAnswer={(a) => void api.answerQuestion(agent.id, r.id, a)} />)}
       </div>
       {readOnly && busy && <div className="composer-box" style={{ paddingBottom: 10 }}>{busy && <Spinner tokens={outTokens} />}</div>}
@@ -543,6 +547,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
           {busy && <button className="icon-btn comp-btn comp-stop" title="중단" aria-label="중단" onClick={() => void api.stopAgent(agent.id)}><Icon name="stop" size={16} /></button>}
         </div>
       </div>}
+      {zoomImg && <ImageLightbox src={zoomImg.src} alt={zoomImg.alt} onClose={closeZoom} />}
     </div>
   )
 }

@@ -673,3 +673,10 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .zoom-bar { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); cursor: default; }
 .zoom-bar .zoom-pct { min-width: 44px; text-align: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .media-error { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; text-align: center; }
+
+/* 대화 사진 확대 보기 */
+.zoomable-img { cursor: zoom-in; }
+.zoomable-img:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lightbox { position: relative; width: 92vw; height: 88vh; display: flex; overflow: hidden; border: 1px solid var(--border-faint); border-radius: 12px; background: var(--md-bg); box-shadow: 0 16px 48px var(--shadow); }
+.lightbox .media-view { cursor: grab; }
+.lightbox-close { position: absolute; top: 10px; right: 10px; z-index: 1; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
