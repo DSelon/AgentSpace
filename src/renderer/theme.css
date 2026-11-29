@@ -54,6 +54,8 @@
   --claude-bg: #b4552f;
   --claude-bg-hover: #c4633d;
   --claude-tint: rgba(228, 138, 99, 0.14);
+  --agent-claude: rgba(228, 138, 99, 0.09);
+  --agent-codex: rgba(110, 140, 255, 0.10);
   --codex: #9aa5ff;
   --codex-bg: #4f5bd5;
   --codex-bg-hover: #6068e2;
@@ -145,6 +147,8 @@
   --claude-bg: #c2582f;
   --claude-bg-hover: #a94a25;
   --claude-tint: rgba(194, 88, 47, 0.1);
+  --agent-claude: rgba(226, 120, 50, 0.11);
+  --agent-codex: rgba(60, 110, 230, 0.10);
   --codex: #4a56c9;
   --codex-bg: #4a56c9;
   --codex-bg-hover: #3b46b0;

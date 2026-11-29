@@ -34,3 +34,15 @@ describe('에이전트 이름 변경 시 작업 기록 이름 반영', () => {
     expect(snapshot).toHaveBeenCalled()
   })
 })
+
+describe('에이전트 순서 변경', () => {
+  it('주어진 순서로 배열을 바꾸고 목록에 없는 에이전트는 뒤에 둔 채 저장·스냅샷한다', () => {
+    const { mgr, store, notify } = fakeSession({ project: 'p', agent: { id: 'a1' } })
+    const list = store.data.agents.p
+    list.push({ id: 'a2', name: 'B', items: [] }, { id: 'a3', name: 'C', items: [] })
+    mgr.reorder('p', ['a3', 'a1'])
+    expect(list.map((a) => a.id)).toEqual(['a3', 'a1', 'a2'])
+    expect(store.save).toHaveBeenCalled()
+    expect(notify.snapshot).toHaveBeenCalled()
+  })
+})

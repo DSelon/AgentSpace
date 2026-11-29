@@ -1,6 +1,7 @@
-import { Fragment, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import { AVATAR_COLORS, EFFORT_LEVELS, MODEL_CHOICES, PROVIDER_LABEL, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Provider, type Snapshot } from '../../shared/types'
 import { actorKey, actorLabel } from '../../core/actor'
+import { applyOrder, dragOrder } from '../../core/agentOrder'
 import { claudeChoiceName, claudeModelName } from '../../core/modelName'
 import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logActorOptions, logText, hasLaterSibling, modelLabel, pickedSwatch, statusView, subagentName, subagentTree, type LogFilter } from '../format'
 import { LogDialog, useDialogs } from './Dialogs'
@@ -57,6 +58,55 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
   const { notify } = useDialogs()
   const run = (p: Promise<unknown>): void => void p.catch((e: Error) => notify(e.message))
   const hasProject = !!snap.currentProject
+  const [order, setOrder] = useState<string[]>() // 드래그 중/저장 반영 전의 표시 순서
+  const [dragId, setDragId] = useState<string>()
+  const rows = useRef(new Map<string, HTMLLIElement>())
+  const justDragged = useRef(false)
+  const savedIds = snap.agents.map((a) => a.id).join(',')
+  useEffect(() => {
+    if (!dragId && order?.join(',') === savedIds) setOrder(undefined)
+  }, [savedIds, order, dragId])
+  const agentList = order ? applyOrder(snap.agents, order) : snap.agents
+
+  // 행 본문을 끌어 순서를 바꾼다. 버튼·입력 위에서 시작한 누르기는 제외하고, 4px 넘게 움직여야 끌기로 본다.
+  // 순서가 바뀌면 DOM 노드가 이동하므로 이동/종료는 window에서 받는다.
+  const dragStart = (e: PointerEvent<HTMLElement>, id: string): void => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button, input')) return
+    const startY = e.clientY
+    let current = snap.agents.map((a) => a.id)
+    let dragging = false
+    const move = (ev: globalThis.PointerEvent): void => {
+      if (!dragging) {
+        if (Math.abs(ev.clientY - startY) < 4) return
+        dragging = true
+        setDragId(id)
+        setOrder(current)
+      }
+      const mids = new Map<string, number>()
+      for (const o of current) {
+        const r = rows.current.get(o)?.getBoundingClientRect()
+        if (r) mids.set(o, r.top + r.height / 2)
+      }
+      const next = dragOrder(current, id, mids, ev.clientY)
+      if (next.join(',') !== current.join(',')) {
+        current = next
+        setOrder(next)
+      }
+    }
+    const up = (): void => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      if (!dragging) return
+      justDragged.current = true
+      setTimeout(() => { justDragged.current = false })
+      setDragId(undefined)
+      if (current.join(',') !== savedIds) run(api.reorderAgents(current).catch((e) => { setOrder(undefined); throw e }))
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
   const popAgent = pop && pop.kind !== 'filter' ? snap.agents.find((a) => a.id === pop.id) : undefined
 
   const create = (provider: Provider): void => {
@@ -120,9 +170,14 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
           ))}
         </div>
         <ul className="agent-list">
-          {snap.agents.map((a: AgentMeta) => (
+          {agentList.map((a: AgentMeta) => (
             <Fragment key={a.id}>
-            <li className={a.id === selectedId ? 'agent selected' : 'agent'} onClick={() => onSelect(a.id)}>
+            <li
+              ref={(el) => { if (el) rows.current.set(a.id, el); else rows.current.delete(a.id) }}
+              className={`agent ${a.provider}${a.id === selectedId ? ' selected' : ''}${a.id === dragId ? ' dragging' : ''}`}
+              onPointerDown={(e) => dragStart(e, a.id)}
+              onClick={() => { if (!justDragged.current) onSelect(a.id) }}
+            >
               <button className="agent-avatar pick" data-pop-trigger title="배지 색" aria-label="배지 색" onClick={(e) => open(e, 'color', a.id)}><Initials name={a.name} /></button>
               <span className="agent-info">
                 {editingId === a.id ? (
@@ -165,7 +220,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
               </button>
             </li>
             {(() => { const rows = subagentTree(a.subagents); return rows.map(({ sub: s, depth }, i) => { const d = Math.min(depth, 4); return (
-              <li key={s.id} className={s.id === selectedId ? 'agent sub selected' : 'agent sub'} style={{ marginLeft: d * 20 + 22 }} title={s.type ? `${s.description} (${s.type})` : s.description} onClick={() => onSelect(s.id)}>
+              <li key={s.id} className={`agent sub ${a.provider}${s.id === selectedId ? ' selected' : ''}${a.id === dragId ? ' dragging' : ''}`} style={{ marginLeft: d * 20 + 22 }} title={s.type ? `${s.description} (${s.type})` : s.description} onClick={() => onSelect(s.id)}>
                 {Array.from({ length: d + 1 }, (_, k) => {
                   const own = k === d
                   const more = hasLaterSibling(rows, i, k)

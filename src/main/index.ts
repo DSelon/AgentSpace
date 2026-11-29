@@ -208,6 +208,10 @@ const impl: InvokeApi = {
     agents.rename(id, name)
   },
 
+  async reorderAgents(ids) {
+    agents.reorder(requireProject(), ids)
+  },
+
   async deleteAgent(id) {
     agents.delete(id)
   },

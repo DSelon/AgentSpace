@@ -384,6 +384,7 @@ export interface InvokeApi {
   removeAccount(id: string): Promise<void>
   createAgent(name: string, provider?: Provider): Promise<string>
   renameAgent(id: string, name: string): Promise<void>
+  reorderAgents(ids: string[]): Promise<void>
   deleteAgent(id: string): Promise<void>
   updateAgent(id: string, patch: AgentPatch): Promise<void>
   /** 도구 승인 요청에 응답 */
@@ -439,6 +440,7 @@ export const API_METHODS = [
   'removeAccount',
   'createAgent',
   'renameAgent',
+  'reorderAgents',
   'deleteAgent',
   'updateAgent',
   'answerApproval',

@@ -24,6 +24,7 @@ import { hasCodexSession, hasSession, transferCodexSession, transferSession } fr
 import { codexRejectedResetsAt } from '../core/codexUsage'
 import { CodexQuery } from './codex/session'
 import { CLAUDE_BRIDGE_TOOL, McpHub, claudeBridgeServer, type RelayResult } from './bridge'
+import { applyOrder } from '../core/agentOrder'
 import { codexCommandList, parseSlash } from '../core/codexCommands'
 import { CodexRpc, spawnCodexTransport } from './codex/rpc'
 import type { AgentRecord, Store } from './store'
@@ -383,6 +384,14 @@ export class AgentManager {
     const prev = loc.agent.name
     loc.agent.name = trimmed
     if (prev !== trimmed) this.renameRecords(loc.project, prev, trimmed)
+    this.store.save()
+    this.notify.snapshot()
+  }
+
+  /** 주어진 id 순서로 에이전트 순서를 바꾼다(목록에 없는 에이전트는 뒤에 그대로 둔다). 서브에이전트는 부모를 따른다. */
+  reorder(project: string, ids: string[]): void {
+    const list = this.store.agentsOf(project)
+    list.splice(0, list.length, ...applyOrder(list, ids))
     this.store.save()
     this.notify.snapshot()
   }

@@ -107,7 +107,14 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* 에이전트 묶음(에이전트+서브에이전트) 사이의 희미한 구분선. 행 사이 여백(2px)에 그려 호버·선택 배경과 겹치지 않는다 */
 .agent:not(.sub) { position: relative; }
 .agent:not(.sub):not(:first-child)::before { content: ''; position: absolute; left: 6px; right: 6px; top: -2px; height: 1px; background: var(--border); opacity: 0.7; pointer-events: none; }
-.agent.selected { background: var(--select); border-left-color: var(--accent); }
+.agent.claude { background: var(--agent-claude); }
+.agent.codex { background: var(--agent-codex); }
+.agent.claude:hover, .agent.codex:hover { background: var(--hover); }
+.agent.selected, .agent.claude.selected, .agent.codex.selected { background: var(--select); border-left-color: var(--accent); }
+.agent { user-select: none; }
+.agent input { user-select: text; }
+.agent.dragging { cursor: grabbing; box-shadow: 0 0 0 1px var(--accent); }
+.agent-list:has(.dragging) .agent { cursor: grabbing; }
 .agent-avatar { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; font-size: 12px; font-weight: 600; border-radius: 50%; flex: none; color: var(--muted); background: var(--panel2); border-color: transparent; }
 .agent.selected .agent-avatar { color: var(--accent); background: var(--accent-tint); }
 .ini { line-height: 1; letter-spacing: 0; white-space: nowrap; color: var(--ini-fg, inherit); background: var(--ini-bg, transparent); }
