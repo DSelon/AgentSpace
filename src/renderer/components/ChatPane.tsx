@@ -9,6 +9,7 @@ import { hideIncompleteImage, splitTables } from '../chatTable'
 import { cardScrollDelta, nextStick } from '../chatScroll'
 import { MermaidView } from './Mermaid'
 import { ImageLightbox, zoomable } from './ImageLightbox'
+import { FULL_SIZE, needsFull, scaledSize, THUMB_SIZE, zoomSrc } from '../../core/thumbSize'
 import { ctxTip } from '../toolPhase'
 import { SPINNER_VERBS } from '../spinnerVerbs'
 import { isExternalLink, renderMarkdown } from '../markdown'
@@ -186,26 +187,27 @@ export function QuestionCard({ req, onAnswer }: { req: QuestionRequest; onAnswer
   )
 }
 
-/** 말풍선에 보여 줄 축소본의 긴 변(px) */
-const THUMB_SIZE = 480
-
 interface Pending extends Attachment {
   key: string
   /** 이미지 썸네일(data URL) */
   preview?: string
 }
 
-/** 이미지를 긴 변 THUMB_SIZE 이하로 줄인 data URL로 만든다(실패하면 undefined) */
-const makeThumb = async (file: File): Promise<string | undefined> => {
+/** 말풍선 축소본(480px)과, 원본이 더 크면 확대 보기용 큰 사본(1600px)을 만든다(실패하면 undefined) */
+const makeThumbs = async (file: File): Promise<{ thumb: string; full?: string } | undefined> => {
   try {
     const bmp = await createImageBitmap(file)
-    const k = Math.min(1, THUMB_SIZE / Math.max(bmp.width, bmp.height))
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(bmp.width * k))
-    canvas.height = Math.max(1, Math.round(bmp.height * k))
-    canvas.getContext('2d')?.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+    const render = (max: number, quality: number): string => {
+      const { w, h } = scaledSize(bmp.width, bmp.height, max)
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      canvas.getContext('2d')?.drawImage(bmp, 0, 0, w, h)
+      return canvas.toDataURL('image/webp', quality)
+    }
+    const out = { thumb: render(THUMB_SIZE, 0.82), full: needsFull(bmp.width, bmp.height) ? render(FULL_SIZE, 0.88) : undefined }
     bmp.close()
-    return canvas.toDataURL('image/webp', 0.82)
+    return out
   } catch {
     return undefined
   }
@@ -379,8 +381,8 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
       const key = path ?? `${f.name}:${f.size}:${f.lastModified}:${Math.random()}`
       if (path && pending.some((p) => p.path === path)) continue
       const data = isImage ? await readBase64(f) : undefined
-      const thumb = isImage ? await makeThumb(f) : undefined
-      added.push({ key, name: f.name || '이미지', mime: f.type || undefined, path, data, thumb, preview: data ? `data:${f.type};base64,${data}` : undefined })
+      const thumbs = isImage ? await makeThumbs(f) : undefined
+      added.push({ key, name: f.name || '이미지', mime: f.type || undefined, path, data, thumb: thumbs?.thumb, full: thumbs?.full, preview: data ? `data:${f.type};base64,${data}` : undefined })
     }
     if (added.length > 0) setPending((p) => [...p, ...added])
   }
@@ -398,7 +400,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
   const send = (): void => {
     const value = text.trim()
     if (!value && pending.length === 0) return
-    const attachments = pending.map(({ name, mime, path, data, thumb }) => ({ name, mime, path, data, thumb }))
+    const attachments = pending.map(({ name, mime, path, data, thumb, full }) => ({ name, mime, path, data, thumb, full }))
     stick.current = true
     setText('')
     setPending([])
@@ -447,7 +449,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
                   {i.kind === 'peer' && <span className="peer-from" title={i.fromProvider ? '다른 에이전트가 보낸 메시지' : 'SendMessage로 받은 메시지'}>{i.fromProvider && <ProviderMark provider={i.fromProvider} size={12} />}{i.from ?? '알 수 없음'}</span>}
                   {i.images && (
                     <span className="msg-images">
-                      {i.images.map((src, k) => <img key={k} {...zoomable((s) => openZoom(s, '첨부 이미지'), src)} aria-label="첨부 이미지" src={src} alt="첨부 이미지" onLoad={toBottom} />)}
+                      {i.images.map((src, k) => <img key={k} {...zoomable((s) => openZoom(s, '첨부 이미지'), zoomSrc(i.images ?? [], i.fullImages, k))} aria-label="첨부 이미지" src={src} alt="첨부 이미지" onLoad={toBottom} />)}
                     </span>
                   )}
                   {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} dark={dark} onImageLoad={toBottom} onZoom={openZoom} /> : i.text}

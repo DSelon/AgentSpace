@@ -48,8 +48,8 @@ export function fakeSession(opts: FakeSessionOptions = {}) {
       return undefined
     },
     save: vi.fn(),
-    addItem: vi.fn((a: AgentRecord, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[], from?: string, input?: unknown, fromProvider?: 'claude' | 'codex'): ChatItem => {
-      const item = { id: `i${++seq}`, ts: 0, kind, text, tool, files, images, from, input, ...(fromProvider ? { fromProvider } : {}) }
+    addItem: vi.fn((a: AgentRecord, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[], from?: string, input?: unknown, fromProvider?: 'claude' | 'codex', fullImages?: string[]): ChatItem => {
+      const item = { id: `i${++seq}`, ts: 0, kind, text, tool, files, images, ...(fullImages ? { fullImages } : {}), from, input, ...(fromProvider ? { fromProvider } : {}) }
       a.items.push(item)
       return item
     }),

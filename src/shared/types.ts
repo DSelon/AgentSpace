@@ -105,6 +105,8 @@ export interface ChatItem {
   files?: string[]
   /** 사용자 메시지에 첨부한 이미지의 축소본(data URL). 말풍선에 보여 주는 용도 */
   images?: string[]
+  /** images와 같은 순서의 확대 보기용 큰 사본(data URL, 긴 변 1600px 이하). 없는 칸은 ''. 예전 대화에는 없다 */
+  fullImages?: string[]
 }
 
 /** 메시지에 붙이는 첨부. 이미지는 data(base64)로 직접 전달하고, 그 밖의 파일은 path를 에이전트가 읽는다. */
@@ -117,6 +119,8 @@ export interface Attachment {
   data?: string
   /** 말풍선 표시용 축소본(data URL). 에이전트에는 보내지 않는다. */
   thumb?: string
+  /** 확대 보기용 큰 사본(data URL). 저장·표시용이며 에이전트에는 보내지 않는다 */
+  full?: string
 }
 
 /** 슬래시 명령 미리보기 한 줄(Agent SDK supportedCommands) */

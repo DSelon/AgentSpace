@@ -536,9 +536,12 @@ export class AgentManager {
     if (this.providerOf(loc.agent) === 'codex' && attachments.length === 0 && this.codexCommand(loc, prompt, busy)) return
     const isImage = (a: Attachment): boolean => !!a.thumb
     const files = attachments.filter((a) => !isImage(a)).map((a) => a.name)
-    const images = attachments.filter(isImage).map((a) => a.thumb as string)
-    this.item(loc, 'user', prompt, undefined, files.length > 0 ? files : undefined, images.length > 0 ? images : undefined)
-    const out = { text: prompt, attachments: attachments.map(({ thumb: _t, ...a }) => a) }
+    const shown = attachments.filter(isImage)
+    const images = shown.map((a) => a.thumb as string)
+    // 확대 보기용 큰 사본: 하나라도 있으면 images와 같은 길이로 저장(없는 칸은 빈 문자열)
+    const fulls = shown.some((a) => a.full) ? shown.map((a) => a.full ?? '') : undefined
+    this.item(loc, 'user', prompt, undefined, files.length > 0 ? files : undefined, images.length > 0 ? images : undefined, undefined, undefined, undefined, fulls)
+    const out = { text: prompt, attachments: attachments.map(({ thumb: _t, full: _f, ...a }) => a) }
     if (busy || this.sessions.get(agentId)?.interrupted) {
       const q = this.queue.get(agentId) ?? []
       q.push(out)
@@ -1215,8 +1218,8 @@ export class AgentManager {
     this.notify.snapshot()
   }
 
-  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[], from?: string, input?: unknown, fromProvider?: Provider): void {
-    const item = this.store.addItem(loc.agent, kind, text, tool, files, images, from, input, fromProvider)
+  private item(loc: Located, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[], from?: string, input?: unknown, fromProvider?: Provider, fullImages?: string[]): void {
+    const item = this.store.addItem(loc.agent, kind, text, tool, files, images, from, input, fromProvider, fullImages)
     this.notify.push({ type: 'item', agentId: loc.agent.id, item })
   }
 }
