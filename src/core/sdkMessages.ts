@@ -13,10 +13,12 @@ export type AgentEvent =
   | { kind: 'text'; text: string; sub?: string }
   | { kind: 'tool'; name: string; summary: string; input?: unknown; sub?: string; id?: string }
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
-  | { kind: 'toolResult'; id: string; /** (Codex) 도구가 실패·거절됐으면 false */ ok?: boolean }
+  | { kind: 'toolResult'; id: string; /** 도구가 실패·거절됐으면 false(Claude: tool_result.is_error, Codex: 항목 상태) */ ok?: boolean }
   /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer'). sub: 서브에이전트 안에서 받은 것이면 그것을 띄운 도구 호출 id */
   | { kind: 'peer'; from: string; text: string; sub?: string; fromTool?: string }
   | { kind: 'subModel'; sub: string; model: string }
+  /** 서브 안 메시지의 agent_id(그 서브의 task_id, 재개해도 같다)와 그 메시지의 parent_tool_use_id(sub). 같은 메시지의 다른 이벤트보다 먼저 낸다 */
+  | { kind: 'subLink'; sub: string; agentId: string }
   | { kind: 'assistantError'; error: string }
   | { kind: 'rateLimit'; info: RawRateLimit }
   | { kind: 'result'; ok: boolean; text: string; sessionId?: string }
@@ -62,6 +64,12 @@ const TASK_END_STATUS: Record<string, 'completed' | 'failed' | 'stopped' | undef
 /** 서브에이전트 안에서 나온 메시지면 그것을 띄운 도구 호출 id */
 function subOf(msg: Obj): string | undefined {
   return typeof msg.parent_tool_use_id === 'string' && msg.parent_tool_use_id ? msg.parent_tool_use_id : undefined
+}
+
+/** 서브 안 메시지면 호출 id와 서브 id(agent_id)의 연결. 재개된 서브의 메시지는 앱이 모르는 처음 Agent 호출 id로 올 수 있다 */
+function linkOf(msg: Obj): AgentEvent[] {
+  const sub = subOf(msg)
+  return sub && typeof msg.agent_id === 'string' && msg.agent_id ? [{ kind: 'subLink', sub, agentId: msg.agent_id }] : []
 }
 
 /** user 메시지 본문(문자열 또는 text 블록들)을 하나의 문자열로 */
@@ -179,6 +187,7 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
     }
 
     case 'user': {
+      out.push(...linkOf(msg))
       const peer = peerOf(msg)
       if (peer) {
         out.push(peer)
@@ -189,7 +198,7 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
       const sub = subOf(msg)
       for (const block of content) {
         if (!isObj(block) || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue
-        out.push({ kind: 'toolResult', id: block.tool_use_id })
+        out.push(block.is_error === true ? { kind: 'toolResult', id: block.tool_use_id, ok: false } : { kind: 'toolResult', id: block.tool_use_id })
         // 서브에이전트 안에서 하위 서브의 보고가 돌아옴: origin 없이 tool_result로 온다
         const report = sub ? handbackReport(resultText(block.content)) : ''
         if (sub && report) out.push({ kind: 'peer', from: '', text: report, sub, fromTool: block.tool_use_id })
@@ -198,6 +207,7 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
     }
 
     case 'assistant': {
+      out.push(...linkOf(msg))
       const message = msg.message
       const content = isObj(message) && Array.isArray(message.content) ? message.content : []
       const sub = subOf(msg)

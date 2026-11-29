@@ -94,13 +94,13 @@ describe('normalizeSdkMessage', () => {
     const events = normalizeSdkMessage({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'tu1', name: 'Agent', input: { prompt: '조사해 줘' } }] } })
     expect(events).toEqual([{ kind: 'tool', name: 'Agent', summary: expect.any(String), input: { prompt: '조사해 줘' }, id: 'tu1' }])
   })
-  it('user 메시지의 tool_result(is_error 포함)는 toolResult로', () => {
+  it('user 메시지의 tool_result는 toolResult로, is_error면 ok: false를 싣는다', () => {
     const events = normalizeSdkMessage({
       type: 'user',
       parent_tool_use_id: null,
-      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b1', is_error: true, content: 'requires approval' }, { type: 'text', text: 'x' }] }
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b1', is_error: true, content: 'requires approval' }, { type: 'tool_result', tool_use_id: 'b2', content: 'ok' }, { type: 'text', text: 'x' }] }
     })
-    expect(events).toEqual([{ kind: 'toolResult', id: 'b1' }])
+    expect(events).toEqual([{ kind: 'toolResult', id: 'b1', ok: false }, { kind: 'toolResult', id: 'b2' }])
   })
   it('assistant error 필드는 assistantError로', () => {
     const events = normalizeSdkMessage({ type: 'assistant', parent_tool_use_id: null, error: 'rate_limit', message: { content: [] } })
@@ -117,6 +117,21 @@ describe('normalizeSdkMessage', () => {
       { kind: 'text', text: '조사 결과', sub: 'p' },
       { kind: 'tool', name: 'Read', summary: 'b', input: expect.anything(), sub: 'p' }
     ])
+  })
+  it('서브 안 assistant·user 메시지의 agent_id는 다른 이벤트보다 먼저 subLink로(채록 형식), 메인 메시지·stream_event는 내지 않는다', () => {
+    const sub = { parent_tool_use_id: 'tuOld', agent_id: 'tP', subagent_type: 'planner', session_id: 's1' }
+    expect(normalizeSdkMessage({ type: 'assistant', ...sub, message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text: '계획' }] } })).toEqual([
+      { kind: 'subLink', sub: 'tuOld', agentId: 'tP' },
+      { kind: 'subModel', sub: 'tuOld', model: 'claude-haiku-5-5' },
+      { kind: 'text', text: '계획', sub: 'tuOld' }
+    ])
+    expect(normalizeSdkMessage({ type: 'user', ...sub, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r1', content: 'x' }] } })).toEqual([
+      { kind: 'subLink', sub: 'tuOld', agentId: 'tP' },
+      { kind: 'toolResult', id: 'r1' }
+    ])
+    expect(normalizeSdkMessage({ type: 'assistant', parent_tool_use_id: null, session_id: 's1', message: { content: [{ type: 'text', text: '메인' }] } })).toEqual([{ kind: 'text', text: '메인' }])
+    expect(normalizeSdkMessage({ type: 'assistant', parent_tool_use_id: 'tuOld', message: { content: [] } })).toEqual([])
+    expect(normalizeSdkMessage({ type: 'stream_event', parent_tool_use_id: 'tuOld', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: '계' } } })).toEqual([{ kind: 'delta', text: '계', sub: 'tuOld' }])
   })
   it('서브에이전트 assistant의 error는 부모 오류로 보지 않는다', () => {
     expect(normalizeSdkMessage({ type: 'assistant', parent_tool_use_id: 'p', error: 'rate_limit', message: { content: [] } })).toEqual([])

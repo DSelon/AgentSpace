@@ -833,6 +833,7 @@ export class AgentManager {
             case 'toolResult':
               awaiting.remove(ev.id)
               if (s.codex) this.codexToolEnd(ev.id, ev.ok !== false)
+              if (ev.ok === false) this.subs.onToolFailed(ev.id)
               break
             case 'usageInfo':
               this.accountsOf(s.provider)?.setUsage(account.id, ev.usage)
@@ -846,6 +847,9 @@ export class AgentManager {
               if (max) this.setContext(agent, Math.min(100, (ev.tokens / max) * 100), max)
               break
             }
+            case 'subLink':
+              this.subs.linkAgent(agent.id, ev.sub, ev.agentId)
+              break
             case 'subModel':
               this.subs.setSubagent(agent.id, this.subs.subIdOf(ev.sub), (x) => (x.model === ev.model ? false : ((x.model = ev.model), true)))
               break

@@ -495,3 +495,115 @@ describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)'
     ])
   })
 })
+
+describe('pump: 재개된 서브를 agent_id로 귀속(실제 SDK 채록 형식, 대화가 비고 모델 칸이 —이던 문제)', () => {
+  // SDK 0.3.325 채록: 서브 안 assistant·user 메시지는 parent_tool_use_id=처음 띄운 Agent 호출 id, agent_id=그 서브의 task_id(재개해도 같다).
+  // SendMessage로 재개하면 task_started.tool_use_id는 SendMessage 호출 id다. 프로세스를 다시 열고 재개하면 앱은 처음 Agent 호출 id를 본 적이 없다.
+  const of = (agentId: string, msg: object) => ({ ...msg, agent_id: agentId, subagent_type: agentId === 'tW' ? 'worker' : 'planner' })
+
+  it('A. 같은 프로세스에서 새 턴 뒤 재개(백그라운드·포그라운드 둘 다): 각 서브 대화·모델·지시 말풍선이 제자리로 가고 메인에는 섞이지 않는다', async () => {
+    const t = fakeSession()
+    await t.run([
+      init,
+      callAgent('tuB', 'planner', '계획해'), bg('tB'), started('tB', 'tuB', 'planner', undefined, true), toolResult('tuB', 'Async agent launched successfully.'),
+      callAgent('tuF', 'worker', '구현해'), started('tF', 'tuF', 'worker'),
+      of('tB', say('계획 1', 'tuB')), of('tF', say('구현 1', 'tuF')),
+      updated('tB', 'completed'), notified('tB', 'tuB', 'completed'), bg(),
+      updated('tF', 'completed'), notified('tF', 'tuF', 'completed'), toolResult('tuF', '구현 1'),
+      say('둘 다 끝'), ok,
+      () => t.mgr.send('a', '다음 요청'),
+      use('sm1', 'SendMessage', { to: 'tB', message: '추가 계획' }), bg('tB'), started('tB', 'sm1', 'planner', undefined, true), toolResult('sm1', 'sent'),
+      use('sm2', 'SendMessage', { to: 'tF', message: '추가 구현' }), bg('tB', 'tF'), started('tF', 'sm2', 'worker', undefined, true), toolResult('sm2', 'sent'),
+      of('tB', use('r1', 'Read', { file_path: 'note.txt' }, 'tuB')), of('tB', toolResult('r1', 'x', 'tuB')),
+      say('전달했습니다'),
+      delta('계', 'tuB'),
+      of('tB', say('계획 2', 'tuB')), updated('tB', 'completed'), notified('tB', 'sm1', 'completed'), bg('tF'),
+      ok,
+      of('tF', say('구현 2', 'tuF')), updated('tF', 'completed'), notified('tF', 'sm2', 'completed'), bg(),
+      say('모두 끝'), ok
+    ])
+    expect(lines(t.mgr.items('tB'))).toEqual(['peer(A): 추가 계획', 'tool(Read)', 'assistant: 계획 2'])
+    expect(lines(t.mgr.items('tF'))).toEqual(['peer(A): 추가 구현', 'assistant: 구현 2'])
+    expect(meta(t).subagents.map((s) => [s.id, s.status, s.model])).toEqual([['tB', 'completed', SUB], ['tF', 'completed', SUB]])
+    expect(lines(t.mgr.items('a'))).toEqual(['tool(Agent)', 'tool(Agent)', 'assistant: 둘 다 끝', 'user: 다음 요청', 'tool(SendMessage)', 'tool(SendMessage)', 'assistant: 전달했습니다', 'assistant: 모두 끝', EXIT])
+    expect(t.notify.push).toHaveBeenCalledWith({ type: 'delta', agentId: 'tB', text: '계' })
+  })
+
+  it('B. 프로세스를 다시 연 뒤 재개: 처음 보는 호출 id로 와도 agent_id로 그 서브의 대화·모델·지시 말풍선·글자 흐름이 채워지고 메인에는 섞이지 않는다', async () => {
+    const t = fakeSession()
+    const seen: unknown[] = []
+    await t.run([
+      init,
+      use('sm1', 'SendMessage', { to: 'tP', message: '추가 계획' }), bg('tP'), started('tP', 'sm1', 'planner', undefined, true), toolResult('sm1', 'sent'),
+      of('tP', use('r1', 'Read', { file_path: 'note.txt' }, 'tuOld')), of('tP', toolResult('r1', 'x', 'tuOld')),
+      say('계획자에게 전달했습니다'),
+      ok,
+      delta('계', 'tuOld'), tokens(4, true, 'tuOld'),
+      of('tP', say('계획 2', 'tuOld')),
+      () => void seen.push(structuredClone(meta(t).subagents)),
+      updated('tP', 'completed'), notified('tP', 'sm1', 'completed'), bg(),
+      say('완료'), ok
+    ])
+    expect(seen).toEqual([[{ id: 'tP', description: 'planner', type: 'planner', status: 'running', model: SUB }]])
+    expect(lines(t.mgr.items('tP'))).toEqual(['peer(A): 추가 계획', 'tool(Read)', 'assistant: 계획 2'])
+    expect(lines(t.pushed('tP'))).toEqual(lines(t.mgr.items('tP')))
+    expect(lines(t.mgr.items('a'))).toEqual(['tool(SendMessage)', 'assistant: 계획자에게 전달했습니다', 'assistant: 완료', EXIT])
+    expect(t.notify.push).toHaveBeenCalledWith({ type: 'delta', agentId: 'tP', text: '계' })
+    expect(t.notify.push).toHaveBeenCalledWith({ type: 'tokens', agentId: 'tP', tokens: 4, start: true })
+  })
+
+  it('B. 다시 연 뒤 재개된 서브가 띄운 하위 서브: 지시·대화·모델·보고가 각자 대화로 가고, 파일 작업은 하위 서브로 귀속된다', async () => {
+    let service: FileService | undefined
+    const t = fakeSession({ files: (running, st, subs) => (service = new FileService(st, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: running, ...subs })) })
+    const write = { file_path: 'src/x.ts', content: 'x' }
+    const seen: unknown[] = []
+    await t.run([
+      init,
+      use('sm1', 'SendMessage', { to: 'tP', message: '추가 계획' }), bg('tP'), started('tP', 'sm1', 'planner', undefined, true), toolResult('sm1', 'sent'), ok,
+      of('tP', say('워커에게 맡김', 'tuOld')), of('tP', callAgent('tuW', 'worker', '구현해', 'tuOld')), started('tW', 'tuW', 'worker', 'tP'),
+      of('tW', use('w1', 'Write', write, 'tuW')),
+      () => service!.onToolStart('p', { id: 'a', name: 'A' }, 'Write', write, 'w1', 'tW'), // PreToolUse 훅: agent_id(=하위 서브 id)
+      () => void seen.push(service!.marks('p')['src/x.ts']?.workers),
+      updated('tW', 'completed'), notified('tW', 'tuW', 'completed', '구현 끝'), of('tP', toolResult('tuW', handback('구현 끝'), 'tuOld')),
+      of('tP', say('계획 끝', 'tuOld'))
+    ])
+    expect(lines(t.mgr.items('tP'))).toEqual(['peer(A): 추가 계획', 'assistant: 워커에게 맡김', 'tool(Agent)', 'peer(worker): 구현 끝', 'assistant: 계획 끝'])
+    expect(lines(t.mgr.items('tW'))).toEqual(['peer(planner): 구현해', 'tool(Write)'])
+    expect(meta(t).subagents.map((s) => [s.id, s.parentId, s.model])).toEqual([['tP', undefined, SUB], ['tW', 'tP', SUB]])
+    expect(seen).toEqual([[{ agentName: 'A', sub: 'worker' }]])
+    expect(lines(t.mgr.items('a'))).toEqual(['tool(SendMessage)', EXIT])
+  })
+
+  it('모르는 agent_id(숨김 작업 등)의 메시지는 서브를 만들지 않고 버리며, 대상을 모르는 SendMessage 지시는 그 서브가 나타날 때까지 보관했다가 한 번만 넣는다', async () => {
+    const t = fakeSession()
+    const seen: string[][] = []
+    await t.run([
+      of('tX', say('숨김 작업', 'tuX')),
+      use('sm1', 'SendMessage', { to: 'tP', message: '추가 계획' }),
+      sys('task_started', { task_id: 'tP', description: 'planner', subagent_type: 'planner', task_type: 'local_agent', is_backgrounded: true }), // 재개 task_started에 tool_use_id가 없어도
+      of('tP', say('계획 2', 'tuOld')),
+      peer('team-lead', '추가 계획', 'tuOld'), // 수신 쪽 사본(origin.peer)은 한 번만
+      () => void seen.push(subs(t))
+    ])
+    expect(seen).toEqual([['tP:running']])
+    expect(lines(t.mgr.items('tP'))).toEqual(['peer(A): 추가 계획', 'assistant: 계획 2'])
+    expect(t.mgr.items('tX')).toEqual([])
+    expect(lines(t.mgr.items('a'))).toEqual(['tool(SendMessage)', EXIT])
+  })
+
+  it('오류로 끝난 SendMessage 지시(권한 거부 등)는 나중에 재개돼도 보이지 않고, 성공한 지시는 한 번만 보인다(끝난 서브·처음 보는 서브 모두)', async () => {
+    /** 오류 tool_result(is_error) */
+    const denied = (id: string) => ({ type: 'user', parent_tool_use_id: null, session_id: SID, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'Permission denied' }] } })
+    const resume = [
+      use('sm1', 'SendMessage', { to: 'tP', message: '실패한 지시' }), denied('sm1'),
+      use('sm2', 'SendMessage', { to: 'tP', message: '두 번째 지시' }), bg('tP'), started('tP', 'sm2', 'planner', undefined, true), toolResult('sm2', 'sent'),
+      of('tP', say('계획 2', 'tuP'))
+    ]
+    const ended = fakeSession()
+    await ended.run([callAgent('tuP', 'planner', '계획해'), started('tP', 'tuP', 'planner'), of('tP', say('계획 1', 'tuP')), updated('tP', 'completed'), notified('tP', 'tuP', 'completed'), ...resume])
+    expect(lines(ended.mgr.items('tP'))).toEqual(['peer(A): 계획해', 'assistant: 계획 1', 'peer(A): 두 번째 지시', 'assistant: 계획 2'])
+    const reopened = fakeSession()
+    await reopened.run(resume)
+    expect(lines(reopened.mgr.items('tP'))).toEqual(['peer(A): 두 번째 지시', 'assistant: 계획 2'])
+  })
+})
