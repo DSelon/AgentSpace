@@ -429,6 +429,46 @@ describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)'
     expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'assistant: 구현 1', 'peer(A): 추가 작업', 'assistant: 구현 2'])
   })
 
+  describe('새 턴이 끝난 서브를 지운 뒤 재개된 서브(대화가 비어 보이던 문제)', () => {
+    /** 서브가 끝남 → 사용자가 새 턴을 보내 끝난 서브 목록·연결이 지워짐 → 메인이 SendMessage로 재개 */
+    const afterClear = (t: Fake, ...resume: unknown[]) =>
+      t.run([
+        callAgent('tu1', 'planner', '계획해'), started('t1', 'tu1', 'planner'), say('계획 1', 'tu1'), updated('t1', 'completed'), notified('t1', 'tu1', 'completed'), ok,
+        () => t.mgr.send('a', '다음 요청'),
+        () => void expect(subs(t)).toEqual([]),
+        use('sm1', 'SendMessage', { to: 't1', message: '추가 작업' }),
+        ...resume
+      ])
+
+    it('재개 task_started의 새 호출 id로 온 메시지는 그 서브 대화에 들어가고 지시 말풍선도 남는다', async () => {
+      const t = fakeSession()
+      await afterClear(t, started('t1', 'sm1', 'planner', undefined, true), say('계획 2', 'sm1'))
+      expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 추가 작업', 'assistant: 계획 2'])
+    })
+
+    it('재개 task_started의 새 호출 id 뒤에도 메시지가 원래 Agent 호출 id로 오면 그 서브 대화에 들어간다', async () => {
+      const t = fakeSession()
+      await afterClear(t, started('t1', 'sm1', 'planner', undefined, true), say('계획 2', 'tu1'), () => expect(meta(t).subagents[0]).toMatchObject({ id: 't1', status: 'running' }))
+      expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 추가 작업', 'assistant: 계획 2'])
+    })
+
+    it('재개 task_started에 tool_use_id가 없어도 원래 호출 id의 메시지가 그 서브 대화로 간다', async () => {
+      const t = fakeSession()
+      const seen: string[][] = []
+      await afterClear(t, sys('task_started', { task_id: 't1', description: 'planner', subagent_type: 'planner', task_type: 'local_agent' }), say('계획 2', 'tu1'), () => void seen.push(subs(t)))
+      expect(lines(t.mgr.items('t1'))).toContain('assistant: 계획 2')
+      expect(seen).toEqual([['t1:running']])
+    })
+
+    it('재개 task_started가 없어도 지워진 서브의 호출 id로 온 메시지는 서브를 되살려 대화에 넣는다', async () => {
+      const t = fakeSession()
+      const seen: string[][] = []
+      await afterClear(t, say('계획 2', 'tu1'), () => void seen.push(subs(t)))
+      expect(lines(t.mgr.items('t1'))).toContain('assistant: 계획 2')
+      expect(seen).toEqual([['t1:running']])
+    })
+  })
+
   it('SendMessage는 도는 서브에는 바로, 서브 안에서 보내면 보낸 서브 이름으로 말풍선이 되고, 서브가 아닌 수신자는 무시한다', async () => {
     const t = fakeSession()
     await t.run([

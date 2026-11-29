@@ -18,6 +18,11 @@ export class SubagentTracker {
   private subByTool = new Map<string, string>()
   /** 서브에이전트가 아직 시작되지 않은 Agent 호출의 지시(도구 호출 id → 지시) */
   private agentPrompts = new Map<string, { text: string; from: string }>()
+  /**
+   * 새 턴이 지운 끝난 서브의 도구 호출 id -> 지운 서브(메타 사본). 같은 task_id가 SendMessage로 재개될 때 재개 task_started의 tool_use_id가
+   * 없거나 새 id여도, 메시지는 원래 Agent 호출 id(parent_tool_use_id)로 올 수 있어 그 연결·모델을 되살리는 데 쓴다.
+   */
+  private retired = new Map<string, { agentId: string; meta: SubagentMeta }>()
 
   /** 서브에이전트 id -> 그 서브를 띄운 에이전트의 제공자(말풍선 보낸 쪽 아이콘). 서브와 상위는 같은 제공자다 */
   private providers = new Map<string, Provider>()
@@ -55,7 +60,34 @@ export class SubagentTracker {
 
   /** 도구 호출 id로 띄운 서브에이전트 id(아직 시작되지 않았거나 모르면 undefined) */
   subIdOf(toolUseId: string): string | undefined {
-    return this.subByTool.get(toolUseId)
+    return this.subByTool.get(toolUseId) ?? this.revive(toolUseId)
+  }
+
+  /** 지워진 서브의 호출 id로 메시지가 오면(재개 task_started 없이·tool_use_id 없이 재개) 그 서브를 작업 중으로 되살린다 */
+  private revive(toolUseId: string): string | undefined {
+    const r = this.retired.get(toolUseId)
+    if (!r) return undefined
+    const list = this.subagents.get(r.agentId) ?? []
+    let sub = list.find((s) => s.id === r.meta.id)
+    if (!sub) {
+      sub = { ...r.meta, status: 'running' }
+      list.push(sub)
+      this.subagents.set(r.agentId, list)
+      this.providers.set(sub.id, this.providerOf(r.agentId))
+    } else if (sub.status !== 'running') sub.status = 'running'
+    this.link(sub.id, toolUseId)
+    this.notify.snapshot()
+    return sub.id
+  }
+
+  /** 도구 호출 id를 서브에 연결하고, 지워 둔 이전 호출 id도 같은 서브로 되돌린다 */
+  private link(subId: string, toolUseId?: string): void {
+    if (toolUseId) this.subByTool.set(toolUseId, subId)
+    for (const [tool, r] of this.retired) {
+      if (r.meta.id !== subId) continue
+      this.retired.delete(tool)
+      if (!this.subByTool.has(tool)) this.subByTool.set(tool, subId)
+    }
   }
 
   onSubagent(agentId: string, ev: Extract<AgentEvent, { kind: 'subagent' }>): void {
@@ -68,7 +100,7 @@ export class SubagentTracker {
         if (!known.type && ev.type) known.type = ev.type
         // 끝난 서브가 같은 task_id로 다시 시작됨(SendMessage로 재개): 작업 중으로 되돌리고 새 호출 id의 메시지도 귀속한다
         if (ev.toolUseId && !this.subByTool.has(ev.toolUseId)) {
-          this.subByTool.set(ev.toolUseId, ev.id)
+          this.link(ev.id, ev.toolUseId)
           this.flushPrompt(ev.toolUseId)
         }
         if (known.status === 'running') return
@@ -76,13 +108,13 @@ export class SubagentTracker {
         this.notify.snapshot()
         return
       }
-      list.push({ id: ev.id, description: ev.description, type: ev.type, status: 'running', parentId: ev.parentId })
+      // 새 턴이 지운 서브가 재개된 것이면 모델·노력 수준을 이어받는다
+      const old = [...this.retired.values()].find((r) => r.agentId === agentId && r.meta.id === ev.id)?.meta
+      list.push({ id: ev.id, description: ev.description || old?.description || '', type: ev.type ?? old?.type, status: 'running', parentId: ev.parentId ?? old?.parentId, ...(old?.model ? { model: old.model } : {}), ...(old?.effort ? { effort: old.effort } : {}) })
       this.providers.set(ev.id, this.providerOf(agentId))
       this.subagents.set(agentId, list)
-      if (ev.toolUseId) {
-        this.subByTool.set(ev.toolUseId, ev.id)
-        this.flushPrompt(ev.toolUseId)
-      }
+      this.link(ev.id, ev.toolUseId)
+      if (ev.toolUseId) this.flushPrompt(ev.toolUseId)
     } else {
       const sub = list.find((s) => s.id === ev.id)
       // 보고는 task_updated(completed)가 먼저 와 상태가 같아져도 처리해야 한다
@@ -114,7 +146,15 @@ export class SubagentTracker {
       this.providers.delete(id)
       this.echoes.delete(id)
     }
-    for (const [tool, id] of this.subByTool) if (ids.has(id)) this.subByTool.delete(tool)
+    for (const [tool, id] of this.subByTool) {
+      if (!ids.has(id)) continue
+      const meta = list.find((s) => s.id === id)
+      if (meta && onlyEnded) this.retired.set(tool, { agentId, meta: { ...meta } })
+      this.subByTool.delete(tool)
+    }
+    // 전체 지우기(새 실행·삭제)는 되살릴 서브도 남기지 않는다. 새 턴 지우기는 오래된 것부터 200개만 둔다
+    if (!onlyEnded) for (const [tool, r] of this.retired) if (r.agentId === agentId) this.retired.delete(tool)
+    for (const tool of [...this.retired.keys()].slice(0, Math.max(0, this.retired.size - 200))) this.retired.delete(tool)
     const kept = list.filter((s) => !ids.has(s.id))
     if (kept.length > 0) this.subagents.set(agentId, kept)
     else this.subagents.delete(agentId)
@@ -129,7 +169,7 @@ export class SubagentTracker {
 
   /** 서브에이전트 대화 한 줄을 만들어 알린다(귀속 못 하는 메시지는 버린다) */
   subItem(toolUseId: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string, echo = false): void {
-    const id = this.subByTool.get(toolUseId)
+    const id = this.subIdOf(toolUseId)
     if (!id) return
     const list = this.subItems.get(id) ?? []
     const fromProvider = kind === 'peer' && from !== undefined ? this.providers.get(id) : undefined
@@ -160,11 +200,12 @@ export class SubagentTracker {
     if (typeof o.to !== 'string' || typeof o.message !== 'string' || o.message.trim() === '') return
     const list = this.subagents.get(agent.id) ?? []
     const target = list.find((s) => s.id === o.to)
-    if (!target) return
+    // 새 턴이 지운 끝난 서브도 재개될 수 있으니 지시를 보관했다가 재개 때 말풍선으로 넣는다
+    if (!target && ![...this.retired.values()].some((r) => r.agentId === agent.id && r.meta.id === o.to)) return
     const parentId = parentTool ? this.subByTool.get(parentTool) : undefined
     const parent = parentId ? list.find((s) => s.id === parentId) : undefined
     const from = promptSender(parent, agent.name)
-    if (target.status === 'running') {
+    if (target?.status === 'running') {
       for (const [tool, id] of this.subByTool) if (id === target.id) return this.subItem(tool, 'peer', o.message, undefined, undefined, from, true)
     }
     this.agentPrompts.set(toolUseId, { text: o.message, from })
