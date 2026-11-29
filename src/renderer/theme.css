@@ -9,99 +9,99 @@
   color-scheme: dark;
 
   /* 면 */
-  --bg: #111713;
-  --panel: #171f19;
-  --panel2: #202a23;
-  --panel-sunken: #141b16;
-  --hover: #243029;
-  --active: #2c3a31;
-  --select: #1f3526;
-  --stripe: rgba(200, 240, 210, 0.035);
-  --stripe-code: rgba(200, 240, 210, 0.022);
-  --bubble: #1a231d;
-  --bubble-border: #2b392f;
-  --peer-bg: #26281a;
-  --peer-border: #4a4a2a;
-  --peer-label: #d6c97a;
+  --bg: #0f0f10;
+  --panel: #161617;
+  --panel2: #1e1e20;
+  --panel-sunken: #0a0a0b;
+  --hover: #212123;
+  --active: #2a2a2d;
+  --select: rgba(143, 184, 156, 0.13);
+  --stripe: rgba(255, 255, 255, 0.03);
+  --stripe-code: rgba(255, 255, 255, 0.02);
+  --bubble: #161617;
+  --bubble-border: #262628;
+  --peer-bg: #23211a;
+  --peer-border: #474330;
+  --peer-label: #d8c77c;
 
   /* 선 */
-  --border: #2b392f;
-  --border-strong: #41564a;
-  --border-faint: #222d25;
+  --border: #242426;
+  --border-strong: #3b3b3f;
+  --border-faint: #1c1c1e;
 
   /* 글자 */
-  --text: #e4ece6;
-  --muted: #98a89d;
-  --faint: #6c7d71;
+  --text: #e8e9e8;
+  --muted: #9a9c9b;
+  --faint: #808281;
 
   /* 강조 */
-  --accent: #7fd49a;
-  --accent-bg: #2e7d46;
-  --accent-bg-hover: #37904f;
-  --on-accent: #ffffff;
-  --accent-tint: rgba(127, 212, 154, 0.12);
-  --accent-ring: rgba(127, 212, 154, 0.22);
-  --accent-ring-strong: rgba(127, 212, 154, 0.42);
+  --accent: #8fb89c;
+  --accent-bg: #3f6a4e;
+  --accent-bg-hover: #4a7a5a;
+  --on-accent: #f2f7f3;
+  --accent-tint: rgba(143, 184, 156, 0.12);
+  --accent-ring: rgba(143, 184, 156, 0.22);
+  --accent-ring-strong: rgba(143, 184, 156, 0.4);
 
   /* 상태 */
-  --warn: #e3a93a;
-  --warn-tint: rgba(227, 169, 58, 0.14);
-  --radio: #4c97f0;
-  --err: #ec6a62;
+  --warn: #e0b25a;
+  --warn-tint: rgba(224, 178, 90, 0.13);
+  --radio: #6a9ee0;
+  --err: #e8776f;
 
   /* 제공자 고유색(아이콘·생성 버튼·사용량 구분). Claude Code=주황, Codex=보라 */
-  --claude: #e48a63;
+  --claude: #e0956e;
   --claude-bg: #b4552f;
   --claude-bg-hover: #c4633d;
-  --claude-tint: rgba(228, 138, 99, 0.14);
-  --agent-claude: rgba(228, 138, 99, 0.09);
-  --agent-codex: rgba(110, 140, 255, 0.10);
-  --codex: #9aa5ff;
-  --codex-bg: #4f5bd5;
-  --codex-bg-hover: #6068e2;
-  --codex-tint: rgba(154, 165, 255, 0.14);
-  --err-tint: rgba(236, 106, 98, 0.15);
-  --ok: #7fd49a;
-  --ok-tint: rgba(127, 212, 154, 0.16);
+  --claude-tint: rgba(224, 149, 110, 0.15);
+  --agent-claude: rgba(224, 149, 110, 0.08);
+  --agent-codex: rgba(169, 168, 245, 0.08);
+  --codex: #a9a8f5;
+  --codex-bg: #5a60c8;
+  --codex-bg-hover: #6a70d6;
+  --codex-tint: rgba(169, 168, 245, 0.15);
+  --err-tint: rgba(232, 119, 111, 0.14);
+  --ok: #8fb89c;
+  --ok-tint: rgba(143, 184, 156, 0.14);
   --folder: #c9a352;
-  --md-teal: #4fb3bf;
-  --md-edge-label: #25322a;
+  --md-teal: #5aaab4;
+  --md-edge-label: #1e1e20;
 
   /* 기타 */
-  --scroll: #35463b;
-  --scroll-hover: #41564a;
+  --scroll: #333336;
+  --scroll-hover: #46464a;
   --backdrop: rgba(0, 0, 0, 0.6);
   --shadow: rgba(0, 0, 0, 0.5);
 
   /* 마크다운/코드 구문 강조 */
-  --code-bg: #141b16;
-  --hl-text: #d7dae0;
-  --hl-comment: #7a8290;
-  --hl-keyword: #c792ea;
-  --hl-string: #9ccc7a;
-  --hl-number: #f0a56a;
-  --hl-title: #7fd49a;
-  --hl-type: #e5c07b;
-  --hl-attr: #56c2d6;
-  --hl-add: #4fc08a;
-  --hl-del: #ec6a62;
+  --code-bg: #0b0b0c;
+  --hl-text: #dcdcdc;
+  --hl-comment: #8a8c8e;
+  --hl-keyword: #c3a0e6;
+  --hl-string: #a3c78c;
+  --hl-number: #eba06e;
+  --hl-title: #8fb89c;
+  --hl-type: #e2c07d;
+  --hl-attr: #6cb8c6;
+  --hl-add: #7fc29a;
+  --hl-del: #e8776f;
 
   /* 마크다운 보기 */
-  --md-bg: #171f19;
-  --md-text: #e3e5e8;
-  --md-label: #9097a1;
-  --md-line: #2b392f;
-  --md-th-bg: #202a23;
-  --md-th-line: #41564a;
-  --md-code-bg: #26322a;
-  --md-link: #8fdca7;
-  --md-link-line: rgba(143, 220, 167, 0.4);
+  --md-bg: #161617;
+  --md-text: #e6e7e6;
+  --md-label: #9a9c9b;
+  --md-line: #262628;
+  --md-th-bg: #1e1e20;
+  --md-th-line: #3b3b3f;
+  --md-code-bg: #232325;
+  --md-link: #a6cdb2;
+  --md-link-line: rgba(166, 205, 178, 0.4);
 
   /* 말풍선 안 표 */
-  --msg-table-bg: #111713;
-  --msg-table-head: #2a3b30;
-  --msg-table-stripe: #18211b;
-  --msg-table-line: #41564a;
+  --msg-table-bg: #0f0f10;
+  --msg-table-head: #26262a;
+  --msg-table-stripe: #141415;
+  --msg-table-line: #3b3b3f;
 }
 
 :root[data-theme='light'] {
@@ -198,11 +198,11 @@
 /* 이니셜 배지 색 프리셋: --pc-<id>=글자, --pb-<id>=배경(투명 틴트라 어떤 글자색과 조합해도 면 위에서 읽힌다) */
 :root,
 :root[data-theme='dark'] {
-  --pc-gray: #c3cdc6; --pb-gray: rgba(195, 205, 198, 0.16);
+  --pc-gray: #c4c6c5; --pb-gray: rgba(196, 198, 197, 0.16);
   --pc-red: #f08a84; --pb-red: rgba(236, 106, 98, 0.2);
   --pc-orange: #f2a86a; --pb-orange: rgba(240, 150, 70, 0.2);
   --pc-yellow: #e8cf6a; --pb-yellow: rgba(227, 190, 58, 0.2);
-  --pc-green: #7fd49a; --pb-green: rgba(127, 212, 154, 0.18);
+  --pc-green: #8fb89c; --pb-green: rgba(143, 184, 156, 0.18);
   --pc-teal: #5fd0d8; --pb-teal: rgba(79, 190, 200, 0.2);
   --pc-blue: #7db4f5; --pb-blue: rgba(76, 151, 240, 0.22);
   --pc-violet: #b69af0; --pb-violet: rgba(150, 110, 235, 0.22);
