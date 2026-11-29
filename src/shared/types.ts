@@ -412,6 +412,8 @@ export interface InvokeApi {
   /** srcRel을 destDirRel 폴더로 이동(move)하거나 복사. 이름이 겹치면 ' 복사' 접미로 피한다 */
   pasteEntry(srcRel: string, destDirRel: string, move: boolean): Promise<string>
   /** 마크다운 미리보기용: mdRel 파일 기준 상대 경로의 프로젝트 내 이미지를 data URL로. 허용되지 않거나 없으면 undefined */
+  /** 파일 창 미디어(사진·동영상·오디오) 서버 주소의 앞부분 */
+  mediaBase(): Promise<string>
   readImage(mdRel: string, src: string): Promise<string | undefined>
   /** 마크다운 미리보기용: 각 경로(mdRel 폴더 → 프로젝트 루트 순으로 해석)가 프로젝트 안의 파일이면 프로젝트 상대 경로, 아니면 undefined */
   resolveFileLinks(mdRel: string, targets: string[]): Promise<(string | undefined)[]>
@@ -459,6 +461,7 @@ export const API_METHODS = [
   'renameEntry',
   'deleteEntry',
   'pasteEntry',
+  'mediaBase',
   'readImage',
   'resolveFileLinks',
   'openExternal'

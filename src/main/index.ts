@@ -1,10 +1,8 @@
 import { accountLabel } from '../core/accountLabel'
 import fs from 'node:fs'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, shell } from 'electron'
-import { pathToFileURL } from 'node:url'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
 import { coalesce } from '../core/coalesce'
-import { MEDIA_SCHEME, mediaKind, relFromMediaPath } from '../core/media'
 import { resolveInside } from '../core/paths'
 import { nextUsageReset } from '../core/limits'
 import { API_METHODS, EVENT_CHANNEL, type CodexModelInfo, type InvokeApi, type Provider, type PushEvent, type Snapshot } from '../shared/types'
@@ -13,12 +11,15 @@ import { AgentManager } from './agentManager'
 import { CodexAccountService } from './codex/accountService'
 import { CommandService } from './commandService'
 import { FileService } from './fileService'
+import { startMediaServer, type MediaServer } from './mediaServer'
 import { restoreTabs } from './tabs'
 import { Store } from './store'
 
 const here = import.meta.dirname
 const USAGE_POLL_MS = 5 * 60 * 1000
 let win: BrowserWindow | undefined
+/** 파일 창 미디어 서버(처음 필요할 때 시작) */
+let mediaServer: Promise<MediaServer> | undefined
 
 const store = new Store(path.join(app.getPath('userData'), 'agentspace.json'))
 const accounts = new AccountService(store, path.join(app.getPath('userData'), 'accounts'))
@@ -87,6 +88,7 @@ async function activateProject(project: string | undefined): Promise<void> {
   store.data.currentProject = project
   store.save()
   files.stopWatch()
+  void mediaServer?.then((m) => m.close())
   if (project) await files.startWatch(project)
   pushSnapshot()
   push({ type: 'files' })
@@ -298,6 +300,11 @@ const impl: InvokeApi = {
     return files.pasteEntry(requireProject(), srcRel, destDirRel, move)
   },
 
+  async mediaBase() {
+    mediaServer ??= startMediaServer((rel) => files.mediaPath(requireProject(), rel))
+    return (await mediaServer).base
+  },
+
   async readImage(mdRel, src) {
     return files.readImage(requireProject(), mdRel, src)
   },
@@ -320,23 +327,6 @@ function preloadPath(): string {
   // package.json이 "type": "module"이면 electron-vite가 .mjs로, 아니면 .js로 내보낸다.
   const base = path.join(here, '../preload')
   return fs.existsSync(path.join(base, 'index.mjs')) ? path.join(base, 'index.mjs') : path.join(base, 'index.js')
-}
-
-// 파일 창의 사진·동영상·오디오: 큰 파일도 탐색(Range)할 수 있게 커스텀 스킴으로 프로젝트 안 파일만 읽어 준다.
-protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { secure: true, supportFetchAPI: true, stream: true, bypassCSP: true } }])
-
-function handleMedia(): void {
-  protocol.handle(MEDIA_SCHEME, async (request) => {
-    try {
-      const project = store.data.currentProject
-      const rel = relFromMediaPath(new URL(request.url).pathname)
-      if (!project || !mediaKind(rel)) return new Response('forbidden', { status: 403 })
-      const abs = await files.mediaPath(project, rel)
-      return await net.fetch(pathToFileURL(abs).toString(), { headers: request.headers })
-    } catch {
-      return new Response('not found', { status: 404 })
-    }
-  })
 }
 
 function createWindow(): void {
@@ -370,7 +360,6 @@ function createWindow(): void {
 void app.whenReady().then(async () => {
   Menu.setApplicationMenu(null) // 기본 메뉴 바 제거
   nativeTheme.themeSource = store.data.settings.theme
-  handleMedia()
   createWindow()
   void agents.startAll() // 모든 프로젝트의 모든 에이전트 프로세스 시작
   agents.sweepResets() // 앱이 꺼져 있는 동안 지난 한도 초기화를 즉시 기록
@@ -401,6 +390,7 @@ app.on('before-quit', () => {
   codexAccounts.cancelLogin()
   agents.shutdown()
   files.stopWatch()
+  void mediaServer?.then((m) => m.close())
   store.flush()
 })
 

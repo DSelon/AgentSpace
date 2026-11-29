@@ -111,6 +111,19 @@ const paths: Record<string, ReactNode> = {
       <path d="M14 3v4h4M12 11v6M9 14h6" />
     </>
   ),
+  zoomIn: (
+    <>
+      <circle cx="11" cy="11" r="6" />
+      <path d="M16 16l4 4M11 8v6M8 11h6" />
+    </>
+  ),
+  zoomOut: (
+    <>
+      <circle cx="11" cy="11" r="6" />
+      <path d="M16 16l4 4M8 11h6" />
+    </>
+  ),
+  fit: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   check: <path d="m5 12 5 5 9-10" />,
   fold: <path d="m7 4 5 5 5-5M7 20l5-5 5 5" />,
   unfold: <path d="m7 9 5-5 5 5M7 15l5 5 5-5" />,

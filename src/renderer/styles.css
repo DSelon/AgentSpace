@@ -59,7 +59,7 @@ h3 { margin: 0; padding: 12px 14px 8px; font-size: 11px; font-weight: 600; lette
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .usage-main { display: flex; align-items: center; gap: 8px; }
 .meter { display: flex; width: 216px; flex: none; align-items: center; gap: 3px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.meter-label { font-size: 11px; color: var(--muted); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* 구간 이름은 글자 폭만큼(게이지가 이름 바로 뒤), 칸이 모자라면 줄어든다 */
+.meter-label { font-size: 11px; color: var(--muted); width: 52px; flex: none; overflow: hidden; text-overflow: ellipsis; text-align: right; } /* 구간 이름은 같은 폭(칸 정렬), 오른쪽 정렬로 게이지에 붙인다 */
 .meter-bar { width: 44px; height: 4px; border-radius: 2px; background: var(--border-strong); overflow: hidden; flex: none; }
 .meter-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
 .meter-pct { font-size: 13px; font-weight: 700; min-width: 30px; text-align: right; }
@@ -419,9 +419,9 @@ button.danger.solid:hover:not(:disabled) { filter: brightness(1.1); }
 .account-name em { color: var(--ok); background: var(--ok-tint); font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 9px; flex: none; }
 .account-name small.warn { color: var(--warn); font-size: 11px; flex: none; }
 .account-usage { display: flex; flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
-.usage-chip { display: inline-flex; gap: 2px; align-items: center; width: 148px; box-sizing: border-box; padding: 2px 5px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); }
-.usage-chip b { min-width: 28px; text-align: left; }
-.usage-chip .chip-label { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* 구간 이름은 글자 폭만큼 */
+.usage-chip { display: inline-flex; gap: 3px; align-items: center; width: 148px; box-sizing: border-box; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); }
+.usage-chip b { width: 32px; text-align: center; }
+.usage-chip .chip-label { flex: none; width: 52px; overflow: hidden; text-overflow: ellipsis; text-align: right; } /* 구간 이름은 같은 폭, 오른쪽 정렬 */
 .chip-reset { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 2px; width: 40px; justify-content: flex-start; }
 .usage-chip b { color: var(--text); font-size: 12px; }
 .usage-chip.mid b { color: var(--warn); }
@@ -658,3 +658,11 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .media-view { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 12px; background: var(--md-bg); overflow: auto; }
 .media-view img, .media-view video { max-width: 100%; max-height: 100%; object-fit: contain; }
 .media-view audio { width: min(480px, 100%); }
+
+.media-view.zoomable { display: block; position: relative; padding: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none; }
+.media-view.zoomable.dragging { cursor: grabbing; }
+.media-view.zoomable img { position: absolute; left: 0; top: 0; max-width: none; max-height: none; transform-origin: 0 0; -webkit-user-drag: none; }
+.zoom-bar { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); cursor: default; }
+.zoom-bar .zoom-pct { min-width: 44px; text-align: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.zoom-actual { font-size: 11px; font-weight: 600; }
+.media-error { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; text-align: center; }

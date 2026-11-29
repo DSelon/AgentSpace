@@ -17,8 +17,25 @@ describe('mediaKind', () => {
 
 describe('mediaUrl', () => {
   it('한글·공백 경로가 왕복된다', () => {
-    const u = new URL(mediaUrl('폴더/내 사진 #1.png', 3))
+    const u = new URL(mediaUrl('http://127.0.0.1:1/tok', '폴더/내 사진 #1.png', 3))
     expect(u.searchParams.get('v')).toBe('3')
-    expect(relFromMediaPath(u.pathname)).toBe('폴더/내 사진 #1.png')
+    expect(relFromMediaPath(u.pathname.slice('/tok'.length))).toBe('폴더/내 사진 #1.png')
+  })
+})
+
+import { parseRange } from './media'
+describe('parseRange', () => {
+  it('헤더가 없으면 전체', () => expect(parseRange(null, 100)).toBeUndefined())
+  it('시작-끝, 시작-, 끝 N바이트', () => {
+    expect(parseRange('bytes=0-9', 100)).toEqual({ start: 0, end: 9 })
+    expect(parseRange('bytes=10-', 100)).toEqual({ start: 10, end: 99 })
+    expect(parseRange('bytes=-20', 100)).toEqual({ start: 80, end: 99 })
+    expect(parseRange('bytes=90-500', 100)).toEqual({ start: 90, end: 99 })
+  })
+  it('범위를 벗어나거나 형식이 틀리면 invalid', () => {
+    expect(parseRange('bytes=100-', 100)).toBe('invalid')
+    expect(parseRange('bytes=5-2', 100)).toBe('invalid')
+    expect(parseRange('items=0-1', 100)).toBe('invalid')
+    expect(parseRange('bytes=0-1,5-6', 100)).toBe('invalid')
   })
 })

@@ -5,6 +5,7 @@ import { isMarkdownFile } from '../markdown'
 import { CodeView } from './CodeView'
 import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
+import { ImageViewer } from './ImageViewer'
 import { Markdown } from './Markdown'
 
 interface Props {
@@ -32,6 +33,12 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
   const media = mediaKind(rel)
   const [mode, setMode] = useState<'view' | 'edit'>('view')
   const [loaded, setLoaded] = useState(false)
+  const [mediaFailed, setMediaFailed] = useState(false)
+  useEffect(() => setMediaFailed(false), [rel, version])
+  const [mediaBase, setMediaBase] = useState<string>()
+  useEffect(() => {
+    if (media && !mediaBase) void api.mediaBase().then(setMediaBase)
+  }, [api, media, mediaBase])
   // 편집 버퍼는 LF로 맞추고, 저장할 때 원래 줄바꿈(CRLF 등)으로 되돌린다.
   const eol = useRef('\n')
   const dirty = text !== original
@@ -74,13 +81,19 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
   }
 
   if (media) {
-    const src = mediaUrl(rel, version)
+    const src = mediaBase ? mediaUrl(mediaBase, rel, version) : undefined
     return (
       <div className="file-pane">
         <div className="file-head"><strong title={rel}>{rel}</strong></div>
-        <div className="media-view" key={src}>
-          {media === 'image' ? <img src={src} alt={rel} /> : media === 'video' ? <video src={src} controls /> : <audio src={src} controls />}
-        </div>
+        {src === undefined ? null : mediaFailed ? (
+          <div className="media-view"><div className="media-error"><Icon name="alert" size={24} /><div>이 파일은 재생·표시할 수 없습니다.</div></div></div>
+        ) : media === 'image' ? (
+          <ImageViewer key={src} src={src} alt={rel} onError={() => setMediaFailed(true)} />
+        ) : (
+          <div className="media-view" key={src}>
+            {media === 'video' ? <video src={src} controls onError={() => setMediaFailed(true)} /> : <audio src={src} controls onError={() => setMediaFailed(true)} />}
+          </div>
+        )}
       </div>
     )
   }
