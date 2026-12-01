@@ -8,6 +8,7 @@ import { releaseDue } from '../core/resets'
 import { applyRateLimit, limitedUntilFor, mergeReportUsage, usageFromReport, type RawRateLimit } from '../core/limits'
 import type { Account, Provider, UsageInfo } from '../shared/types'
 import type { Store } from './store'
+import { syncAccountSkills } from './userSkills'
 
 /** 구독 계정 로그인이 API 키/토큰 환경변수에 가려지지 않도록, 에이전트와 CLI 실행 환경에서 제거할 변수 */
 const AUTH_ENV_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']
@@ -29,7 +30,9 @@ export class AccountService {
   constructor(
     protected store: Store,
     protected accountsRoot: string,
-    readonly provider: Provider = 'claude'
+    readonly provider: Provider = 'claude',
+    /** 사용자 스킬 폴더(~/.claude, ~/.codex)를 찾을 홈. 테스트에서 바꾼다 */
+    protected userHome?: string
   ) {}
 
   list(): Account[] {
@@ -60,6 +63,7 @@ export class AccountService {
 
   /** 계정 전용 환경변수: CLAUDE_CONFIG_DIR로 로그인/세션 저장소를 분리한다. */
   envFor(account: Account): Record<string, string | undefined> {
+    syncAccountSkills(account.configDir, '.claude', this.userHome)
     const env: Record<string, string | undefined> = { ...process.env, CLAUDE_CONFIG_DIR: account.configDir }
     for (const key of AUTH_ENV_VARS) delete env[key]
     return env

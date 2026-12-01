@@ -4,6 +4,7 @@ import { usageFromCodexRead } from '../../core/codexUsage'
 import type { Account, CodexModelInfo } from '../../shared/types'
 import { AccountService, type PendingLogin } from '../accountService'
 import type { Store } from '../store'
+import { syncAccountSkills } from '../userSkills'
 import { CodexRpc, spawnCodexTransport } from './rpc'
 
 /** 구독 로그인이 API 키 환경변수에 가려지지 않도록 Codex 실행 환경에서 제거할 변수 */
@@ -28,13 +29,15 @@ export class CodexAccountService extends AccountService {
   constructor(
     store: Store,
     accountsRoot: string,
-    private codex: CodexAccountOptions
+    private codex: CodexAccountOptions,
+    userHome?: string
   ) {
-    super(store, accountsRoot, 'codex')
+    super(store, accountsRoot, 'codex', userHome)
   }
 
   /** 계정 전용 환경변수: CODEX_HOME으로 로그인/세션 저장소를 분리한다. */
   override envFor(account: Account): Record<string, string | undefined> {
+    syncAccountSkills(account.configDir, '.codex', this.userHome)
     const env: Record<string, string | undefined> = { ...process.env, CODEX_HOME: account.configDir }
     for (const key of AUTH_ENV_VARS) delete env[key]
     return env
