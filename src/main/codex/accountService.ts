@@ -9,7 +9,7 @@ import { CodexRpc, spawnCodexTransport } from './rpc'
 
 /** 구독 로그인이 API 키 환경변수에 가려지지 않도록 Codex 실행 환경에서 제거할 변수 */
 const AUTH_ENV_VARS = ['OPENAI_API_KEY', 'CODEX_API_KEY']
-const CLIENT_VERSION = '1.2.0'
+const CLIENT_VERSION = '1.1.1'
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000
 
 export interface CodexAccountOptions {
