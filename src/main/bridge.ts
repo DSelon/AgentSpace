@@ -100,7 +100,7 @@ export class McpHub {
       res.writeHead(405, { Allow: 'POST' }).end() // stateless: 서버가 먼저 보내는 스트림(GET)·세션 종료(DELETE)는 쓰지 않는다
       return
     }
-    const server = new McpServer({ name: BRIDGE_SERVER, version: '1.1.1' })
+    const server = new McpServer({ name: BRIDGE_SERVER, version: '1.2.0' })
     server.registerTool(BRIDGE_TOOL, { description: DESCRIPTION, inputSchema: { to: z.string().describe('받을 에이전트 이름'), message: z.string().describe('보낼 내용') } }, async (args) => textResult(this.relay(agentId, args.to, args.message)))
     server.registerTool(LIST_TOOL, { description: LIST_DESCRIPTION }, async () => textResult(this.list(agentId)))
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
