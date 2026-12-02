@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { removeSafeSync } from './safeRemove'
 
 /** 계정 쪽에서 따로 관리하는 항목. 사용자 폴더에 같은 이름이 있어도 건드리지 않는다 */
 const RESERVED = new Set(['synced', '.trash'])
@@ -52,7 +53,7 @@ export function syncUserSkills(srcDir: string, destDir: string): boolean {
             // 연결 실패 → 복사
           }
         }
-        if (existing) fs.rmSync(to, { recursive: true, force: true })
+        if (existing) removeSafeSync(to)
         fs.cpSync(real, to, { recursive: true })
         next.add(name)
       } catch (e) {
@@ -61,7 +62,7 @@ export function syncUserSkills(srcDir: string, destDir: string): boolean {
       }
     }
     for (const name of copies) {
-      if (!names.includes(name) && lstat(path.join(destDir, name)) && !RESERVED.has(name)) fs.rmSync(path.join(destDir, name), { recursive: true, force: true })
+      if (!names.includes(name) && lstat(path.join(destDir, name)) && !RESERVED.has(name)) removeSafeSync(path.join(destDir, name))
     }
     // 사라진 스킬을 가리키는 연결 정리(연결 자체만 지운다)
     for (const name of fs.readdirSync(destDir)) {

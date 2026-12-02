@@ -9,6 +9,7 @@ import { applyRateLimit, limitedUntilFor, mergeReportUsage, usageFromReport, typ
 import type { Account, Provider, UsageInfo } from '../shared/types'
 import type { Store } from './store'
 import { syncAccountSkills } from './userSkills'
+import { removeSafeSync } from './safeRemove'
 
 /** 구독 계정 로그인이 API 키/토큰 환경변수에 가려지지 않도록, 에이전트와 CLI 실행 환경에서 제거할 변수 */
 const AUTH_ENV_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']
@@ -73,7 +74,7 @@ export class AccountService {
   protected removeDir(configDir: string): void {
     const root = path.resolve(this.accountsRoot)
     const dir = path.resolve(configDir)
-    if (path.dirname(dir) === root) fs.rmSync(dir, { recursive: true, force: true })
+    if (path.dirname(dir) === root) removeSafeSync(dir)
   }
 
   remove(id: string): void {

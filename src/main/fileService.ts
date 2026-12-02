@@ -7,6 +7,7 @@ import { copyName, fileLinkCandidates, isHeavyDirName, isHeavyRel, isIgnoredRel,
 import type { Actor, ActivityKind, FileMark, FileNode, FileReadResult } from '../shared/types'
 import { normalizeMarks, setLastWork } from './marks'
 import type { Store } from './store'
+import { removeSafe } from './safeRemove'
 
 const MAX_READ_BYTES = 2 * 1024 * 1024
 const MAX_TREE_ENTRIES = 5000
@@ -445,7 +446,7 @@ export class FileService {
     const before = this.filesUnder(abs, rel)
     this.suppress(rel)
     for (const f of before) this.suppress(f)
-    if (permanent) await fs.promises.rm(abs, { recursive: true, force: true })
+    if (permanent) await removeSafe(abs)
     else {
       if (!this.hooks.trashItem) throw new Error('휴지통을 사용할 수 없습니다.')
       await this.hooks.trashItem(abs)
