@@ -39,6 +39,21 @@ export interface FoldView {
 
 const indentOf = (line: string): number => line.length - line.replace(/^[ \t]+/, '').length
 
+/**
+ * 줄 수(count)를 벗어난 접힌 구간을 뺀다. 파일이 밖에서 바뀌어(에이전트가 옮기거나 고침) 줄이 줄면
+ * 이전 내용 기준의 구간이 남아 buildView가 없는 줄을 읽다 예외를 던지고 화면 전체가 사라지는 것을 막는다.
+ */
+export function clampFolds(hidden: Map<number, FoldRange>, count: number): Map<number, FoldRange> {
+  for (const [start, f] of hidden) {
+    if (start >= count || f.end >= count || f.end <= start) {
+      const next = new Map(hidden)
+      for (const [s, g] of hidden) if (s >= count || g.end >= count || g.end <= s) next.delete(s)
+      return next
+    }
+  }
+  return hidden
+}
+
 /** 원문과 접힌 구간으로 화면 글자를 만든다. 안쪽에서 접힌 것은 바깥이 접히면 가려진다. */
 export function buildView(full: string, hidden: Map<number, FoldRange>): FoldView {
   const lines = full.split('\n')

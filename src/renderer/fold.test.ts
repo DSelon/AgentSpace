@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyEdit, buildView, displayedToFull, fullToDisplayed, normalizeEol, restoreEol, shiftHidden, visibleLines, type FoldRange } from './fold'
+import { applyEdit, buildView, clampFolds, displayedToFull, fullToDisplayed, normalizeEol, restoreEol, shiftHidden, visibleLines, type FoldRange } from './fold'
 
 describe('visibleLines', () => {
   const folds = new Map<number, FoldRange>([
@@ -190,5 +190,22 @@ describe('연쇄 접기에서 앞 줄 삽입', () => {
       [3, { start: 3, end: 5 }]
     ])
     expect(buildView('\n' + full, h).text).toBe('\nif (a) { ⋯ } else { ⋯ }')
+  })
+})
+
+describe('clampFolds (파일이 밖에서 바뀌어 줄이 줄어든 경우)', () => {
+  const stale = new Map<number, FoldRange>([[0, { start: 0, end: 6 }]])
+  const shorter = ['function f() {', '  a()', '}'].join('\n') // 에이전트가 파일을 옮기거나 고쳐 3줄로 줄었다
+
+  it('거르지 않으면 buildView가 없는 줄을 읽어 예외를 던진다(화면 전체 소실의 원인)', () => {
+    expect(() => buildView(shorter, stale)).toThrow()
+  })
+  it('줄 수를 벗어난 구간을 빼면 안전하게 그려진다', () => {
+    const view = buildView(shorter, clampFolds(stale, shorter.split('\n').length))
+    expect(view.text).toBe(shorter)
+  })
+  it('범위 안의 구간은 그대로 둔다(같은 객체)', () => {
+    const ok = new Map<number, FoldRange>([[0, { start: 0, end: 2 }]])
+    expect(clampFolds(ok, 3)).toBe(ok)
   })
 })

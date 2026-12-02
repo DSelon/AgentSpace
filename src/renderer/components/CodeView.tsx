@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { splitCodeLines } from '../codeLines'
-import { applyEdit, buildView, displayedToFull, fullToDisplayed, PLACEHOLDER, shiftHidden, type FoldRange } from '../fold'
+import { applyEdit, buildView, clampFolds, displayedToFull, fullToDisplayed, PLACEHOLDER, shiftHidden, type FoldRange } from '../fold'
 import { escapeHtml, highlightFile } from '../markdown'
 import { Icon } from './Icons'
 
@@ -84,7 +84,8 @@ export function CodeView({ rel, text, onChange, onSave, foldDefault, loaded }: P
 
   // 접힌 구간(시작 줄 → 범위). 접는 후보(code.folds)는 강조가 끝난 뒤에 알 수 있다.
   const [hidden, setHidden] = useState<Map<number, FoldRange>>(new Map())
-  const hiddenNow = heavy ? EMPTY : hidden
+  // 파일이 밖에서 바뀌어 줄이 줄었으면, 효과가 구간을 맞추기 전의 이번 렌더에서도 없는 줄을 읽지 않게 거른다
+  const hiddenNow = useMemo(() => (heavy ? EMPTY : clampFolds(hidden, count)), [heavy, hidden, count])
   const view = useMemo(() => buildView(text, hiddenNow), [text, hiddenNow])
   // 마지막으로 반영한 접기 기본값. 파일을 처음 읽었을 때와 버튼으로 바꿀 때마다 현재 파일 전체에 적용한다.
   const appliedDefault = useRef<boolean | undefined>(undefined)
