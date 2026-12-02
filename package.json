@@ -41,7 +41,8 @@
     "vite": "8.3.8",
     "vitest": "5.1.0"
   },
-  "author": "AgentSpace",
+  "author": "DSelon",
+  "license": "MIT",
   "build": {
     "appId": "com.agentspace.app",
     "productName": "AgentSpace",

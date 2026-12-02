@@ -7,30 +7,15 @@ AgentSpace는 Claude Code와 Codex 에이전트를 여러 개 띄워 일을 시�
 - 에이전트가 작업한 파일을 앱 안에서 바로 확인하고 편집합니다.
 - 구독 계정을 여러 개 등록해 두면, 사용량 한도에 도달할 때 다음 계정으로 자동 전환합니다.
 
-## 사전 준비
-
-- Node.js 22.12 이상 또는 24.x, npm
-- `claude` CLI는 따로 설치하지 않아도 됩니다. Agent SDK에 포함된 `claude` 바이너리로 계정 로그인(`claude auth login`, 계정별 `CLAUDE_CONFIG_DIR`)과 에이전트 실행을 처리합니다. SDK에 바이너리가 없을 때만 `~/.local/bin`, PATH 순으로 찾습니다.
-- `codex`도 따로 설치하지 않아도 됩니다. `@openai/codex` 의존성이 설치하는 플랫폼 바이너리를 먼저 쓰고, 없을 때만 PATH의 `codex`를 찾습니다. 계정별 폴더는 `CODEX_HOME`으로 지정합니다.
-
 ## 설치
 
-일반 사용자는 설치 프로그램을, 코드를 고치며 쓰려면 소스 실행을 권장합니다.
+1. [GitHub Releases](https://github.com/DSelon/AgentSpace/releases)에서 최신 `AgentSpace-Setup-<버전>.exe`를 받습니다.
+2. 받은 파일을 실행합니다.
 
-### 설치 프로그램 (Windows x64)
-
-저장소에서 설치 프로그램을 빌드합니다.
-
-```bash
-npm install
-npm run dist
-```
-
-생성된 `dist/AgentSpace-Setup-1.1.1.exe`(현재 버전 1.1.1)를 실행합니다. 설치 경로를 선택할 수 있고, 전체 사용자용으로 설치하므로 관리자 권한이 필요합니다.
-
-### 소스에서 바로 실행
-
-`AgentSpace.bat`을 더블클릭합니다. 필요한 설치와 빌드를 자동으로 진행한 뒤 앱을 실행합니다.
+- 지원 환경은 Windows x64입니다.
+- 설치 경로를 선택할 수 있습니다.
+- 전체 사용자용으로 설치하므로 관리자 권한이 필요합니다.
+- 설치 파일에 Claude Code와 Codex 실행 파일이 들어 있어, 따로 설치하지 않아도 됩니다.
 
 ## 사용법
 
@@ -87,7 +72,21 @@ npm run dist
 - 프로젝트 목록, 에이전트 대화, 로그, 계정 폴더는 Electron `userData` 아래에 저장합니다.
 - 프로젝트 폴더에는 아무것도 쓰지 않습니다.
 
-## 개발
+## 소스에서 실행/빌드
+
+설치 파일 대신 저장소에서 직접 실행하거나 빌드할 때의 안내입니다.
+
+### 사전 준비
+
+- Node.js 22.12 이상 또는 24.x, npm
+- `claude` CLI는 따로 설치하지 않아도 됩니다. Agent SDK에 포함된 `claude` 바이너리로 계정 로그인(`claude auth login`, 계정별 `CLAUDE_CONFIG_DIR`)과 에이전트 실행을 처리합니다. SDK에 바이너리가 없을 때만 `~/.local/bin`, PATH 순으로 찾습니다.
+- `codex`도 따로 설치하지 않아도 됩니다. `@openai/codex` 의존성이 설치하는 플랫폼 바이너리를 먼저 쓰고, 없을 때만 PATH의 `codex`를 찾습니다. 계정별 폴더는 `CODEX_HOME`으로 지정합니다.
+
+### 바로 실행
+
+`AgentSpace.bat`을 더블클릭합니다. 필요한 설치와 빌드를 자동으로 진행한 뒤 앱을 실행합니다.
+
+### 명령
 
 | 명령 | 설명 |
 |---|---|
@@ -97,12 +96,11 @@ npm run dist
 | `npm test` | 단위 테스트(vitest) |
 | `npm run build` | 빌드(`out/`) |
 | `npm start` | 빌드 결과 미리보기 실행 |
-| `npm run dist` | Windows NSIS 설치 프로그램 생성(`dist/`) |
+| `npm run dist` | Windows NSIS 설치 프로그램 생성(`dist/AgentSpace-Setup-<버전>.exe`) |
 
 ### 기여
 
-- `npm run typecheck`와 `npm test`를 통과시킵니다.
-- 커밋 메시지는 [source/git-commit-message-convention.md](source/git-commit-message-convention.md)를 따릅니다.
+이슈와 풀 리퀘스트를 환영합니다. 풀 리퀘스트를 보내기 전에 `npm run typecheck`와 `npm test`를 통과시켜 주세요.
 
 ## 구조
 
@@ -117,4 +115,4 @@ npm run dist
 
 ## 라이선스
 
-미지정
+MIT 라이선스. 자세한 내용은 [LICENSE](LICENSE) 참고.
