@@ -55,7 +55,7 @@ export function pickedSwatch(value: string | undefined): (typeof AVATAR_COLORS)[
 /** 표시용 상태 3분류: 휴식 중=적색(idle·한도 대기/도달·오류), 작업 중=녹색(running), 대기 중=황색(running 중 권한 승인·질문 응답 대기). 데이터 모델 AgentStatus는 그대로 둔다. */
 export type StatusTone = 'rest' | 'work' | 'wait'
 
-const STATUS_LABEL: Record<StatusTone, string> = { rest: '휴식 중', work: '작업 중', wait: '승인 대기' }
+const STATUS_LABEL: Record<StatusTone, string> = { rest: '휴식 중', work: '작업 중', wait: '대기 중' }
 
 export function statusView(status: AgentStatus, awaiting?: boolean): { tone: StatusTone; label: string } {
   const tone: StatusTone = status !== 'running' ? 'rest' : awaiting ? 'wait' : 'work'

@@ -164,7 +164,7 @@ describe('modelLabel', () => {
 })
 
 describe('statusView', () => {
-  it('running 중 승인·질문 대기만 승인 대기, 그 밖의 비실행 상태는 모두 휴식 중', () => {
+  it('running 중 승인·질문 대기만 대기 중, 그 밖의 비실행 상태는 모두 휴식 중', () => {
     expect(statusView('running').tone).toBe('work')
     expect(statusView('running', true).tone).toBe('wait')
     for (const s of ['idle', 'waiting_limit', 'limited', 'error'] as const) expect(statusView(s, true).tone).toBe('rest')

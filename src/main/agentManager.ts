@@ -91,12 +91,12 @@ export class AgentManager {
   private resetTimer: NodeJS.Timeout | undefined
   /** Codex 도구 항목 id -> 파일 추적기에 알린 호출 id들(항목이 끝나면 함께 끝낸다) */
   private codexTools = new Map<string, string[]>()
-  /** 도구 사용 승인 요청 대기열(canUseTool). 대기 중이면 에이전트 표시를 '승인 대기'로 바꾼다 */
+  /** 도구 사용 승인 요청 대기열(canUseTool). 대기 중이면 에이전트 표시를 '대기 중'으로 바꾼다 */
   private approvals = new ApprovalQueue((id) => {
     this.setAwaiting(id, this.approvals.list(id).length > 0 || this.questions.list(id).length > 0)
     this.notify.snapshot()
   })
-  /** 질문 도구(AskUserQuestion) 대기열. 대기 중이면 승인과 같이 '승인 대기' 표시 */
+  /** 질문 도구(AskUserQuestion) 대기열. 대기 중이면 승인과 같이 '대기 중' 표시 */
   private questions = new QuestionQueue((id) => {
     this.setAwaiting(id, this.approvals.list(id).length > 0 || this.questions.list(id).length > 0)
     this.notify.snapshot()
