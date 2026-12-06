@@ -53,6 +53,7 @@ h3 { margin: 0; padding: 12px 14px 8px; font-size: 11px; font-weight: 600; lette
 .project-btn.open .project-caret { transform: rotate(180deg); }
 .top-left .icon-btn, .top-right .icon-btn { color: var(--muted); }
 .top-left .icon-btn:hover:not(:disabled) { color: var(--text); }
+.app-version { flex: none; font-size: 11px; color: var(--faint); user-select: none; white-space: nowrap; }
 .top-sep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; flex: none; }
 .account-btn { max-width: 240px; min-width: 0; }
 .account-btn .icon { color: var(--accent); }
@@ -503,7 +504,8 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .md { max-width: 760px; margin: 0 auto; padding: 37px 22px 72px 23px; font-family: 'Malgun Gothic', sans-serif; line-height: 1.5; font-size: 14px; color: var(--md-text); overflow-wrap: anywhere; }
 .md .md-frontmatter { display: grid; grid-template-columns: 102px minmax(0, 1fr); row-gap: 7px; align-items: baseline; margin: 0 48px 26px 0; padding-bottom: 13px; border-bottom: 1px solid var(--md-line); }
 .md .md-frontmatter dt { padding-right: 8px; font-size: 12px; color: var(--md-label); }
-.md .md-frontmatter dd { margin: 0; }
+.md .md-frontmatter dd { margin: 0; white-space: pre-line; }
+.md .md-frontmatter dd code { margin-right: 6px; display: inline-block; border: 1px solid var(--md-line); line-height: 1.4; white-space: normal; }
 .md > :first-child { margin-top: 0; }
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { display: block; padding: 0; color: var(--md-text); line-height: 1.35; margin: 1.9em 0 0.6em; font-weight: 600; }
 .md h1 { font-size: 26px; margin: 0 0 14px; font-weight: 400; }

@@ -93,6 +93,7 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
         )}
         <span className="top-sep" />
         <button className="icon-btn" title="설정" aria-label="설정" onClick={onOpenSettings}><Icon name="gear" size={16} /></button>
+        <span className="app-version" title={`AgentSpace v${__APP_VERSION__}`}>v{__APP_VERSION__}</span>
       </section>
 
       <section className="top-right">
