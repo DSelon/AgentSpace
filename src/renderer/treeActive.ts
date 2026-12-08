@@ -12,3 +12,8 @@ export function visibleActiveRel(activeRel: string | undefined, cleared: boolean
 export function listSelectedId(shown: 'chat' | 'file' | undefined, activeAgent: string | undefined): string | undefined {
   return shown === 'chat' ? activeAgent : undefined
 }
+
+/** 파일 탭을 새로 골랐는지(선택 횟수가 달라졌는지): 그때 디렉토리 선택을 푼다 */
+export function tabPickChanged(seen: number, current: number): boolean {
+  return seen !== current
+}

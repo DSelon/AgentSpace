@@ -167,6 +167,11 @@ export default function App() {
     setActiveAgent(id)
     setRow('chat')
   }
+  const [tabPickSeq, setTabPickSeq] = useState(0) // 파일 탭을 직접 고른 횟수(디렉토리 선택 해제용)
+  const pickFileTab = (rel: string): void => {
+    pickFile(rel)
+    setTabPickSeq((n) => n + 1)
+  }
   const pickFile = (rel: string): void => {
     setOpenFiles((l) => (l.includes(rel) ? l : [...l, rel]))
     setActiveFile(rel)
@@ -264,7 +269,9 @@ export default function App() {
     window.addEventListener('pointercancel', up)
   }
   const resizer = (edge: PanelEdge) => {
-    const pos = edge === 'left' || edge === 'top' ? { [horizontal ? 'left' : 'top']: sizes[edge] - 3 } : { [horizontal ? 'right' : 'bottom']: sizes[edge] - 3 }
+    // 위아래 배치에서는 핸들(6px)을 패널 안쪽에 둬 가운데 영역(편집기)의 스크롤바를 덮지 않는다.
+    const inset = horizontal ? 3 : 6
+    const pos = edge === 'left' || edge === 'top' ? { [horizontal ? 'left' : 'top']: sizes[edge] - inset } : { [horizontal ? 'right' : 'bottom']: sizes[edge] - inset }
     return <div className={`resizer ${horizontal ? 'col' : 'row'}`} style={pos} onPointerDown={(e) => startResize(e, edge)} onDoubleClick={() => commitSize(edge, undefined)} title="끌어서 크기 조정 · 더블클릭: 기본 크기" />
   }
 
@@ -290,7 +297,7 @@ export default function App() {
             dirty={dirty}
             onPickAgent={pickAgent}
             onCloseAgent={closeAgent}
-            onPickFile={pickFile}
+            onPickFile={pickFileTab}
             onCloseFile={closeFile}
             onReorderAgents={setOpenAgents}
             onReorderFiles={setOpenFiles}
@@ -317,6 +324,7 @@ export default function App() {
           now={now}
           activeRel={treeActiveRel(shown, activeFile)}
           showSelection={shown !== 'chat'}
+          tabPickSeq={tabPickSeq}
           hasProject={!!project}
           onOpen={pickFile}
           hasDirtyUnder={hasDirtyUnder}

@@ -29,6 +29,10 @@ export { escapeHtml }
 const LANGUAGES = { bash, cpp, csharp, css, diff, go, ini, java, javascript, json, kotlin, markdown, powershell, python, rust, sql, typescript, xml, yaml }
 for (const [name, def] of Object.entries(LANGUAGES)) hljs.registerLanguage(name, def)
 
+/** 표 셀을 그리는 중인지(셀 안 <br>만 줄바꿈으로 인정) */
+let inTableCell = false
+const BR_TAG = /^<br\s*\/?>$/i
+
 const marked = new Marked({
   gfm: true,
   renderer: {
@@ -45,8 +49,17 @@ const marked = new Marked({
       const key = isKeyColumn([token.header, ...token.rows].map((row) => row[0]?.text ?? ''))
       return `<div class="md-table${key ? ' md-table-key' : ''}">${Renderer.prototype.table.call(this, token)}</div>\n`
     },
-    // 원본 HTML은 실행하지 않고 글자 그대로 보여준다.
+    tablecell(token) {
+      inTableCell = true
+      try {
+        return Renderer.prototype.tablecell.call(this, token)
+      } finally {
+        inTableCell = false
+      }
+    },
+    // 원본 HTML은 실행하지 않고 글자 그대로 보여준다. 표 셀 안 <br>만 줄바꿈으로 바꾼다.
     html({ text }) {
+      if (inTableCell && BR_TAG.test(text)) return '<br>'
       return escapeHtml(text)
     }
   }

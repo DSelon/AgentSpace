@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { listSelectedId, treeActiveRel, visibleActiveRel } from './treeActive'
+import { listSelectedId, tabPickChanged, treeActiveRel, visibleActiveRel } from './treeActive'
 
 describe('treeActiveRel', () => {
   it('파일 탭이 보이면 활성 파일을 표시한다', () => {
@@ -36,5 +36,15 @@ describe('listSelectedId', () => {
   })
   it('보이는 탭이 없으면 표시하지 않는다', () => {
     expect(listSelectedId(undefined, 'a1')).toBeUndefined()
+  })
+})
+
+describe('tabPickChanged', () => {
+  it('파일 탭을 다시 고르면(횟수가 늘면) 디렉토리 선택을 풀어야 한다', () => {
+    expect(tabPickChanged(0, 1)).toBe(true)
+    expect(tabPickChanged(3, 4)).toBe(true)
+  })
+  it('탭을 고르지 않았으면 선택을 유지한다', () => {
+    expect(tabPickChanged(2, 2)).toBe(false)
   })
 })

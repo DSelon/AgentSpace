@@ -4,7 +4,7 @@ import { actorKey, actorLabel, EXTERNAL_ACTOR } from '../../core/actor'
 import { promptSender } from '../../core/promptSender'
 import { formatAgo, formatWhen } from '../format'
 import { lastMarkRows } from '../treeMarks'
-import { visibleActiveRel } from '../treeActive'
+import { tabPickChanged, visibleActiveRel } from '../treeActive'
 import { graftLazy, pendingLazy } from '../treeGraft'
 import { useDialogs } from './Dialogs'
 import { Icon, type IconName } from './Icons'
@@ -20,6 +20,8 @@ interface Props {
   activeRel: string | undefined
   /** 대화 탭을 보는 동안은 선택 표시를 숨긴다 */
   showSelection: boolean
+  /** 파일 탭을 직접 고를 때마다 늘어난다: 바뀌면 디렉토리 선택(다중 포함)을 푼다 */
+  tabPickSeq: number
   hasProject: boolean
   onOpen(rel: string): void
   /** rel 또는 그 아래에 저장하지 않은 변경이 있는 열린 파일이 있는지 */
@@ -83,7 +85,7 @@ function NameInput({ initial, isDir, onSubmit, onCancel }: { initial: string; is
   )
 }
 
-export function FileTree({ agents, marks, version, now, activeRel, showSelection, hasProject, onOpen, hasDirtyUnder, onMoved, onRemoved }: Props) {
+export function FileTree({ agents, marks, version, now, activeRel, showSelection, tabPickSeq, hasProject, onOpen, hasDirtyUnder, onMoved, onRemoved }: Props) {
   const [baseTree, setTree] = useState<FileNode[]>([])
   /** 펼쳐서 읽은 지연 폴더(node_modules·.git 등)의 내용 */
   const [lazyKids, setLazyKids] = useState<Record<string, FileNode[]>>({})
@@ -130,6 +132,13 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
   }, [tree, expanded, lazyKids])
 
   useEffect(() => setClearedActive(false), [activeRel])
+  const seenTabPick = useRef(tabPickSeq)
+  useEffect(() => {
+    if (!tabPickChanged(seenTabPick.current, tabPickSeq)) return
+    seenTabPick.current = tabPickSeq
+    setSelected(new Set())
+    anchor.current = undefined
+  }, [tabPickSeq])
 
   const toggle = (rel: string): void =>
     setExpanded((prev) => {

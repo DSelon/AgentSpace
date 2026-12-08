@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { defaultPermissionOf, permissionModesOf, type AgentMeta, type Attachment, type ChatItem, type CommandInfo, type QuestionRequest } from '../../shared/types'
-import { formatWhen, matchCommands, slashQuery, statusView } from '../format'
+import { formatWhen, matchCommands, slashQuery, splitSkill, statusView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
 import { Initials, ProviderMark } from './Initials'
@@ -14,6 +14,12 @@ import { ctxTip } from '../toolPhase'
 import { SPINNER_VERBS } from '../spinnerVerbs'
 import { isExternalLink, renderMarkdown } from '../markdown'
 import { formatInput, toolDiff } from '../../core/toolDetail'
+
+/** 글 맨 앞 스킬 문구(/work 등)만 파랗게 보이는 글 */
+function SkillText({ text }: { text: string }) {
+  const { skill, rest } = splitSkill(text)
+  return skill ? <><span className="skill-text">{skill}</span>{rest}</> : <>{text}</>
+}
 
 /** 도구 호출: 평소엔 1줄, 클릭하면 입력 전체(또는 diff)를 펼친다 */
 function ToolItem({ item, onImageLoad, onZoom }: { item: ChatItem; onImageLoad?: () => void; onZoom(src: string, alt: string): void }) {
@@ -259,6 +265,8 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
   const tokCur = useRef(0) // 진행 중인 응답의 값
   const [text, setText] = useState('')
   const area = useRef<HTMLTextAreaElement>(null)
+  const mirror = useRef<HTMLDivElement>(null)
+  const typedSkill = splitSkill(text).skill !== ''
   // 입력 내용에 맞춰 높이를 늘린다(최대 160px, 넘으면 내부 스크롤)
   useEffect(() => {
     const el = area.current
@@ -452,7 +460,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
                       {i.images.map((src, k) => <img key={k} {...zoomable((s) => openZoom(s, '첨부 이미지'), zoomSrc(i.images ?? [], i.fullImages, k))} aria-label="첨부 이미지" src={src} alt="첨부 이미지" onLoad={toBottom} />)}
                     </span>
                   )}
-                  {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} dark={dark} onImageLoad={toBottom} onZoom={openZoom} /> : i.text}
+                  {i.kind === 'assistant' || i.kind === 'peer' ? <AssistantText text={i.text} dark={dark} onImageLoad={toBottom} onZoom={openZoom} /> : i.kind === 'user' ? <SkillText text={i.text} /> : i.text}
                   {i.files && (
                     <span className="msg-files">
                       {i.files.map((n, k) => (
@@ -513,8 +521,12 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
         <div className="composer">
           <input ref={fileInput} type="file" multiple hidden data-attach onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <button className="icon-btn comp-btn" title="파일·사진 첨부" aria-label="파일·사진 첨부" onClick={() => fileInput.current?.click()}><Icon name="plus" size={18} /></button>
+          <div className="composer-input">
+          {typedSkill && <div ref={mirror} className="composer-mirror" aria-hidden><SkillText text={text} />{'​'}</div>}
           <textarea
             ref={area}
+            className={typedSkill ? 'skilled' : undefined}
+            onScroll={(e) => { if (mirror.current) mirror.current.scrollTop = e.currentTarget.scrollTop }}
             rows={1}
             value={text}
             placeholder={busy ? 'Enter 키를 눌러 대기열에 추가하세요' : '메시지'}
@@ -545,6 +557,7 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
               }
             }}
           />
+          </div>
           {(text.trim() !== '' || pending.length > 0) && <button className="icon-btn comp-btn comp-send" title="전송 (Enter)" aria-label="전송" onClick={send}><Icon name="enter" size={18} /></button>}
           {busy && <button className="icon-btn comp-btn comp-stop" title="중단" aria-label="중단" onClick={() => void api.stopAgent(agent.id)}><Icon name="stop" size={16} /></button>}
         </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { logActorOptions, initials, isLatin, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, statusView, subAsAgent, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
+import { logActorOptions, initials, isLatin, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, splitSkill, statusView, subAsAgent, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
 import type { ActivityEntry, ActivityKind, AgentMeta, UsageWindow } from '../shared/types'
 
 describe('formatReset', () => {
@@ -181,5 +181,18 @@ describe('서브에이전트 로그 필터', () => {
   })
   it('필터 선택지는 에이전트 아래에 로그에 기록된 서브를 둔다(끝나거나 지워진 서브 포함, 부모 이름이 같은 서브도 별개)', () => {
     expect(logActorOptions([{ name: 'A' }, { name: 'B' }], logs)).toEqual([{ agentName: 'A' }, { agentName: 'A', sub: 'Explore' }, { agentName: 'A', sub: 'A' }, { agentName: 'B' }])
+  })
+})
+
+describe('splitSkill', () => {
+  it('맨 앞 스킬 문구만 나눈다', () => {
+    expect(splitSkill('/work 로그인 고쳐줘')).toEqual({ skill: '/work', rest: ' 로그인 고쳐줘' })
+    expect(splitSkill('/work')).toEqual({ skill: '/work', rest: '' })
+    expect(splitSkill('/plugin:run-it\n내용')).toEqual({ skill: '/plugin:run-it', rest: '\n내용' })
+  })
+  it('스킬이 아닌 글은 그대로 둔다', () => {
+    expect(splitSkill('안녕 /work')).toEqual({ skill: '', rest: '안녕 /work' })
+    expect(splitSkill('/usr/bin/node')).toEqual({ skill: '', rest: '/usr/bin/node' })
+    expect(splitSkill('/')).toEqual({ skill: '', rest: '/' })
   })
 })

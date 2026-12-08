@@ -86,7 +86,7 @@ h3 { margin: 0; padding: 12px 14px 8px; font-size: 11px; font-weight: 600; lette
 body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-select: none; }
 body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none; }
 .resizer.col { top: 0; bottom: 0; width: 6px; cursor: col-resize; }
-.resizer.row { left: 0; right: 0; height: 6px; cursor: row-resize; }
+.resizer.row { left: 0; right: 0; height: 6px; padding: 0; cursor: row-resize; } /* 일반 .row(flex·padding)와 클래스가 겹쳐 핸들이 10px로 커지던 것을 6px로 고정. 핸들은 App에서 옆 패널 쪽에 둬 가운데 영역의 스크롤바를 덮지 않는다 */
 .resizer::after { content: ''; position: absolute; background: var(--accent); opacity: 0; transition: opacity 0.12s; }
 .resizer.col::after { left: 2px; right: 2px; top: 0; bottom: 0; }
 .resizer.row::after { top: 2px; bottom: 2px; left: 0; right: 0; }
@@ -328,8 +328,14 @@ button.qsubmit:hover:not(:disabled) { background: var(--text); border-color: var
 .spinner-meta { font-variant-numeric: tabular-nums; }
 .composer { display: flex; align-items: flex-end; gap: 4px; margin: 12px 16px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 24px; background: var(--bg); transition: border-color 0.12s, box-shadow 0.12s; }
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
+.composer-input { position: relative; flex: 1; min-width: 0; display: flex; }
+.composer-mirror { position: absolute; inset: 0; margin: 2px 0; padding: 6px 4px; overflow-x: hidden; overflow-y: auto; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; font: inherit; line-height: 1.4; color: var(--text); }
+.skill-text { color: var(--skill); font-weight: 600; }
+.msg.user .skill-text { color: var(--skill-chip-text); background: var(--skill-chip-bg); border-radius: 5px; padding: 0 5px; }
 .composer textarea { flex: 1; min-width: 0; height: 30px; min-height: 30px; max-height: 160px; overflow-y: auto; resize: none; box-sizing: border-box; line-height: 1.4; border: 0; background: transparent; box-shadow: none; padding: 6px 4px; margin: 2px 0; }
 .composer textarea:focus { border: 0; box-shadow: none; }
+.composer textarea.skilled { color: transparent; caret-color: var(--text); }
+.composer textarea.skilled::selection { background: var(--accent-ring-strong); }
 .composer button.comp-btn { flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); justify-content: center; }
 .composer button.comp-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .composer button.comp-send, .composer button.comp-send:hover:not(:disabled) { background: var(--accent-bg); color: var(--on-accent); }
