@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { centered, fitScale, zoomAt, type View } from '../../core/imageZoom'
+import { centered, fitScale, wheelFactor, zoomAt, type View } from '../../core/imageZoom'
 import { Icon } from './Icons'
 
 type Size = { w: number; h: number }
@@ -39,7 +39,7 @@ export function ImageViewer({ src, alt, onError }: { src: string; alt: string; o
       e.preventDefault()
       const r = el.getBoundingClientRect()
       fitMode.current = false
-      setView((v) => v && zoomAt(v, Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top))
+      setView((v) => v && zoomAt(v, wheelFactor(e.deltaY), e.clientX - r.left, e.clientY - r.top))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)

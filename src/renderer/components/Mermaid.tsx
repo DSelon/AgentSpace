@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { wheelFactor, zoomAt, type View } from '../../core/imageZoom'
 import { escapeHtml, sanitizeSvg } from '../markdown'
 import { mermaidLoadError } from '../mermaidError'
 
@@ -61,6 +62,28 @@ export function renderMermaidBlocks(blocks: HTMLElement[], dark: boolean, alive:
   })
 }
 
+/** 확대 창: 휠 Up은 확대, Down은 축소(커서 위치 기준) */
+function MermaidZoom({ html }: { html: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [view, setView] = useState<View>({ s: 1, x: 0, y: 0 })
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const onWheel = (e: WheelEvent): void => {
+      e.preventDefault()
+      const r = el.getBoundingClientRect()
+      setView((v) => zoomAt(v, wheelFactor(e.deltaY), e.clientX - r.left, e.clientY - r.top))
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+  return (
+    <div ref={box} className="mermaid-zoom" onClick={(e) => e.stopPropagation()}>
+      <div className="mermaid-zoom-body" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }} dangerouslySetInnerHTML={{ __html: html }} />
+    </div>
+  )
+}
+
 /** 카드의 확대/코드 보기 버튼 처리. 확대 창(modal)은 호출한 쪽이 그린다. 버튼을 눌렀으면 true를 돌려준다. */
 export function useMermaidCards(): { onCardClick(e: MouseEvent): boolean; modal: ReactNode } {
   const [zoom, setZoom] = useState<string>()
@@ -82,7 +105,7 @@ export function useMermaidCards(): { onCardClick(e: MouseEvent): boolean; modal:
   }
   const modal = zoom !== undefined && (
     <div className="backdrop" onClick={() => setZoom(undefined)}>
-      <div className="mermaid-zoom" onClick={(e) => e.stopPropagation()} dangerouslySetInnerHTML={{ __html: zoom }} />
+      <MermaidZoom html={zoom} />
     </div>
   )
   return { onCardClick, modal }

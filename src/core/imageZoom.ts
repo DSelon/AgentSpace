@@ -28,3 +28,6 @@ export function zoomAt(v: View, factor: number, px: number, py: number): View {
   const k = s / v.s
   return { s, x: px - (px - v.x) * k, y: py - (py - v.y) * k }
 }
+
+/** 휠 한 번(deltaY)의 배율 변화: 위로(deltaY<0)는 확대, 아래로는 축소 */
+export const wheelFactor = (deltaY: number): number => Math.exp(-deltaY * 0.0015)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { centered, fitScale, MAX_ZOOM, zoomAt } from './imageZoom'
+import { centered, fitScale, MAX_ZOOM, wheelFactor, zoomAt } from './imageZoom'
 
 describe('imageZoom', () => {
   it('맞춤 배율은 영역에 들어오게 줄이고 작은 이미지는 키우지 않는다', () => {
@@ -14,4 +14,9 @@ describe('imageZoom', () => {
     expect((70 - z.y) / z.s).toBeCloseTo((70 - v.y) / v.s)
   })
   it('배율은 한도를 넘지 않는다', () => expect(zoomAt({ s: MAX_ZOOM, x: 0, y: 0 }, 2, 0, 0).s).toBe(MAX_ZOOM))
+  it('휠 Up(deltaY<0)은 확대, Down은 축소', () => {
+    expect(wheelFactor(-100)).toBeGreaterThan(1)
+    expect(wheelFactor(100)).toBeLessThan(1)
+    expect(zoomAt({ s: 1, x: 0, y: 0 }, wheelFactor(100), 10, 10).s).toBeLessThan(1)
+  })
 })
