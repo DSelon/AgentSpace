@@ -68,7 +68,7 @@ interface Session {
   dirs: Set<string>
 }
 
-const CLIENT_VERSION = '1.3.1'
+const CLIENT_VERSION = '1.4.0'
 const MAX_TIMER_MS = 2 ** 31 - 1
 const START_STAGGER_MS = 150
 const INTERRUPT_GRACE_MS = 8000
