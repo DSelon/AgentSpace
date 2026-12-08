@@ -562,7 +562,7 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .md .mermaid-code { display: none; margin: 0; }
 .md .mermaid-card.show-code .mermaid-block { display: none; }
 .md .mermaid-card.show-code .mermaid-code { display: block; }
-.mermaid-zoom { position: relative; width: 96vw; height: 94vh; overflow: hidden; cursor: grab; touch-action: none; background: var(--panel); border: 1px solid var(--border-faint); border-radius: 16px; box-shadow: 0 16px 48px var(--shadow); }
+.mermaid-zoom { position: relative; width: 92vw; height: 90vh; overflow: hidden; cursor: grab; touch-action: none; background: var(--panel); border: 1px solid var(--border-faint); border-radius: 16px; box-shadow: 0 16px 48px var(--shadow); }
 .mermaid-zoom.dragging { cursor: grabbing; }
 .mermaid-zoom-body { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .mermaid-zoom svg { display: block; width: 100% !important; height: 100% !important; max-width: none !important; user-select: none; }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { centered, fitScale, wheelFactor, zoomAt, type View } from '../../core/imageZoom'
+import { Icon } from './Icons'
 import { escapeHtml, sanitizeSvg } from '../markdown'
 import { mermaidLoadError } from '../mermaidError'
 
@@ -67,7 +68,7 @@ const ZOOM_FIT_MAX = 2
 type Size = { w: number; h: number }
 
 /** 확대 창: 처음엔 도식 전체가 보이게 맞추고, 휠 Up은 확대·Down은 축소(커서 기준), 드래그로 이동, 더블클릭으로 맞춤 복귀 */
-function MermaidZoom({ html }: { html: string }) {
+function MermaidZoom({ html, onClose }: { html: string; onClose(): void }) {
   const box = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const [nat, setNat] = useState<Size>()
@@ -114,13 +115,14 @@ function MermaidZoom({ html }: { html: string }) {
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
 
+  const onBar = (e: { target: EventTarget }): boolean => (e.target as HTMLElement).closest('.lightbox-close') !== null
   return (
     <div
       ref={box}
       className={dragging ? 'mermaid-zoom dragging' : 'mermaid-zoom'}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => {
-        if (e.button !== 0 || !view) return
+        if (e.button !== 0 || !view || onBar(e)) return
         e.currentTarget.setPointerCapture(e.pointerId)
         drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }
         setDragging(true)
@@ -137,8 +139,9 @@ function MermaidZoom({ html }: { html: string }) {
           setDragging(false)
         }
       }}
-      onDoubleClick={() => nat && fit(nat)}
+      onDoubleClick={(e) => !onBar(e) && nat && fit(nat)}
     >
+      <button className="icon-btn lightbox-close" title="닫기" aria-label="닫기" onClick={onClose}><Icon name="close" size={14} /></button>
       <div
         ref={body}
         className="mermaid-zoom-body"
@@ -170,7 +173,7 @@ export function useMermaidCards(): { onCardClick(e: MouseEvent): boolean; modal:
   }
   const modal = zoom !== undefined && (
     <div className="backdrop" onClick={() => setZoom(undefined)}>
-      <MermaidZoom html={zoom} />
+      <MermaidZoom html={zoom} onClose={() => setZoom(undefined)} />
     </div>
   )
   return { onCardClick, modal }
