@@ -6,6 +6,10 @@ describe('imageZoom', () => {
     expect(fitScale({ w: 400, h: 300 }, { w: 800, h: 300 })).toBe(0.5)
     expect(fitScale({ w: 400, h: 300 }, { w: 100, h: 50 })).toBe(1)
   })
+  it('맞춤 배율 상한을 지정하면 작은 이미지를 그만큼까지 키운다', () => {
+    expect(fitScale({ w: 400, h: 300 }, { w: 100, h: 50 }, 2)).toBe(2)
+    expect(fitScale({ w: 400, h: 300 }, { w: 1600, h: 100 }, 2)).toBe(0.25)
+  })
   it('가운데 배치', () => expect(centered({ w: 400, h: 300 }, { w: 200, h: 100 }, 1)).toEqual({ s: 1, x: 100, y: 100 }))
   it('커서 아래 이미지 지점이 확대 뒤에도 그대로다', () => {
     const v = { s: 1, x: 50, y: 20 }

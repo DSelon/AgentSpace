@@ -11,10 +11,10 @@ export const MAX_ZOOM = 32
 
 const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n))
 
-/** 이미지 전체가 영역 안에 들어오는 배율(커지지는 않는다) */
-export function fitScale(box: { w: number; h: number }, img: { w: number; h: number }): number {
+/** 이미지 전체가 영역 안에 들어오는 배율(max를 넘게 키우지는 않는다, 기본 1) */
+export function fitScale(box: { w: number; h: number }, img: { w: number; h: number }, max = 1): number {
   if (img.w <= 0 || img.h <= 0 || box.w <= 0 || box.h <= 0) return 1
-  return Math.min(1, box.w / img.w, box.h / img.h)
+  return Math.min(max, box.w / img.w, box.h / img.h)
 }
 
 /** 배율 s로 영역 가운데에 놓은 보기 */

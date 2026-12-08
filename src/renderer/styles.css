@@ -562,9 +562,10 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .md .mermaid-code { display: none; margin: 0; }
 .md .mermaid-card.show-code .mermaid-block { display: none; }
 .md .mermaid-card.show-code .mermaid-code { display: block; }
-.mermaid-zoom { width: min(1100px, 94vw); max-height: 90vh; overflow: hidden; background: var(--panel); border: 1px solid var(--border-faint); border-radius: 16px; padding: 28px; box-shadow: 0 16px 48px var(--shadow); }
-.mermaid-zoom-body { transform-origin: 0 0; }
-.mermaid-zoom svg { display: block; margin: 0 auto; width: min(100%, 760px); max-width: none; height: auto; }
+.mermaid-zoom { position: relative; width: 96vw; height: 94vh; overflow: hidden; cursor: grab; touch-action: none; background: var(--panel); border: 1px solid var(--border-faint); border-radius: 16px; box-shadow: 0 16px 48px var(--shadow); }
+.mermaid-zoom.dragging { cursor: grabbing; }
+.mermaid-zoom-body { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.mermaid-zoom svg { display: block; width: 100% !important; height: 100% !important; max-width: none !important; user-select: none; }
 .md pre.mermaid-src { color: var(--muted); }
 .md .mermaid-error { color: var(--err); font-size: 12px; margin-bottom: 6px; }
 .hljs { color: var(--hl-text); }
