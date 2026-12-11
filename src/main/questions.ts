@@ -22,6 +22,11 @@ export function answerText(questions: QuestionItem[], answer: QuestionAnswer): s
   return questions.map((q, i) => `${q.question} → ${picks[i]}`).join('\n')
 }
 
+/** 질문 내용을 대화에 남길 글로. 질문이 여럿이면 줄마다 */
+export function questionText(questions: QuestionItem[]): string {
+  return questions.map((q) => q.question).join('\n')
+}
+
 /** AskUserQuestion 입력에서 화면에 보일 질문 목록을 뽑는다. 형식이 맞지 않는 항목은 버린다 */
 export function parseQuestions(input: Record<string, unknown>): QuestionItem[] {
   const raw = Array.isArray(input.questions) ? (input.questions as unknown[]) : []
@@ -45,7 +50,9 @@ export class QuestionQueue {
   constructor(
     private onChange: (agentId: string) => void,
     /** 사용자가 답하거나 건너뛰었을 때(중단·종료로 정리된 경우는 아님). sub: 서브에이전트가 한 질문이면 그 id */
-    private onAnswered: (agentId: string, text: string, sub?: string) => void = () => undefined
+    private onAnswered: (agentId: string, text: string, sub?: string) => void = () => undefined,
+    /** 유효한 질문이 대기열에 들어갔을 때. sub: 서브에이전트가 한 질문이면 그 id */
+    private onAsked: (agentId: string, text: string, sub?: string) => void = () => undefined
   ) {}
 
   list(agentId: string): QuestionRequest[] {
@@ -67,6 +74,7 @@ export class QuestionQueue {
       list.push(entry)
       this.map.set(agentId, list)
       opts.signal?.addEventListener('abort', () => this.settle(agentId, entry, { behavior: 'deny', message: SKIP_MESSAGE }), { once: true })
+      this.onAsked(agentId, questionText(questions), opts.sub)
       this.onChange(agentId)
     })
   }

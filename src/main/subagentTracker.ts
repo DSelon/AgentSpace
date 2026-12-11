@@ -198,6 +198,11 @@ export class SubagentTracker {
     this.addItem(subId, 'user', text)
   }
 
+  /** 서브에이전트 대화에 에이전트 말풍선 한 줄(질문 내용) */
+  agentItem(subId: string, text: string): void {
+    this.addItem(subId, 'assistant', text)
+  }
+
   /** 서브에이전트 id의 대화에 한 줄을 넣어 알린다. echo: 받는 쪽 사본이 돌아오면 한 번만 보이도록 본문을 기억한다 */
   private addItem(id: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string, echo = false): void {
     const list = this.subItems.get(id) ?? []

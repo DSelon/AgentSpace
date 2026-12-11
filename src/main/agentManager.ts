@@ -106,6 +106,11 @@ export class AgentManager {
     (id, text, sub) => {
       if (sub && this.subs.list(id).some((x) => x.id === sub)) this.subs.userItem(sub, text)
       else this.item(this.locate(id), 'user', text)
+    },
+    // 질문 내용을 에이전트 말풍선으로 남긴다(답 말풍선보다 먼저)
+    (id, text, sub) => {
+      if (sub && this.subs.list(id).some((x) => x.id === sub)) this.subs.agentItem(sub, text)
+      else this.item(this.locate(id), 'assistant', text)
     }
   )
 

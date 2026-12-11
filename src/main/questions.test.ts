@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { QuestionQueue, SKIPPED_TEXT, answerText, parseQuestions } from './questions'
+import { QuestionQueue, SKIPPED_TEXT, answerText, parseQuestions, questionText } from './questions'
 
 const input = {
   questions: [
@@ -65,5 +65,29 @@ describe('답 말풍선', () => {
     void q.request('a', input)
     q.clear('a')
     expect(onAnswered).not.toHaveBeenCalled()
+  })
+})
+
+describe('질문 말풍선', () => {
+  it('질문 문구를 줄마다 잇는다', () => {
+    const qs = parseQuestions(input)
+    expect(questionText(qs)).toBe('무엇이 좋나요?\n무엇을 켤까요?')
+    expect(questionText(qs.slice(0, 1))).toBe('무엇이 좋나요?')
+  })
+  it('유효한 질문이 들어갈 때 답보다 먼저 onAsked가 글과 서브 id로 호출된다', () => {
+    const got: unknown[] = []
+    const q = new QuestionQueue(() => undefined, (a, t) => got.push(['답', a, t]), (a, t, s) => got.push(['질문', a, t, s]))
+    void q.request('a', { questions: [input.questions[0]] }, { sub: 'S1' })
+    q.answer('a', q.list('a')[0].id, [['고양이']])
+    expect(got).toEqual([['질문', 'a', '무엇이 좋나요?', 'S1'], ['답', 'a', '고양이']])
+  })
+  it('형식 오류·이미 중단된 요청은 onAsked를 부르지 않는다', async () => {
+    const onAsked = vi.fn()
+    const q = new QuestionQueue(() => undefined, undefined, onAsked)
+    await q.request('a', {})
+    const ac = new AbortController()
+    ac.abort()
+    await q.request('a', input, { signal: ac.signal })
+    expect(onAsked).not.toHaveBeenCalled()
   })
 })
