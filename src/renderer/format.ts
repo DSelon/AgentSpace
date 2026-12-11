@@ -96,14 +96,16 @@ export function usageView(w: UsageWindow | undefined, now: number): UsageView {
   }
 }
 
-/** 활동 로그 6개 이벤트 유형(요구사항 문서의 기록 대상 순서) */
+/** 활동 로그 이벤트 유형(요구사항 문서의 기록 대상 순서, 폴더 생성·제거는 뒤에 붙인다) */
 export const LOG_KINDS: { kind: ActivityKind; label: string; icon: IconName }[] = [
   { kind: 'limit_reached', label: '한도 도달', icon: 'alert' },
   { kind: 'limit_reset', label: '한도 초기화', icon: 'refresh' },
   { kind: 'account_switch', label: '계정 전환', icon: 'swap' },
   { kind: 'file_created', label: '파일 생성', icon: 'filePlus' },
   { kind: 'file_modified', label: '파일 수정', icon: 'pencil' },
-  { kind: 'file_removed', label: '파일 제거', icon: 'trash' }
+  { kind: 'file_removed', label: '파일 제거', icon: 'trash' },
+  { kind: 'folder_created', label: '폴더 생성', icon: 'folderPlus' },
+  { kind: 'folder_removed', label: '폴더 제거', icon: 'trash' }
 ]
 
 /** 로그 목록 한 줄에 보이는 글. 유형은 아이콘이 나타내므로 '계정 전환: ' 같은 머리말은 줄여 좁은 칸에서 잘리지 않게 한다. */

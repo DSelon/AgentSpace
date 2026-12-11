@@ -289,6 +289,8 @@ export type ActivityKind =
   | 'file_created'
   | 'file_modified'
   | 'file_removed'
+  | 'folder_created'
+  | 'folder_removed'
 
 export interface ActivityEntry {
   id: string

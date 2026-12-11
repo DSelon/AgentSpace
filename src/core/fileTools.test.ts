@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { attributeActor } from './actor'
-import { extractToolFilePath, extractToolTarget, isFileWriteTool } from './fileTools'
+import { extractBashFolderTargets, extractToolFilePath, extractToolTarget, isFileWriteTool } from './fileTools'
 
 describe('fileTools', () => {
   it('쓰기 도구만 인식', () => {
@@ -80,5 +80,20 @@ describe('attributeActor', () => {
     const E = { agentName: 'A', sub: 'Explore' }
     expect(attributeActor(['A', 'B'], [], [E])).toEqual({ agentName: '알 수 없음' })
     expect(attributeActor([], [E, B])).toEqual({ agentName: '알 수 없음' })
+  })
+})
+
+describe('extractBashFolderTargets', () => {
+  it('mkdir/rmdir/rm/mv/cp의 경로 인자만 뽑고 플래그·변수·글롭은 버린다', () => {
+    expect(extractBashFolderTargets('mkdir -p out/a && rm -rf "old dir" ; mv a b | cat $X *.ts')).toEqual([
+      { path: 'out/a', mayNotExist: true },
+      { path: 'old dir', mayNotExist: false },
+      { path: 'a', mayNotExist: false },
+      { path: 'b', mayNotExist: false }
+    ])
+  })
+  it('다른 명령이거나 문자열이 아니면 비어 있다', () => {
+    expect(extractBashFolderTargets('ls -la')).toEqual([])
+    expect(extractBashFolderTargets(undefined)).toEqual([])
   })
 })

@@ -305,6 +305,36 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
     return { avatars, tip }
   }
 
+  /** 오른쪽 '수정' 칸: 마지막 수정 시각과 수정자(파일·폴더 공통) */
+  const lastCell = (mark: FileMark | undefined): ReactNode => {
+    const hasLast = mark?.lastBy !== undefined && mark.lastAt !== undefined
+    return (
+      <Tip
+        className="tree-right"
+        lines={hasLast ? [{ title: mark.lastBy === EXTERNAL_ACTOR ? '에이전트 밖에서 수정됨' : actorLabel({ agentName: mark.lastBy!, sub: mark.lastSub }), provider: mark.lastBy === EXTERNAL_ACTOR ? undefined : providerOf(mark.lastBy), sub: `수정 · ${formatWhen(mark.lastAt!)}` }] : []}
+      >
+        {hasLast && (
+          <>
+            <span className="ago">{formatAgo(mark.lastAt!, now)}</span>
+            {mark.lastBy === EXTERNAL_ACTOR ? (
+              <span className="worker-avatar solid"><Icon name="user" size={12} /></span>
+            ) : (
+              (() => {
+                // 서브에이전트는 목록(이번 실행)에 아직 있어야 '있음'. 끝나서 지워졌으면 저장된 이름·부모로만 표시(흐리게)
+                const found = agents.some((a) => a.name === mark.lastBy && (mark.lastSub === undefined || a.subagents.some((s) => promptSender(s, '서브에이전트') === mark.lastSub)))
+                return (
+                  <span className={found ? 'worker-avatar solid' : 'worker-avatar solid gone'}>
+                    <Initials name={mark.lastSub ?? mark.lastBy!} colorOf={mark.lastBy} />
+                  </span>
+                )
+              })()
+            )}
+          </>
+        )}
+      </Tip>
+    )
+  }
+
   let rowNo = 0 // 보이는 행 순서(줄무늬용)
   const stripe = (): string => (rowNo++ % 2 ? ' alt' : '')
   const newRow = (parent: string, depth: number): ReactNode =>
@@ -338,7 +368,8 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
     const drag = edit?.kind === 'rename' && edit.rel === n.rel ? {} : { draggable: true, onDragStart: (e: DragEvent) => dragStart(e, n), onDragEnd: dragEnd }
     if (n.isDir) {
       const open = expanded.has(n.rel)
-      const dirWork = renderWork(n.rel, [])
+      const dirMark = marks[n.rel]
+      const dirWork = renderWork(n.rel, dirMark?.workers ?? [])
       return (
         <div key={n.rel}>
           <div className={`tree-row dir${ctx}${dropDir === n.rel ? ' drop' : ''}${stripe()}`} style={indent} {...drag} onDragOver={(e) => dragOver(e, n.rel)} onDrop={(e) => drop(e, n.rel)} onClick={(e) => { if (!select(e, n.rel)) { toggle(n.rel); setClearedActive(true) } }} onContextMenu={(e) => openMenu(e, n)}>
@@ -348,7 +379,7 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
               <Icon name="folder" size={13} />
               {nameCell(n)}
             </span>
-            <span className="tree-right" />
+            {lastCell(dirMark)}
           </div>
           {open && renderNodes(n.children ?? [], depth + 1, n.rel)}
         </div>
@@ -356,7 +387,6 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
     }
     const mark = marks[n.rel]
     const fileWork = renderWork(n.rel, mark?.workers ?? [])
-    const hasLast = mark?.lastBy !== undefined && mark.lastAt !== undefined
     return (
       <div key={n.rel} className={`${n.rel === visibleActiveRel(activeRel, clearedActive) ? 'tree-row active' : 'tree-row'}${ctx}${stripe()}`} style={indent} {...drag} onDragOver={(e) => e.stopPropagation()} onClick={(e) => { if (!select(e, n.rel)) { setClearedActive(false); onOpen(n.rel) } }} onContextMenu={(e) => openMenu(e, n)} title={n.rel}>
         <Tip className="tree-left" lines={fileWork.tip}>{fileWork.avatars}</Tip>
@@ -364,29 +394,7 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
           <Icon name="file" size={13} />
           {nameCell(n)}
         </span>
-        <Tip
-          className="tree-right"
-          lines={hasLast ? [{ title: mark.lastBy === EXTERNAL_ACTOR ? '에이전트 밖에서 수정됨' : actorLabel({ agentName: mark.lastBy!, sub: mark.lastSub }), provider: mark.lastBy === EXTERNAL_ACTOR ? undefined : providerOf(mark.lastBy), sub: `수정 · ${formatWhen(mark.lastAt!)}` }] : []}
-        >
-          {hasLast && (
-            <>
-              <span className="ago">{formatAgo(mark.lastAt!, now)}</span>
-              {mark.lastBy === EXTERNAL_ACTOR ? (
-                <span className="worker-avatar solid"><Icon name="user" size={12} /></span>
-              ) : (
-                (() => {
-                  // 서브에이전트는 목록(이번 실행)에 아직 있어야 '있음'. 끝나서 지워졌으면 저장된 이름·부모로만 표시(흐리게)
-                  const found = agents.some((a) => a.name === mark.lastBy && (mark.lastSub === undefined || a.subagents.some((s) => promptSender(s, '서브에이전트') === mark.lastSub)))
-                  return (
-                    <span className={found ? 'worker-avatar solid' : 'worker-avatar solid gone'}>
-                      <Initials name={mark.lastSub ?? mark.lastBy!} colorOf={mark.lastBy} />
-                    </span>
-                  )
-                })()
-              )}
-            </>
-          )}
-        </Tip>
+        {lastCell(mark)}
       </div>
     )
   }

@@ -19,20 +19,25 @@ export function lastMarkRows(tree: FileNode[], expanded: ReadonlySet<string>, ma
   const walk = (nodes: FileNode[], collapsed: string | undefined): void => {
     for (const n of nodes) {
       if (n.isDir) {
+        // 폴더 자신의 마지막 작업(생성·이름 변경)도 파일처럼 그 행(접힌 폴더 안이면 가장 바깥 접힌 폴더 행)에 쓴다
+        add(n.rel, collapsed)
         walk(n.children ?? [], collapsed ?? (expanded.has(n.rel) ? undefined : n.rel))
         continue
       }
-      const lasts = marks[n.rel]?.lasts
-      if (!lasts?.length) continue
-      const key = collapsed ?? n.rel
-      const byAgent = rows.get(key) ?? new Map<string, LastEntry>()
-      for (const l of lasts) {
-        const key = actorKey(l)
-        const cur = byAgent.get(key)
-        if (!cur || l.at >= cur.at) byAgent.set(key, { agentName: l.agentName, ...(l.sub === undefined ? {} : { sub: l.sub }), at: l.at, rel: n.rel })
-      }
-      rows.set(key, byAgent)
+      add(n.rel, collapsed)
     }
+  }
+  const add = (rel: string, collapsed: string | undefined): void => {
+    const lasts = marks[rel]?.lasts
+    if (!lasts?.length) return
+    const row = collapsed ?? rel
+    const byAgent = rows.get(row) ?? new Map<string, LastEntry>()
+    for (const l of lasts) {
+      const key = actorKey(l)
+      const cur = byAgent.get(key)
+      if (!cur || l.at >= cur.at) byAgent.set(key, { agentName: l.agentName, ...(l.sub === undefined ? {} : { sub: l.sub }), at: l.at, rel })
+    }
+    rows.set(row, byAgent)
   }
   walk(tree, undefined)
   const result = new Map<string, LastEntry[]>()

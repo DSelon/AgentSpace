@@ -173,9 +173,9 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .log .kind:hover:not(:disabled), .log .kind.on { background: var(--active); }
 .log .kind.on { border-color: var(--border-strong); color: var(--accent); }
 .limit_reached { color: var(--warn); }
-.limit_reset, .file_created { color: var(--ok); }
+.limit_reset, .file_created, .folder_created { color: var(--ok); }
 .account_switch, .file_modified { color: var(--accent); }
-.file_removed { color: var(--err); }
+.file_removed, .folder_removed { color: var(--err); }
 .log .kind:not(.on) { opacity: 0.65; }
 .log .kind { gap: 3px; color: var(--muted); }
 .log-time { color: var(--muted); font-variant-numeric: tabular-nums; }

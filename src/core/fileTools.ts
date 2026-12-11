@@ -42,3 +42,32 @@ export function extractToolFilePath(toolName: string, toolInput: unknown): strin
   const value = (toolInput as Record<string, unknown>)[FILE_TOOL_FIELDS[toolName]]
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
+
+const BASH_FOLDER_CMDS = new Set(['mkdir', 'rmdir', 'rm', 'mv', 'cp'])
+
+/** 셸 명령 한 조각을 따옴표를 지켜 낱말로 나눈다(변수·글롭·리다이렉션은 해석하지 않는다) */
+function shellWords(segment: string): string[] {
+  const words: string[] = []
+  const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g
+  for (let m = re.exec(segment); m; m = re.exec(segment)) words.push(m[1] ?? m[2] ?? m[3])
+  return words
+}
+
+/**
+ * Bash 명령(mkdir/rmdir/rm/mv/cp)이 건드릴 폴더 후보 경로들. `;` `&&` `||` `|`로 이은 명령을 각각 본다.
+ * 플래그와 변수·글롭이 든 낱말은 버린다. 실제로 폴더인지는 호출 측이 확인한다(mkdir은 아직 없는 경로도 대상).
+ */
+export function extractBashFolderTargets(command: unknown): { path: string; mayNotExist: boolean }[] {
+  if (typeof command !== 'string') return []
+  const out: { path: string; mayNotExist: boolean }[] = []
+  for (const seg of command.split(/&&|\|\||;|\||\n/)) {
+    const words = shellWords(seg.trim())
+    const name = words[0]
+    if (!name || !BASH_FOLDER_CMDS.has(name)) continue
+    for (const w of words.slice(1)) {
+      if (w.startsWith('-') || /[$*?`<>(){}[\]]/.test(w)) continue
+      out.push({ path: w, mayNotExist: name === 'mkdir' || name === 'rmdir' })
+    }
+  }
+  return out
+}

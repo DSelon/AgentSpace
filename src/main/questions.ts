@@ -4,12 +4,23 @@ import type { QuestionAnswer, QuestionItem, QuestionRequest } from '../shared/ty
 interface Entry {
   req: QuestionRequest
   input: Record<string, unknown>
+  /** 서브에이전트가 한 질문이면 그 서브에이전트 id */
+  sub?: string
   /** 질문 문구 -> 선택지 preview(있는 것만) */
   previews: Map<string, Map<string, string>>
   resolve(r: PermissionResult): void
 }
 
 const SKIP_MESSAGE = '사용자가 질문을 건너뛰었습니다.'
+/** 건너뛰었을 때 대화에 남기는 사용자 말풍선 */
+export const SKIPPED_TEXT = '질문을 건너뛰었습니다.'
+
+/** 사용자가 고른 답을 대화에 남길 글로. 질문이 하나면 답만, 여럿이면 줄마다 '질문 → 답' */
+export function answerText(questions: QuestionItem[], answer: QuestionAnswer): string {
+  const picks = questions.map((_, i) => (answer?.[i] ?? []).filter((s) => s.trim() !== '').join(', '))
+  if (questions.length === 1) return picks[0]
+  return questions.map((q, i) => `${q.question} → ${picks[i]}`).join('\n')
+}
 
 /** AskUserQuestion 입력에서 화면에 보일 질문 목록을 뽑는다. 형식이 맞지 않는 항목은 버린다 */
 export function parseQuestions(input: Record<string, unknown>): QuestionItem[] {
@@ -31,13 +42,17 @@ export function parseQuestions(input: Record<string, unknown>): QuestionItem[] {
 export class QuestionQueue {
   private map = new Map<string, Entry[]>()
   private seq = 0
-  constructor(private onChange: (agentId: string) => void) {}
+  constructor(
+    private onChange: (agentId: string) => void,
+    /** 사용자가 답하거나 건너뛰었을 때(중단·종료로 정리된 경우는 아님). sub: 서브에이전트가 한 질문이면 그 id */
+    private onAnswered: (agentId: string, text: string, sub?: string) => void = () => undefined
+  ) {}
 
   list(agentId: string): QuestionRequest[] {
     return (this.map.get(agentId) ?? []).map((e) => e.req)
   }
 
-  request(agentId: string, input: Record<string, unknown>, opts: { signal?: AbortSignal } = {}): Promise<PermissionResult> {
+  request(agentId: string, input: Record<string, unknown>, opts: { signal?: AbortSignal; sub?: string } = {}): Promise<PermissionResult> {
     return new Promise((resolve) => {
       const questions = parseQuestions(input)
       if (opts.signal?.aborted || questions.length === 0) return resolve({ behavior: 'deny', message: questions.length === 0 ? '질문 형식이 올바르지 않습니다.' : SKIP_MESSAGE })
@@ -47,7 +62,7 @@ export class QuestionQueue {
         for (const op of q.options ?? []) if (typeof op?.preview === 'string') m.set(op.label, op.preview)
         if (m.size > 0) previews.set(q.question, m)
       }
-      const entry: Entry = { req: { id: `${agentId}:q${++this.seq}`, questions }, input, previews, resolve }
+      const entry: Entry = { req: { id: `${agentId}:q${++this.seq}`, questions }, input, previews, resolve, ...(opts.sub ? { sub: opts.sub } : {}) }
       const list = this.map.get(agentId) ?? []
       list.push(entry)
       this.map.set(agentId, list)
@@ -62,6 +77,7 @@ export class QuestionQueue {
     if (!entry) return false
     if (!answer) {
       this.settle(agentId, entry, { behavior: 'deny', message: SKIP_MESSAGE })
+      this.onAnswered(agentId, SKIPPED_TEXT, entry.sub)
       return true
     }
     const answers: Record<string, string> = {}
@@ -73,6 +89,7 @@ export class QuestionQueue {
       if (pv !== undefined) annotations[q.question] = { preview: pv }
     })
     this.settle(agentId, entry, { behavior: 'allow', updatedInput: { ...entry.input, answers, ...(Object.keys(annotations).length > 0 ? { annotations } : {}) } })
+    this.onAnswered(agentId, answerText(entry.req.questions, answer), entry.sub)
     return true
   }
 

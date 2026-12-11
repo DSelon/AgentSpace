@@ -97,10 +97,17 @@ export class AgentManager {
     this.notify.snapshot()
   })
   /** 질문 도구(AskUserQuestion) 대기열. 대기 중이면 승인과 같이 '대기 중' 표시 */
-  private questions = new QuestionQueue((id) => {
-    this.setAwaiting(id, this.approvals.list(id).length > 0 || this.questions.list(id).length > 0)
-    this.notify.snapshot()
-  })
+  private questions = new QuestionQueue(
+    (id) => {
+      this.setAwaiting(id, this.approvals.list(id).length > 0 || this.questions.list(id).length > 0)
+      this.notify.snapshot()
+    },
+    // 사용자가 고른 답(또는 건너뛰기)을 사용자 말풍선으로 남긴다. 서브에이전트가 한 질문이면 그 서브 대화에 남긴다
+    (id, text, sub) => {
+      if (sub && this.subs.list(id).some((x) => x.id === sub)) this.subs.userItem(sub, text)
+      else this.item(this.locate(id), 'user', text)
+    }
+  )
 
   /** Codex가 제공하는 모델 목록(model/list). 비어 있으면 서버 기본값만 쓴다 */
   private codexModels: CodexModelInfo[] = []
@@ -317,7 +324,7 @@ export class AgentManager {
         tool === CLAUDE_BRIDGE_TOOL || tool === CLAUDE_LIST_TOOL
           ? { behavior: 'allow', updatedInput: input }
           : tool === 'AskUserQuestion'
-            ? this.questions.request(agent.id, input, { signal: o.signal })
+            ? this.questions.request(agent.id, input, { signal: o.signal, sub: o.agentID })
             : this.approvals.request(agent.id, tool, input, { signal: o.signal, suggestions: o.suggestions }),
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       abortController: abort,

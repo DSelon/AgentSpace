@@ -486,3 +486,95 @@ describe('FileService.readChatImage', () => {
     expect(await service.readImage(project, 'x.md', 'img dir/p.png')).toBe('data:image/png;base64,AQID')
   })
 })
+
+describe('FileService 폴더 변경 감시', () => {
+  let project: string
+  let store: { data: { marks: Record<string, Record<string, { lastBy?: string }>> }; addLog: ReturnType<typeof vi.fn> }
+  let service: FileService
+  let onFilesChange: ReturnType<typeof vi.fn<() => void>>
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const texts = (): string[] => store.addLog.mock.calls.map((c) => c[1].text as string)
+  const p = (...s: string[]): string => path.join(project, ...s)
+
+  beforeEach(() => {
+    project = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-dirwatch-'))
+    fs.mkdirSync(p('empty'))
+    fs.mkdirSync(p('full', 'inner'), { recursive: true })
+    fs.writeFileSync(p('full', 'inner', 'a.txt'), 'x')
+    fs.writeFileSync(p('full', 'b.txt'), 'x')
+    store = { data: { marks: {} }, addLog: vi.fn() }
+    onFilesChange = vi.fn()
+    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange, runningAgentNames: () => ['A'] })
+  })
+  afterEach(() => {
+    service.stopWatch()
+    fs.rmSync(project, { recursive: true, force: true })
+  })
+
+  it('빈 폴더를 제거하면 트리를 다시 읽도록 알리고 폴더 제거를 기록한다(파일이 없어도)', async () => {
+    await service.startWatch(project)
+    fs.rmdirSync(p('empty'))
+    await wait(1000)
+    expect(onFilesChange).toHaveBeenCalled()
+    expect(texts()).toEqual(['폴더 제거: empty'])
+    expect(store.addLog.mock.calls[0][1]).toMatchObject({ kind: 'folder_removed', agentName: 'A' })
+  })
+
+  it('빈 폴더를 만들면 알리고 폴더 생성을 기록하며 수정자 표시를 남긴다', async () => {
+    await service.startWatch(project)
+    fs.mkdirSync(p('made'))
+    await wait(1000)
+    expect(onFilesChange).toHaveBeenCalled()
+    expect(texts()).toEqual(['폴더 생성: made'])
+    expect(store.data.marks[project].made.lastBy).toBe('A')
+  })
+
+  it('안에 파일이 있는 폴더를 지워도 폴더 하나만 기록한다(파일·하위 폴더 기록 없음)', async () => {
+    await service.startWatch(project)
+    fs.rmSync(p('full'), { recursive: true })
+    await wait(1000)
+    expect(texts()).toEqual(['폴더 제거: full'])
+    expect(onFilesChange).toHaveBeenCalled()
+  })
+
+  it('중첩 폴더를 한 번에 만들면 가장 위 폴더 하나만 기록하고, 폴더 이름 변경은 제거+생성이다', async () => {
+    await service.startWatch(project)
+    fs.mkdirSync(p('x', 'y', 'z'), { recursive: true })
+    await wait(1000)
+    expect(texts()).toEqual(['폴더 생성: x'])
+    store.addLog.mockClear()
+    fs.renameSync(p('empty'), p('renamed'))
+    await wait(1000)
+    expect(texts().sort()).toEqual(['폴더 생성: renamed', '폴더 제거: empty'])
+  })
+
+  it('이미 알던 폴더 안 파일이 고쳐져도 폴더 기록은 없다', async () => {
+    await service.startWatch(project)
+    fs.writeFileSync(p('full', 'b.txt'), 'y')
+    await wait(1000)
+    expect(texts()).toEqual(['파일 수정: full/b.txt'])
+  })
+
+  it('앱 UI 폴더 생성·이름 변경·삭제를 기록하고 감시기가 중복 기록하지 않는다', async () => {
+    await service.startWatch(project)
+    await service.createEntry(project, '', 'ui', true)
+    await service.renameEntry(project, 'ui', 'ui2')
+    await service.deleteEntry(project, 'ui2', true)
+    await wait(1000)
+    expect(texts()).toEqual(['폴더 생성: ui', '폴더 제거: ui', '폴더 생성: ui2', '폴더 제거: ui2'])
+  })
+
+  it('Bash의 폴더 명령은 도구 호출 동안 그 폴더를 작업 중으로 표시하고 기록은 감시기만 남긴다', async () => {
+    await service.startWatch(project)
+    service.onToolStart(project, { id: 'a', name: 'A' }, 'Bash', { command: 'mkdir newd && rm -r empty && rm a.txt' }, 't1')
+    expect(Object.keys(service.marks(project)).sort()).toEqual(['empty', 'newd'])
+    expect(service.marks(project).newd.workers).toEqual([{ agentName: 'A' }])
+    fs.mkdirSync(p('newd'))
+    fs.rmdirSync(p('empty'))
+    service.onToolEnd('t1', true)
+    await wait(1000)
+    expect(texts().sort()).toEqual(['폴더 생성: newd', '폴더 제거: empty'])
+    await wait(1200)
+    expect(service.marks(project).newd.workers).toEqual([])
+  })
+})

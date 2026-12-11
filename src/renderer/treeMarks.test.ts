@@ -38,3 +38,11 @@ describe('lastMarkRows', () => {
     expect(rows.get('src/b.ts')).toEqual([{ agentName: 'A', at: 1, rel: 'src/b.ts' }, { agentName: 'A', sub: 'Explore', at: 2, rel: 'src/b.ts' }])
   })
 })
+
+describe('lastMarkRows 폴더 자신의 표시', () => {
+  it('폴더의 마지막 작업은 그 폴더 행에, 접힌 폴더 안이면 가장 바깥 접힌 폴더 행에 쓴다', () => {
+    expect([...lastMarkRows(tree, new Set(['src']), { 'src/ui': mark('A', 1) }).keys()]).toEqual(['src/ui'])
+    expect([...lastMarkRows(tree, new Set(), { 'src/ui': mark('A', 1) }).keys()]).toEqual(['src'])
+    expect(lastMarkRows(tree, new Set(['src']), { src: mark('A', 1) }).get('src')).toEqual([{ agentName: 'A', at: 1, rel: 'src' }])
+  })
+})

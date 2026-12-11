@@ -43,6 +43,7 @@ describe('FileService 파일 디렉토리 편집', () => {
     expect(await service.createEntry(project, 'src', 'n.ts', false)).toBe('src/n.ts')
     expect(fs.readFileSync(p('src', 'n.ts'), 'utf-8')).toBe('')
     expect(await service.createEntry(project, '', 'newdir', true)).toBe('newdir')
+    expect(logs).toContain('폴더 생성: newdir')
     expect(fs.statSync(p('newdir')).isDirectory()).toBe(true)
     await expect(service.createEntry(project, '', 'a.txt', false)).rejects.toThrow('이미')
     expect(fs.readFileSync(p('a.txt'), 'utf-8')).toBe('A')
@@ -68,8 +69,9 @@ describe('FileService 파일 디렉토리 편집', () => {
     await expect(service.renameEntry(project, 'z.txt', 'src')).rejects.toThrow('이미')
     expect(await service.renameEntry(project, 'z.txt', 'Z.txt')).toBe('Z.txt')
     expect(fs.readdirSync(project)).toContain('Z.txt')
-    expect(logs).toContain('파일 제거: dir/sub/c.md')
-    expect(logs).toContain('파일 생성: dir2/sub/c.md')
+    expect(logs).toContain('폴더 제거: dir')
+    expect(logs).toContain('폴더 생성: dir2')
+    expect(logs.filter((l) => l.includes('c.md'))).toEqual([]) // 폴더 안 파일마다 기록하지 않는다
   })
 
   it('복사: 같은 폴더에 붙이면 \' 복사\' 접미, 폴더는 통째로 복사, 원본은 유지', async () => {
@@ -103,7 +105,8 @@ describe('FileService 파일 디렉토리 편집', () => {
     expect(trashed).toEqual([p('a.txt')])
     await service.deleteEntry(project, 'dir', true)
     expect(fs.existsSync(p('dir'))).toBe(false)
-    expect(logs).toContain('파일 제거: dir/sub/c.md')
+    expect(logs).toContain('폴더 제거: dir')
+    expect(logs.filter((l) => l.includes('c.md'))).toEqual([])
     const bare = new FileService({ data: { marks: {} }, addLog: () => {} } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
     await expect(bare.deleteEntry(project, 'src', false)).rejects.toThrow('휴지통')
     expect(fs.existsSync(p('src', 'b.ts'))).toBe(true)

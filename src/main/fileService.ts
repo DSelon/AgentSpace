@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { actorKey, attributeActor, isAgentActor } from '../core/actor'
-import { extractToolTarget } from '../core/fileTools'
+import { extractBashFolderTargets, extractToolTarget } from '../core/fileTools'
 import { copyName, fileLinkCandidates, isHeavyDirName, isHeavyRel, isIgnoredRel, isInside, resolveImageRel, resolveInside, toProjectRel, validateEntryName } from '../core/paths'
 import type { Actor, ActivityKind, FileMark, FileNode, FileReadResult } from '../shared/types'
 import { normalizeMarks, setLastWork } from './marks'
@@ -32,10 +32,12 @@ const isSubagentLaunch = (toolName: string): boolean => toolName === 'Agent' || 
 /** 도구 호출이 끝나도 '작업 중' 표시를 최소 이만큼은 유지한다(읽기는 수 ms에 끝나 상태 알림(80ms 병합)에 잡히지 않기 때문) */
 const MIN_SHOW_MS = 1500
 
-const LOG_TEXT: Record<'file_created' | 'file_modified' | 'file_removed', string> = {
+const LOG_TEXT: Record<'file_created' | 'file_modified' | 'file_removed' | 'folder_created' | 'folder_removed', string> = {
   file_created: '파일 생성',
   file_modified: '파일 수정',
-  file_removed: '파일 제거'
+  file_removed: '파일 제거',
+  folder_created: '폴더 생성',
+  folder_removed: '폴더 제거'
 }
 
 interface PendingTool {
@@ -50,6 +52,8 @@ interface PendingTool {
   startedAt: number
   /** 호출은 끝났지만 최소 표시 시간 때문에 표시만 남아 있는 상태 */
   ended?: boolean
+  /** Bash 명령이 건드리는 폴더. 표시만 하고 생성·제거 기록은 감시기가 남긴다 */
+  folder?: boolean
 }
 
 /**
@@ -92,6 +96,8 @@ export class FileService {
   private watcher: fs.FSWatcher | undefined
   private watchedRoot: string | undefined
   private known = new Set<string>()
+  /** 알고 있는 폴더(빈 폴더 포함). known은 파일만 담는다 */
+  private knownDirs = new Set<string>()
   private suppressUntil = new Map<string, number>()
   private debounce = new Map<string, NodeJS.Timeout>()
   private pending = new Map<string, PendingTool>()
@@ -358,13 +364,28 @@ export class FileService {
 
   private static readonly USER: Actor = { agentName: '사용자' }
 
-  /** 경로(rel)가 가리키는 항목 아래의 파일들을 {rel}로. 파일이면 자신 하나 */
-  private filesUnder(abs: string, rel: string): string[] {
-    if (isHeavyRel(rel)) return [] // node_modules·.git 안은 파일마다 이력을 남기지 않는다(수만 개, 감시도 무시)
+  /** 경로(rel)가 가리키는 항목 아래의 파일들과 폴더들(자신 포함)을 {rel}로. 파일이면 자신 하나 */
+  private entriesUnder(abs: string, rel: string, top = true): { files: string[]; dirs: string[] } {
+    const none = { files: [], dirs: [] }
     const stat = fs.lstatSync(abs, { throwIfNoEntry: false })
-    if (!stat) return []
-    if (!stat.isDirectory()) return [rel]
-    return fs.readdirSync(abs).flatMap((n) => this.filesUnder(path.join(abs, n), `${rel}/${n}`))
+    if (!stat) return none
+    if (!stat.isDirectory()) return isHeavyRel(rel) ? none : { files: [rel], dirs: [] }
+    if (isHeavyRel(rel) && !top) return none // node_modules·.git 안은 항목마다 이력을 남기지 않는다(수만 개, 감시도 무시)
+    const out = { files: [] as string[], dirs: [rel] }
+    if (isHeavyRel(rel)) return out
+    for (const n of fs.readdirSync(abs)) {
+      const sub = this.entriesUnder(path.join(abs, n), `${rel}/${n}`, false)
+      out.files.push(...sub.files)
+      out.dirs.push(...sub.dirs)
+    }
+    return out
+  }
+
+  /** 감시 중인 프로젝트이면 파일·폴더를 아는 목록에 넣는다(이미 기록한 변경을 감시기가 다시 새 것으로 보지 않게) */
+  private track(project: string, files: string[], dirs: string[]): void {
+    if (this.watchedRoot !== project) return
+    for (const f of files) this.known.add(f)
+    for (const d of dirs) this.knownDirs.add(d)
   }
 
   private exists(abs: string): boolean {
@@ -385,8 +406,10 @@ export class FileService {
     const abs = await this.entryAbs(project, rel)
     if (this.exists(abs)) throw new Error(`'${name}' 이름이 이미 있습니다.`)
     this.suppress(rel)
-    if (isDir) await fs.promises.mkdir(abs)
-    else {
+    if (isDir) {
+      await fs.promises.mkdir(abs)
+      this.recordChange(project, rel, 'folder_created', FileService.USER)
+    } else {
       await fs.promises.writeFile(abs, '', { flag: 'wx' })
       this.recordChange(project, rel, 'file_created', FileService.USER)
     }
@@ -427,31 +450,41 @@ export class FileService {
 
   /** from을 to로 옮기거나(keepSource가 아니면) 복사하고, 영향 받은 파일을 활동 로그·감시 억제에 반영한다 */
   private async relocate(project: string, srcRel: string, destRel: string, srcAbs: string, destAbs: string, op: (from: string, to: string) => Promise<void>, keepSource = false): Promise<void> {
-    const before = this.filesUnder(srcAbs, srcRel)
+    const before = this.entriesUnder(srcAbs, srcRel)
+    const isDir = before.dirs.includes(srcRel)
     this.suppress(srcRel)
     this.suppress(destRel)
-    for (const f of before) {
+    for (const f of [...before.files, ...before.dirs]) {
       this.suppress(f)
       this.suppress(destRel + f.slice(srcRel.length))
     }
     await op(srcAbs, destAbs)
-    if (!keepSource) for (const f of before) this.recordChange(project, f, 'file_removed', FileService.USER)
-    for (const f of before) this.recordChange(project, destRel + f.slice(srcRel.length), 'file_created', FileService.USER)
+    if (isDir) {
+      // 폴더는 폴더 하나로만 기록한다(안의 파일마다 기록하면 로그가 같은 일로 가득 찬다)
+      if (!keepSource) this.recordChange(project, srcRel, 'folder_removed', FileService.USER)
+      this.recordChange(project, destRel, 'folder_created', FileService.USER)
+      this.track(project, before.files.map((f) => destRel + f.slice(srcRel.length)), before.dirs.map((d) => destRel + d.slice(srcRel.length)))
+    } else {
+      if (!keepSource) for (const f of before.files) this.recordChange(project, f, 'file_removed', FileService.USER)
+      for (const f of before.files) this.recordChange(project, destRel + f.slice(srcRel.length), 'file_created', FileService.USER)
+    }
     this.hooks.onFilesChange()
   }
 
   async deleteEntry(project: string, rel: string, permanent: boolean): Promise<void> {
     const abs = await this.entryAbs(project, rel, true)
     if (!this.exists(abs)) throw new Error('이미 없는 항목입니다.')
-    const before = this.filesUnder(abs, rel)
+    const before = this.entriesUnder(abs, rel)
+    const isDir = before.dirs.includes(rel)
     this.suppress(rel)
-    for (const f of before) this.suppress(f)
+    for (const f of [...before.files, ...before.dirs]) this.suppress(f)
     if (permanent) await removeSafe(abs)
     else {
       if (!this.hooks.trashItem) throw new Error('휴지통을 사용할 수 없습니다.')
       await this.hooks.trashItem(abs)
     }
-    for (const f of before) this.recordChange(project, f, 'file_removed', FileService.USER)
+    if (isDir) this.recordChange(project, rel, 'folder_removed', FileService.USER)
+    else for (const f of before.files) this.recordChange(project, f, 'file_removed', FileService.USER)
     this.hooks.onFilesChange()
   }
 
@@ -498,6 +531,7 @@ export class FileService {
       this.callers.set(toolUseId, { project, actor })
       this.touch(project, actor)
     }
+    if (toolName === 'Bash') this.startFolderTargets(project, agent, actor, sub, toolUseId, toolInput)
     const target = extractToolTarget(toolName, toolInput)
     if (!target) return
     const rel = trackedRel(project, target.path)
@@ -519,12 +553,35 @@ export class FileService {
     this.hooks.onSnapshotChange()
   }
 
+  /** Bash의 mkdir/rmdir/rm/mv/cp가 건드리는 폴더를 '작업 중'으로 표시한다(생성·제거 기록은 감시기가 남긴다) */
+  private startFolderTargets(project: string, agent: { id: string; name: string }, actor: Actor, sub: string | undefined, toolUseId: string, toolInput: unknown): void {
+    const command = typeof toolInput === 'object' && toolInput !== null ? (toolInput as Record<string, unknown>).command : undefined
+    let n = 0
+    for (const t of extractBashFolderTargets(command)) {
+      const abs = path.resolve(project, t.path)
+      const isDir = fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory() === true
+      if (!isDir && !t.mayNotExist) continue
+      const rel = trackedRel(project, abs)
+      if (!rel) continue
+      this.pending.set(`${toolUseId}#dir${n++}`, { project, rel, access: 'write', existed: isDir, agentId: agent.id, agentName: agent.name, sub, startedAt: Date.now(), folder: true })
+      setLastWork((this.store.data.marks[project] ??= {}), rel, actor, Date.now())
+    }
+    if (n > 0) this.hooks.onSnapshotChange()
+  }
+
   onToolEnd(toolUseId: string, ok: boolean): void {
     const caller = this.callers.get(toolUseId)
     if (caller) {
       this.callers.delete(toolUseId)
       this.touch(caller.project, caller.actor)
     }
+    let folderEnded = false
+    for (const [id, f] of this.pending) {
+      if (!f.folder || !id.startsWith(`${toolUseId}#dir`) || f.ended) continue
+      this.releaseAfterMinShow(id, f)
+      folderEnded = true
+    }
+    if (folderEnded) this.hooks.onSnapshotChange()
     const p = this.pending.get(toolUseId)
     if (!p || p.ended) return
     this.releaseAfterMinShow(toolUseId, p)
@@ -567,9 +624,11 @@ export class FileService {
   }
 
   private recordChange(project: string, rel: string, kind: ActivityKind, actor: Actor): void {
-    if (kind === 'file_created' && this.watchedRoot === project) this.known.add(rel)
-    if (kind === 'file_removed') {
+    if (kind === 'file_created') this.track(project, [rel], [])
+    if (kind === 'folder_created') this.track(project, [], [rel])
+    if (kind === 'file_removed' || kind === 'folder_removed') {
       delete this.store.data.marks[project]?.[rel]
+      if (kind === 'folder_removed') this.dropMarksUnder(project, rel)
     } else {
       const rec = { ...this.store.data.marks[project]?.[rel], lastBy: actor.agentName, lastAt: Date.now() }
       if (actor.sub === undefined) delete rec.lastSub
@@ -583,6 +642,12 @@ export class FileService {
     this.hooks.onSnapshotChange()
   }
 
+  /** 폴더가 사라지면 안쪽 파일·폴더의 표시도 함께 지운다(기록은 폴더 하나만 남긴다) */
+  private dropMarksUnder(project: string, rel: string): void {
+    const marks = this.store.data.marks[project]
+    if (marks) for (const k of Object.keys(marks)) if (k.startsWith(rel + '/')) delete marks[k]
+  }
+
   // ---------- 변경 감시(생성/수정/제거) ----------
 
   private suppress(rel: string): void {
@@ -594,6 +659,7 @@ export class FileService {
     this.watcher = undefined
     this.watchedRoot = undefined
     this.known.clear()
+    this.knownDirs.clear()
     for (const t of this.debounce.values()) clearTimeout(t)
     this.debounce.clear()
   }
@@ -603,15 +669,19 @@ export class FileService {
     this.stopWatch()
     this.watchedRoot = project
     const known = new Set<string>()
+    const knownDirs = new Set<string>()
     const collect = (nodes: FileNode[]): void => {
       for (const n of nodes) {
-        if (n.isDir) collect(n.children ?? [])
-        else known.add(n.rel)
+        if (n.isDir) {
+          knownDirs.add(n.rel)
+          collect(n.children ?? [])
+        } else known.add(n.rel)
       }
     }
     collect(await this.tree(project))
     if (this.watchedRoot !== project) return // 스캔 중 프로젝트가 바뀜
     this.known = known
+    this.knownDirs = knownDirs
     try {
       this.watcher = fs.watch(project, { recursive: true }, (_event, filename) => {
         if (!filename) return
@@ -640,21 +710,55 @@ export class FileService {
     } catch {
       stat = undefined
     }
-    const suppressed = (this.suppressUntil.get(rel) ?? 0) > Date.now()
+    const suppressed = (r: string): boolean => (this.suppressUntil.get(r) ?? 0) > Date.now()
     const actor = (): Actor => attributeActor(this.hooks.runningAgentNames(project), this.recentActors(project), this.hooks.runningSubagents?.(project))
 
+    if (stat) {
+      // 새로 생긴 폴더(빈 폴더 포함)와 그 안에서 처음 보이는 상위 폴더들. 가장 위의 새 폴더 하나만 기록한다
+      const dirs = stat.isDirectory() ? [...rel.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/')), rel] : rel.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))
+      const fresh = dirs.filter((d) => d !== '' && !this.knownDirs.has(d))
+      if (fresh.length > 0) {
+        for (const d of fresh) this.knownDirs.add(d)
+        // 새 폴더 안에 이미 있는 하위 폴더도 함께 등록한다(한 번에 만든 중첩 폴더는 가장 위 하나로 기록)
+        for (const d of this.entriesUnder(path.join(project, fresh[0]), fresh[0]).dirs) this.knownDirs.add(d)
+        // 이미 알던 파일이 고쳐진 것뿐이면(트리 한도로 폴더를 못 읽어 둔 경우) 새 폴더로 보지 않는다
+        if (!suppressed(fresh[0]) && (stat.isDirectory() || !this.known.has(rel))) {
+          this.recordChange(project, fresh[0], 'folder_created', actor())
+          this.hooks.onFilesChange()
+        }
+      }
+    }
     if (stat?.isFile()) {
       const isNew = !this.known.has(rel)
       this.known.add(rel)
-      if (suppressed) return
+      if (suppressed(rel)) return
       this.recordChange(project, rel, isNew ? 'file_created' : 'file_modified', actor())
       this.hooks.onFilesChange()
     } else if (!stat) {
-      const removed = [...this.known].filter((k) => k === rel || k.startsWith(rel + '/'))
-      for (const k of removed) this.known.delete(k)
-      if (suppressed) return
-      for (const k of removed) this.recordChange(project, k, 'file_removed', actor())
-      if (removed.length > 0) this.hooks.onFilesChange()
+      // 안쪽 항목의 사라짐이 먼저 와도 가장 위에서 사라진 폴더 하나로 모아 기록한다(폴더 제거를 파일마다 남기지 않는다)
+      const parts = rel.split('/')
+      let top = rel
+      for (let i = 1; i < parts.length; i++) {
+        const up = parts.slice(0, i).join('/')
+        if (this.knownDirs.has(up) && !fs.existsSync(path.join(project, up))) {
+          top = up
+          break
+        }
+      }
+      const inTop = (k: string): boolean => k === top || k.startsWith(top + '/')
+      const files = [...this.known].filter(inTop)
+      const dirs = [...this.knownDirs].filter(inTop)
+      for (const k of files) this.known.delete(k)
+      for (const k of dirs) this.knownDirs.delete(k)
+      if (files.length === 0 && dirs.length === 0) return
+      // 폴더가 사라지면 비어 있었어도 트리를 다시 읽어야 한다(예전에는 파일이 있을 때만 알렸다)
+      if (suppressed(top) || suppressed(rel)) return
+      if (dirs.includes(top)) {
+        this.recordChange(project, top, 'folder_removed', actor())
+      } else {
+        for (const k of files) this.recordChange(project, k, 'file_removed', actor())
+      }
+      this.hooks.onFilesChange()
     }
   }
 }

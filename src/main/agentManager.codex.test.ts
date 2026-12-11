@@ -161,6 +161,7 @@ describe('Codex 에이전트 생성·메시지', () => {
     const q = mgr.metas(project)[0].questions![0]
     mgr.answerQuestion(id, q.id, [['나']])
     expect((await reply).result).toEqual({ answers: { k1: { answers: ['나'] } } })
+    expect(mgr.items(id).filter((i) => i.kind === 'user').map((i) => i.text)).toEqual(['x', '나']) // 고른 답이 사용자 말풍선으로 남는다
   })
 
   it('컨텍스트 사용량을 이벤트로 받아 저장한다', async () => {

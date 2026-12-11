@@ -88,9 +88,9 @@ describe('FileService.tree: 모든 폴더·파일 표시', () => {
     const addLog = vi.fn()
     const svc = new FileService({ data: { marks: {} }, addLog } as unknown as Store, { onSnapshotChange: vi.fn(), onFilesChange: vi.fn(), runningAgentNames: () => [] })
     await svc.deleteEntry(project, 'node_modules', true)
-    expect(addLog).not.toHaveBeenCalled()
+    expect(addLog.mock.calls.map((c) => c[1].text)).toEqual(['폴더 제거: node_modules']) // 폴더 하나만
     await svc.deleteEntry(project, 'src', true)
-    expect(addLog).toHaveBeenCalledTimes(1)
+    expect(addLog.mock.calls.map((c) => c[1].text)).toEqual(['폴더 제거: node_modules', '폴더 제거: src'])
   })
 
   it('심볼릭 링크는 가리키는 대상 종류로 보이고, 끊어진 링크·프로젝트 밖 폴더는 펼치지 않는다', async () => {
