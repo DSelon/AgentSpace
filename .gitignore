@@ -7,7 +7,7 @@ graphify-out/
 
 # 에이전트 작업 환경 (비공개)
 .claude/
-source/
+guide/
 template/
 docs/
 CLAUDE.md
