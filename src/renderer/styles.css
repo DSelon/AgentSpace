@@ -137,7 +137,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 
 .log-agent .ini, .detail-meta .ini, .filter-opt .ini { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; min-width: 24px; height: 24px; padding: 0; overflow: hidden; letter-spacing: -0.5px; box-sizing: border-box; border-radius: 50%; font-weight: 600; color: var(--ini-fg, var(--accent)); background: var(--ini-bg, var(--accent-tint)); }
 .agent-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.agent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: 14px; }
+.agent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
 .agent-meta { display: flex; align-items: center; gap: 2px; margin-left: -5px; font-size: 11px; color: var(--muted); min-width: 0; }
 .chip { padding: 0 5px; gap: 3px; font-size: 11px; line-height: 17px; color: var(--muted); background: transparent; border-color: transparent; border-radius: 4px; min-width: 0; }
 .chip:hover:not(:disabled) { background: var(--active); border-color: transparent; color: var(--text); }
@@ -526,7 +526,10 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .md li::marker { color: var(--faint); }
 .md li > ul, .md li > ol { margin: 0.3em 0 0; }
 .md li:has(> input[type='checkbox']) { list-style: none; margin-left: -1.4em; }
-.md input[type='checkbox'] { margin: 0 0.5em 0 0; width: 14px; height: 14px; vertical-align: -2px; accent-color: var(--accent-bg); }
+.md input[type='checkbox'] { appearance: none; box-sizing: border-box; margin: 0 0.5em 0 0; padding: 0; width: 16px; height: 16px; vertical-align: -3px; border: 1.5px solid var(--border-strong); border-radius: 4px; background: var(--panel) center / 12px no-repeat; }
+.md input[type='checkbox']:checked { background-color: var(--panel2); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.2 6.3l2.6 2.6 5-5.6' fill='none' stroke='%23999' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.md input[type='checkbox']:not(:disabled) { cursor: pointer; }
+.md input[type='checkbox']:not(:disabled):hover { border-color: var(--muted); }
 .md strong { font-weight: 650; }
 .md a { color: var(--md-link); text-decoration: underline; text-decoration-color: var(--md-link-line); text-underline-offset: 3px; cursor: pointer; }
 .md a:hover { text-decoration-color: var(--md-link); }

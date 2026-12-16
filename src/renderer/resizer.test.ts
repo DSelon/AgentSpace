@@ -34,8 +34,8 @@ describe('입력란 스킬 색 미러', () => {
 })
 
 describe('에이전트 이름 굵기', () => {
-  it('.agent-name은 400으로 둔다(500은 Segoe UI에서 Semibold, 맑은 고딕에서 Regular로 매칭돼 한글만 가늘어 보임)', () => {
+  it('.agent-name은 600으로 둔다(500은 Segoe UI Semibold와 맑은 고딕 Regular로 갈라져 한글만 가늘어 보임)', () => {
     const rule = /\.agent-name \{([^}]*)\}/.exec(css)?.[1] ?? ''
-    expect(rule).toMatch(/font-weight: 400/)
+    expect(rule).toMatch(/font-weight: 600/)
   })
 })

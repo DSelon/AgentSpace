@@ -45,9 +45,11 @@ describe('QuestionQueue', () => {
 })
 
 describe('답 말풍선', () => {
-  it('질문이 여럿이면 줄마다 질문 → 답, 하나면 답만', () => {
+  it('질문 내용은 빼고 답만: 여럿이면 줄마다, 하나면 한 줄', () => {
     const qs = parseQuestions(input)
-    expect(answerText(qs, [['고양이'], ['A', '기타 입력']])).toBe('무엇이 좋나요? → 고양이\n무엇을 켤까요? → A, 기타 입력')
+    const text = answerText(qs, [['고양이'], ['A', '기타 입력']])
+    expect(text).toBe('고양이\nA, 기타 입력')
+    expect(text).not.toContain('무엇이 좋나요?')
     expect(answerText(qs.slice(0, 1), [['강아지']])).toBe('강아지')
   })
   it('답하면 onAnswered로 글과 서브 id가 전달되고 건너뛰기는 안내 문구', async () => {

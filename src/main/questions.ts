@@ -15,11 +15,9 @@ const SKIP_MESSAGE = '사용자가 질문을 건너뛰었습니다.'
 /** 건너뛰었을 때 대화에 남기는 사용자 말풍선 */
 export const SKIPPED_TEXT = '질문을 건너뛰었습니다.'
 
-/** 사용자가 고른 답을 대화에 남길 글로. 질문이 하나면 답만, 여럿이면 줄마다 '질문 → 답' */
+/** 사용자가 고른 답을 대화에 남길 글로. 질문 내용은 빼고 답만, 질문이 여럿이면 줄마다 */
 export function answerText(questions: QuestionItem[], answer: QuestionAnswer): string {
-  const picks = questions.map((_, i) => (answer?.[i] ?? []).filter((s) => s.trim() !== '').join(', '))
-  if (questions.length === 1) return picks[0]
-  return questions.map((q, i) => `${q.question} → ${picks[i]}`).join('\n')
+  return questions.map((_, i) => (answer?.[i] ?? []).filter((s) => s.trim() !== '').join(', ')).join('\n')
 }
 
 /** 질문 내용을 대화에 남길 글로. 질문이 여럿이면 줄마다 */

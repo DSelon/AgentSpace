@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type MouseEvent } from 'react'
 import { isExternalLink, renderMarkdown } from '../markdown'
+import { countTasks } from '../mdTasks'
 import { renderMermaidBlocks, useMermaidCards } from './Mermaid'
 
 interface Props {
@@ -9,10 +10,12 @@ interface Props {
   dark: boolean
   /** 본문 속 프로젝트 파일 링크를 눌렀을 때(프로젝트 상대 경로) */
   onOpenFile(rel: string): void
+  /** 주면 체크박스를 누를 수 있다(문서 순서 n번째, 0부터). 없으면 읽기 전용 */
+  onToggleTask?(n: number): void
 }
 
 /** 마크다운 미리보기. 렌더된 HTML은 sanitize를 거치며, 링크는 외부 브라우저로, 이미지는 프로젝트 안의 파일만 연결한다. */
-export function Markdown({ source, mdRel, dark, onOpenFile }: Props) {
+export function Markdown({ source, mdRel, dark, onOpenFile, onToggleTask }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const html = useMemo(() => renderMarkdown(source), [source])
   const { onCardClick, modal } = useMermaidCards()
@@ -75,8 +78,22 @@ export function Markdown({ source, mdRel, dark, onOpenFile }: Props) {
     }
   }, [html, mdRel, dark])
 
+  const editable = onToggleTask !== undefined
+  useEffect(() => {
+    if (!editable) return
+    for (const box of ref.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? []) box.removeAttribute('disabled')
+  }, [html, dark, editable])
+
   const onClick = (e: MouseEvent<HTMLDivElement>): void => {
     if (onCardClick(e)) return
+    const box = e.target instanceof HTMLInputElement && e.target.type === 'checkbox' ? e.target : undefined
+    if (box && onToggleTask) {
+      // 표시가 정해지는 것은 파일이 바뀐 뒤 다시 그릴 때. 원문과 화면의 체크박스 수가 다르면 누른 것이 어느 줄인지 알 수 없어 무시한다.
+      e.preventDefault()
+      const boxes = [...(ref.current?.querySelectorAll('input[type="checkbox"]') ?? [])]
+      if (boxes.length === countTasks(source)) onToggleTask(boxes.indexOf(box))
+      return
+    }
     const a = (e.target as HTMLElement).closest('a')
     if (!a) return
     e.preventDefault()

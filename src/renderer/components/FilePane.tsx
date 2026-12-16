@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { mediaKind, mediaUrl } from '../../core/media'
 import { normalizeEol, restoreEol } from '../fold'
 import { isMarkdownFile } from '../markdown'
+import { toggleTask as toggleTaskAt } from '../mdTasks'
 import { CodeView } from './CodeView'
 import { useDialogs } from './Dialogs'
 import { Icon } from './Icons'
@@ -80,6 +81,31 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
       .finally(() => setSaving(false))
   }
 
+  // 체크박스 토글: 디스크의 최신 내용을 읽어 그 줄만 바꿔 저장한다. 읽어 둔 내용과 다르면(외부 변경) 저장하지 않고 새로 불러온다.
+  const toggleTask = (n: number): void => {
+    if (saving) return
+    setSaving(true)
+    void (async () => {
+      const r = await api.readFile(rel)
+      if (!r.ok) throw new Error(r.message)
+      const disk = normalizeEol(r.content)
+      if (disk.text !== original) {
+        eol.current = disk.eol
+        setOriginal(disk.text)
+        setText(disk.text)
+        notify('파일이 다른 곳에서 바뀌어 새로 불러왔습니다. 다시 눌러 주세요.')
+        return
+      }
+      const next = toggleTaskAt(disk.text, n)
+      if (next === undefined) return
+      await api.writeFile(rel, restoreEol(next, eol.current))
+      setOriginal(next)
+      setText(next)
+    })()
+      .catch((e: Error) => notify(e.message))
+      .finally(() => setSaving(false))
+  }
+
   if (media) {
     const src = mediaBase ? mediaUrl(mediaBase, rel, version) : undefined
     return (
@@ -121,7 +147,7 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
       {!isMd ? (
         <CodeView rel={rel} text={text} onChange={setText} onSave={save} foldDefault={foldDefault} loaded={loaded} />
       ) : mode === 'view' ? (
-        <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} onOpenFile={onOpenFile} /></div>
+        <div className="md-scroll"><Markdown source={text} mdRel={rel} dark={dark} onOpenFile={onOpenFile} onToggleTask={dirty ? undefined : toggleTask} /></div>
       ) : (
         <textarea
           className="editor"
