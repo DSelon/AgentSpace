@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FileMark, FileNode } from '../shared/types'
-import { lastMarkRows } from './treeMarks'
+import { lastMarkRows, latestMarkUnder } from './treeMarks'
 
 const file = (rel: string): FileNode => ({ name: rel.split('/').pop()!, rel, isDir: false })
 const dir = (rel: string, children: FileNode[]): FileNode => ({ name: rel.split('/').pop()!, rel, isDir: true, children })
@@ -36,6 +36,20 @@ describe('lastMarkRows', () => {
     const marks = { 'src/b.ts': { workers: [], lasts: [{ agentName: 'A', at: 1 }, { agentName: 'A', sub: 'Explore', at: 2 }] } }
     const rows = lastMarkRows([{ name: 'src', rel: 'src', isDir: true, children: [{ name: 'b.ts', rel: 'src/b.ts', isDir: false }] }], new Set(['src']), marks)
     expect(rows.get('src/b.ts')).toEqual([{ agentName: 'A', at: 1, rel: 'src/b.ts' }, { agentName: 'A', sub: 'Explore', at: 2, rel: 'src/b.ts' }])
+  })
+})
+
+describe('latestMarkUnder', () => {
+  const m = (by: string, at: number): FileMark => ({ workers: [], lasts: [], lastBy: by, lastAt: at })
+  it('중첩 하위 전체 중 가장 최근 1건을 고른다', () => {
+    const marks = { 'src/ui/a.ts': m('Wo', 9), 'src/b.ts': m('B', 5), 'c.ts': m('C', 99) }
+    expect(latestMarkUnder(tree[0], marks)).toBe(marks['src/ui/a.ts'])
+    expect(latestMarkUnder(tree[0].children![0], marks)).toBe(marks['src/ui/a.ts'])
+  })
+  it('폴더 자신의 마크도 후보이고, 수정 기록이 없으면 undefined', () => {
+    const marks = { src: m('A', 10), 'src/b.ts': m('B', 5) }
+    expect(latestMarkUnder(tree[0], marks)).toBe(marks.src)
+    expect(latestMarkUnder(tree[0], { c: m('A', 1) })).toBeUndefined()
   })
 })
 

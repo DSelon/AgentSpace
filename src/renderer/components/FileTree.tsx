@@ -3,7 +3,7 @@ import type { Actor, AgentMeta, FileMark, FileNode, Provider } from '../../share
 import { actorKey, actorLabel, EXTERNAL_ACTOR } from '../../core/actor'
 import { promptSender } from '../../core/promptSender'
 import { formatAgo, formatWhen } from '../format'
-import { lastMarkRows } from '../treeMarks'
+import { lastMarkRows, latestMarkUnder } from '../treeMarks'
 import { tabPickChanged, visibleActiveRel } from '../treeActive'
 import { graftLazy, pendingLazy } from '../treeGraft'
 import { useDialogs } from './Dialogs'
@@ -379,7 +379,7 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
               <Icon name="folder" size={13} />
               {nameCell(n)}
             </span>
-            {lastCell(dirMark)}
+            {lastCell(open ? dirMark : latestMarkUnder(n, marks) ?? dirMark)}
           </div>
           {open && renderNodes(n.children ?? [], depth + 1, n.rel)}
         </div>

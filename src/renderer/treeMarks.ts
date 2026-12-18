@@ -10,6 +10,18 @@ export interface LastEntry {
   rel: string
 }
 
+/** 폴더 자신과 하위 전체(중첩 포함) 중 수정 시각이 가장 최근인 마크 1건. 없으면 undefined */
+export function latestMarkUnder(dir: FileNode, marks: Record<string, FileMark>): FileMark | undefined {
+  let best: FileMark | undefined
+  const visit = (n: FileNode): void => {
+    const m = marks[n.rel]
+    if (m?.lastBy !== undefined && m.lastAt !== undefined && (!best || m.lastAt > best.lastAt!)) best = m
+    for (const c of n.children ?? []) visit(c)
+  }
+  visit(dir)
+  return best
+}
+
 /**
  * 파일의 '마지막 작업' 초상화를 표시할 행을 계산한다.
  * 접힌 폴더 조상이 있으면 가장 바깥 접힌 폴더 행, 없으면 파일 행. 키는 행의 rel.
