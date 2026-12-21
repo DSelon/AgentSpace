@@ -82,6 +82,8 @@ export class Store {
         accounts: (parsed.accounts ?? []).map((a) => ({ ...a, usage: migrateUsage(a.usage) })),
         codexAccounts: (parsed.codexAccounts ?? []).map((a) => ({ ...a, usage: migrateUsage(a.usage) }))
       }
+      // 제공자별이던 예전 설정: 공통 값(예전 Claude 값)은 유지하고 codex* 키는 남기지 않는다
+      for (const k of ['codexAutoSwitch', 'codexAutoResume', 'codexResumeMessage']) delete (data.settings as unknown as Record<string, unknown>)[k]
       // 제공자가 없던 예전 에이전트는 Claude
       for (const list of Object.values(data.agents)) for (const a of list) a.provider ??= 'claude'
       for (const records of Object.values(data.marks)) normalizeMarks(records)

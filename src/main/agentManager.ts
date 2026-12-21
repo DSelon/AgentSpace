@@ -169,21 +169,6 @@ export class AgentManager {
     return provider === 'codex' ? this.codexAccounts : this.accounts
   }
 
-  private autoSwitchOf(provider: Provider): boolean {
-    const s = this.store.data.settings
-    return provider === 'codex' ? s.codexAutoSwitch : s.autoSwitch
-  }
-
-  private autoResumeOf(provider: Provider): boolean {
-    const s = this.store.data.settings
-    return provider === 'codex' ? s.codexAutoResume : s.autoResume
-  }
-
-  private resumeMessageOf(provider: Provider): string {
-    const s = this.store.data.settings
-    return provider === 'codex' ? s.codexResumeMessage : s.resumeMessage
-  }
-
   /** 모델을 고른 적이 없을 때 선택되어 있는 모델과 추론 강도 */
   private defaultsOf(agent: AgentRecord): { model: string; effort: string } {
     if (this.providerOf(agent) === 'claude') return { model: DEFAULT_MODEL, effort: DEFAULT_EFFORT }
@@ -957,7 +942,7 @@ export class AgentManager {
     const next = this.afterLimit(loc, account, true)
     this.closeSession(loc.agent.id)
     if (!next) return
-    const out = { text: this.resumeMessageOf(s.provider), attachments: [] }
+    const out = { text: this.store.data.settings.resumeMessage, attachments: [] }
     this.item(loc, 'system', `계정 전환 후 작업을 이어갑니다.\n${out.text}`)
     await this.dispatch(loc, out)
   }
@@ -1002,7 +987,7 @@ export class AgentManager {
       accounts: accounts.list(),
       limitedId: account.id,
       now: Date.now(),
-      autoSwitch: allowSwitch && this.autoSwitchOf(provider)
+      autoSwitch: allowSwitch && this.store.data.settings.autoSwitch
     })
     if (decision.type === 'switch') {
       const to = accounts.get(decision.toId)
@@ -1032,7 +1017,7 @@ export class AgentManager {
     const id = loc.agent.id
     this.cancelTimer(id)
     const when = new Date(until).toLocaleString()
-    if (this.autoResumeOf(this.providerOf(loc.agent))) {
+    if (this.store.data.settings.autoResume) {
       this.setStatus(id, 'waiting_limit', until)
       this.item(loc, 'system', `${when}까지 대기한 뒤 자동으로 재개합니다.`)
       const delay = Math.min(Math.max(until - Date.now(), 0) + 1000, MAX_TIMER_MS)
@@ -1057,7 +1042,7 @@ export class AgentManager {
       this.waitFor(loc, active.limitedUntil)
       return
     }
-    const out = this.unsent.get(id) ?? { text: this.resumeMessageOf(provider), attachments: [] }
+    const out = this.unsent.get(id) ?? { text: this.store.data.settings.resumeMessage, attachments: [] }
     this.unsent.delete(id)
     this.item(loc, 'system', `한도가 초기화되어 작업을 재개합니다\n${out.text}`)
     void this.dispatch(loc, out)

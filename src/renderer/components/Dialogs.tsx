@@ -126,7 +126,6 @@ function Segmented<T extends string>({ items, value, onChange }: { items: { valu
 export function SettingsDialog({ settings, onClose }: { settings: Settings; onClose(): void }) {
   const api = window.api
   const [message, setMessage] = useState(settings.resumeMessage)
-  const [codexMessage, setCodexMessage] = useState(settings.codexResumeMessage)
   const set = (patch: Partial<Settings>): void => void api.setSettings(patch)
 
   return (
@@ -139,8 +138,7 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
         <span><Icon name="columns" />레이아웃</span>
         <Segmented items={LAYOUTS} value={settings.layout} onChange={(layout) => set({ layout })} />
       </div>
-      <fieldset className="setting-group claude">
-        <legend><ProviderIcon provider="claude" size={15} tint />{PROVIDER_LABEL.claude}</legend>
+      <div className="setting-group">
         <label className="check">
           <input type="checkbox" checked={settings.autoSwitch} onChange={(e) => set({ autoSwitch: e.target.checked })} />
           자동 계정 전환
@@ -153,22 +151,7 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
           자동 재개 메시지
           <textarea value={message} onChange={(e) => setMessage(e.target.value)} onBlur={() => message.trim() && set({ resumeMessage: message.trim() })} />
         </label>
-      </fieldset>
-      <fieldset className="setting-group codex">
-        <legend><ProviderIcon provider="codex" size={15} tint />{PROVIDER_LABEL.codex}</legend>
-        <label className="check">
-          <input type="checkbox" checked={settings.codexAutoSwitch} onChange={(e) => set({ codexAutoSwitch: e.target.checked })} />
-          자동 계정 전환
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={settings.codexAutoResume} onChange={(e) => set({ codexAutoResume: e.target.checked })} />
-          자동 작업 재개
-        </label>
-        <label className="field">
-          자동 재개 메시지
-          <textarea value={codexMessage} onChange={(e) => setCodexMessage(e.target.value)} onBlur={() => codexMessage.trim() && set({ codexResumeMessage: codexMessage.trim() })} />
-        </label>
-      </fieldset>
+      </div>
     </Modal>
   )
 }

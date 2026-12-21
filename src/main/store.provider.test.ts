@@ -28,18 +28,31 @@ describe('Store 마이그레이션(제공자 추가 이전의 저장 파일)', (
     expect(store.agentsOf('p')[0].provider).toBe('claude')
     expect(store.data.codexAccounts).toEqual([])
     expect(store.data.activeCodexAccountId).toBeUndefined()
-    // 기존 Claude 설정은 그대로, Codex 설정은 기본값(Claude 값과 독립)
-    expect(store.data.settings).toMatchObject({ autoSwitch: false, resumeMessage: '이어서', codexAutoSwitch: DEFAULT_SETTINGS.codexAutoSwitch, codexAutoResume: DEFAULT_SETTINGS.codexAutoResume, codexResumeMessage: DEFAULT_SETTINGS.codexResumeMessage })
+    // 기존 설정(예전 Claude 값)은 공통 값으로 그대로 유지
+    expect(store.data.settings).toMatchObject({ autoSwitch: false, autoResume: true, resumeMessage: '이어서', theme: 'dark' })
     expect(store.data.accounts).toHaveLength(1)
   })
 
-  it('Codex 설정은 Claude 설정과 따로 저장·복원된다', () => {
+  it('제공자별이던 codex* 설정 키가 있는 옛 파일은 공통 값을 유지하고 codex* 키를 지운다', () => {
     const file = path.join(tmp(), 'state.json')
-    const a = new Store(file)
-    a.data.settings = { ...a.data.settings, autoSwitch: false, codexAutoSwitch: true, codexResumeMessage: '코덱스' }
-    a.flush()
-    const b = new Store(file)
-    expect(b.data.settings).toMatchObject({ autoSwitch: false, codexAutoSwitch: true, codexResumeMessage: '코덱스' })
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        settings: { autoSwitch: false, autoResume: false, resumeMessage: '클로드 이어서', codexAutoSwitch: true, codexAutoResume: true, codexResumeMessage: '코덱스 이어서', theme: 'light', layout: 'vertical', panelSizes: {} },
+        accounts: [],
+        projects: [],
+        agents: {},
+        logs: {},
+        marks: {}
+      })
+    )
+    const store = new Store(file)
+    expect(store.data.settings).toMatchObject({ autoSwitch: false, autoResume: false, resumeMessage: '클로드 이어서', theme: 'light', layout: 'vertical' })
+    expect(Object.keys(store.data.settings).filter((k) => k.startsWith('codex'))).toEqual([])
+    store.flush()
+    expect(Object.keys(JSON.parse(fs.readFileSync(file, 'utf-8')).settings).filter((k) => k.startsWith('codex'))).toEqual([])
+    // 설정이 아예 없으면 기본값
+    expect(new Store(path.join(tmp(), 'none.json')).data.settings).toEqual(DEFAULT_SETTINGS)
   })
 })
 

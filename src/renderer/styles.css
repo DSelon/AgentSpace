@@ -665,11 +665,8 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
   .account-btn { max-width: 230px; }
 }
 
-/* 설정: 제공자별 그룹 */
-.setting-group { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 12px 14px 14px; border: 1px solid var(--border); border-left: 3px solid var(--prov); border-radius: var(--radius); min-width: 0; }
-.setting-group.claude { --prov: var(--claude); }
-.setting-group.codex { --prov: var(--codex); }
-.setting-group legend { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; font-weight: 600; font-size: 13px; }
+/* 설정: AI 공통 자동 설정 묶음 */
+.setting-group { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 0; padding: 12px 14px 14px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); min-width: 0; }
 
 /* 계정 팝업: 제공자 영역(소제목+아이콘) 두 개를 구분선과 여백으로 나눈다 */
 .acct-sec { display: flex; flex-direction: column; gap: 10px; }

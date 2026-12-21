@@ -22,8 +22,10 @@ describe('제공자별 권한 모드', () => {
     expect(permissionModesOf('claude')).toBe(PERMISSION_MODES)
     expect(defaultPermissionOf('claude')).toBe(DEFAULT_PERMISSION)
   })
-  it('Claude와 Codex 자동 전환·재개 설정은 별도 키다', async () => {
+  it('자동 전환·재개 설정은 모든 제공자 공통 키 하나뿐이다(제공자별 키 없음)', async () => {
     const { DEFAULT_SETTINGS } = await import('./types')
-    expect(Object.keys(DEFAULT_SETTINGS)).toEqual(expect.arrayContaining(['autoSwitch', 'autoResume', 'resumeMessage', 'codexAutoSwitch', 'codexAutoResume', 'codexResumeMessage']))
+    const keys = Object.keys(DEFAULT_SETTINGS)
+    expect(keys).toEqual(expect.arrayContaining(['autoSwitch', 'autoResume', 'resumeMessage']))
+    expect(keys.filter((k) => k.startsWith('codex'))).toEqual([])
   })
 })

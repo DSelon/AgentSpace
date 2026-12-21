@@ -1,6 +1,6 @@
 // main / preload / renderer가 함께 쓰는 타입. 런타임 코드는 두지 않는다(상수 제외).
 
-/** 에이전트를 실행하는 제공자. 계정 목록·활성 계정·한도 상태·자동 전환/재개 설정이 제공자별로 따로 있다 */
+/** 에이전트를 실행하는 제공자. 계정 목록·활성 계정·한도 상태가 제공자별로 따로 있다(자동 전환/재개 설정은 공통) */
 export type Provider = 'claude' | 'codex'
 
 export const PROVIDERS: readonly Provider[] = ['claude', 'codex']
@@ -8,16 +8,12 @@ export const PROVIDERS: readonly Provider[] = ['claude', 'codex']
 export const PROVIDER_LABEL: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex' }
 
 export interface Settings {
-  /** (Claude) 한도 도달 시 등록 순서대로 다른 계정으로 자동 전환 */
+  /** 한도 도달 시 등록 순서대로 같은 제공자의 다른 계정으로 자동 전환(모든 제공자 공통) */
   autoSwitch: boolean
-  /** (Claude) 한도 초기화 시 작업 자동 재개 */
+  /** 한도 초기화 시 작업 자동 재개(모든 제공자 공통) */
   autoResume: boolean
-  /** (Claude) 계정 전환/자동 재개 때 에이전트에 보내는 메시지 */
+  /** 계정 전환/자동 재개 때 에이전트에 보내는 메시지(모든 제공자 공통) */
   resumeMessage: string
-  /** Codex 전용: 위 세 값과 같은 뜻이며 Codex 계정·에이전트에만 적용된다 */
-  codexAutoSwitch: boolean
-  codexAutoResume: boolean
-  codexResumeMessage: string
   /** 화면 테마. system은 OS 설정을 따른다 */
   theme: ThemeSetting
   /** 가로: 좌·중·우 3열, 세로: 상·중·하, 자동: 창 가로세로 비율로 전환 */
@@ -41,9 +37,6 @@ export const DEFAULT_SETTINGS: Settings = {
   autoSwitch: true,
   autoResume: true,
   resumeMessage: '사용량 한도 때문에 작업이 중단되었습니다. 이어서 계속 진행해 주세요.',
-  codexAutoSwitch: true,
-  codexAutoResume: true,
-  codexResumeMessage: '사용량 한도 때문에 작업이 중단되었습니다. 이어서 계속 진행해 주세요.',
   theme: 'system',
   layout: 'horizontal',
   panelSizes: {}

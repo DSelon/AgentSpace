@@ -208,9 +208,9 @@ describe('Codex 모델·추론 강도·권한 선택', () => {
   })
 })
 
-describe('Codex 한도 → 전환 → 재개 (Claude와 독립)', () => {
-  it('자동 전환이 켜져 있으면 다음 Codex 계정으로 바꾸고 새 app-server에서 재개 메시지로 이어간다', async () => {
-    const { mgr, project, servers, store, dir } = setup({ codexResumeMessage: '코덱스 이어서', resumeMessage: '클로드 이어서' })
+describe('Codex 한도 → 전환 → 재개 (공통 설정, 계정은 제공자별)', () => {
+  it('자동 전환이 켜져 있으면 다음 Codex 계정으로 바꾸고 새 app-server에서 공통 재개 메시지로 이어간다', async () => {
+    const { mgr, project, servers, store, dir } = setup({ resumeMessage: '공통 이어서' })
     const id = mgr.create(project, '', 'codex')
     mgr.send(id, '작업')
     await vi.waitFor(() => expect(servers[0].requests('turn/start')).toHaveLength(1))
@@ -219,7 +219,7 @@ describe('Codex 한도 → 전환 → 재개 (Claude와 독립)', () => {
     await started(servers, 2)
     expect(servers[1].env['CODEX_HOME']).toBe(path.join(dir, 'codex', 'x2'))
     await vi.waitFor(() => expect(servers[1].requests('turn/start')).toHaveLength(1))
-    expect(servers[1].requests('turn/start')[0].params.input[0].text).toBe('코덱스 이어서')
+    expect(servers[1].requests('turn/start')[0].params.input[0].text).toBe('공통 이어서')
     expect(store.data.activeCodexAccountId).toBe('x2')
     expect(store.data.codexAccounts![0].limitedUntil).toBeGreaterThan(Date.now())
     // Claude 계정은 그대로
@@ -228,8 +228,8 @@ describe('Codex 한도 → 전환 → 재개 (Claude와 독립)', () => {
     expect(store.data.logs[project].map((l) => l.kind)).toEqual(expect.arrayContaining(['limit_reached', 'account_switch']))
   })
 
-  it('Codex 자동 전환이 꺼져 있으면(Claude 설정이 켜져 있어도) 전환하지 않고 그 계정의 초기화까지 대기한다', async () => {
-    const { mgr, project, servers, store } = setup({ autoSwitch: true, codexAutoSwitch: false })
+  it('공통 자동 전환이 꺼져 있으면 Codex도 전환하지 않고 그 계정의 초기화까지 대기한다', async () => {
+    const { mgr, project, servers, store } = setup({ autoSwitch: false })
     const id = mgr.create(project, '', 'codex')
     mgr.send(id, '작업')
     await vi.waitFor(() => expect(servers[0].requests('turn/start')).toHaveLength(1))
@@ -240,8 +240,8 @@ describe('Codex 한도 → 전환 → 재개 (Claude와 독립)', () => {
     expect(store.data.activeCodexAccountId).toBe('x1')
   })
 
-  it('Codex 자동 재개가 꺼져 있으면(Claude 설정이 켜져 있어도) 대기하지 않고 한도 상태로 멈춘다', async () => {
-    const { mgr, project, servers } = setup({ autoResume: true, codexAutoSwitch: false, codexAutoResume: false })
+  it('공통 자동 재개가 꺼져 있으면 Codex도 대기하지 않고 한도 상태로 멈춘다', async () => {
+    const { mgr, project, servers } = setup({ autoSwitch: false, autoResume: false })
     const id = mgr.create(project, '', 'codex')
     mgr.send(id, '작업')
     await vi.waitFor(() => expect(servers[0].requests('turn/start')).toHaveLength(1))
@@ -252,7 +252,7 @@ describe('Codex 한도 → 전환 → 재개 (Claude와 독립)', () => {
 
   it('초기화 시각이 오면 자동 재개: 한도를 푼 뒤 같은 계정에서 재개 메시지를 보낸다', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
-    const { mgr, project, servers } = setup({ codexAutoSwitch: false, codexResumeMessage: '다시 시작' })
+    const { mgr, project, servers } = setup({ autoSwitch: false, resumeMessage: '다시 시작' })
     const id = mgr.create(project, '', 'codex')
     mgr.send(id, '작업')
     await vi.waitFor(() => expect(servers[0].requests('turn/start')).toHaveLength(1), { timeout: 2000, interval: 5 })
@@ -264,7 +264,7 @@ describe('Codex 한도 → 전환 → 재개 (Claude와 독립)', () => {
   })
 
   it('한도 이벤트에 초기화 시각이 없으면 계정 한도 조회로 알아낸다', async () => {
-    const { mgr, project, servers, store } = setup({ codexAutoSwitch: false })
+    const { mgr, project, servers, store } = setup({ autoSwitch: false })
     const id = mgr.create(project, '', 'codex')
     mgr.send(id, '작업')
     await vi.waitFor(() => expect(servers[0].requests('turn/start')).toHaveLength(1))
