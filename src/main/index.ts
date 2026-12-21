@@ -2,6 +2,7 @@ import { accountLabel } from '../core/accountLabel'
 import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
+import { orderStrings } from '../core/agentOrder'
 import { coalesce } from '../core/coalesce'
 import { resolveInside } from '../core/paths'
 import { nextUsageReset } from '../core/limits'
@@ -142,6 +143,12 @@ const impl: InvokeApi = {
     if (store.data.currentProject === project) await activateProject(list[0])
     else pushSnapshot()
     store.save()
+  },
+
+  async reorderProjects(paths) {
+    store.data.projects = orderStrings(store.data.projects, paths)
+    store.save()
+    pushSnapshot()
   },
 
   async setSettings(patch) {

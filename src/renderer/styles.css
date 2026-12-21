@@ -461,6 +461,9 @@ button.danger.solid:hover:not(:disabled) { filter: brightness(1.1); }
 .project-opt { display: flex; align-items: center; gap: 0; padding: 0 6px 0 0; font-size: 13px; font-weight: 400; }
 .project-pick { flex: 1; min-width: 0; justify-content: flex-start; gap: 10px; text-align: left; padding: 8px 10px; border-color: transparent; background: transparent; }
 .project-pick:hover:not(:disabled), .project-pick:active:not(:disabled) { border-color: transparent; background: transparent; }
+.project-opt.dragging, .project-opt.dragging .project-pick { cursor: grabbing; }
+.project-opt.dragging { background: var(--select); box-shadow: 0 0 0 1px var(--accent); }
+.project-pop:has(.dragging) .project-opt, .project-pop:has(.dragging) .project-pick { cursor: grabbing; }
 .project-pick > .icon:first-child { color: var(--folder); }
 .project-pick > .icon:last-child:not(:first-child) { margin-left: auto; }
 .project-text { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }

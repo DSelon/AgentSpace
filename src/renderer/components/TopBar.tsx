@@ -1,6 +1,8 @@
 import { Fragment, useState } from 'react'
 import { PROVIDER_LABEL, type Account, type Provider, type Snapshot } from '../../shared/types'
+import { orderStrings } from '../../core/agentOrder'
 import { orderedUsage } from '../../core/limits'
+import { useDragReorder } from '../useDragReorder'
 import { accountLabel, formatWhen, levelClass, usageView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
@@ -65,6 +67,9 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
     void ask('프로젝트 목록에서 제거할까요? 폴더와 파일은 삭제되지 않습니다.', { title: '프로젝트 제거', confirmLabel: '제거', danger: true }).then((ok) => ok && run(api.removeProject(p)))
   }
   if (projectPop && snap.projects.length === 0) setProjectPop(undefined) // 마지막 프로젝트를 지우면 빈 드롭다운을 남기지 않는다
+  // 드롭다운 항목 끌기: 제거 버튼에서 시작한 누르기는 제외(선택 버튼 위에서는 끌 수 있다)
+  const drag = useDragReorder(snap.projects, (paths) => api.reorderProjects(paths), (e) => notify(e.message), '.icon-btn')
+  const projectList = drag.order ? orderStrings(snap.projects, drag.order) : snap.projects
 
   return (
     <header className="topbar">
@@ -123,16 +128,22 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
       </section>
       {projectPop && (
         <Popover anchor={projectPop} onClose={() => setProjectPop(undefined)} className="project-pop">
-          {snap.projects.map((p) => {
+          {projectList.map((p) => {
             const { name, parent } = splitPath(p)
             return (
-              <div key={p} className={p === current ? 'opt project-opt on' : 'opt project-opt'}>
+              <div
+                key={p}
+                ref={drag.rowRef(p)}
+                className={`opt project-opt${p === current ? ' on' : ''}${p === drag.dragId ? ' dragging' : ''}`}
+                onPointerDown={(e) => drag.start(e, p)}
+              >
                 <button
                   role="option"
                   aria-selected={p === current}
                   className="project-pick"
                   title={p}
                   onClick={() => {
+                    if (drag.wasDragged()) return // 끌어서 놓은 직후의 클릭은 선택·닫기로 보지 않는다
                     setProjectPop(undefined)
                     if (p !== current) run(api.selectProject(p))
                   }}

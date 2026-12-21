@@ -384,6 +384,8 @@ export interface InvokeApi {
   createAgent(name: string, provider?: Provider): Promise<string>
   renameAgent(id: string, name: string): Promise<void>
   reorderAgents(ids: string[]): Promise<void>
+  /** 프로젝트 목록을 주어진 경로 순서로 바꾼다(목록에 없는 경로는 무시, 빠진 프로젝트는 뒤에 보존) */
+  reorderProjects(paths: string[]): Promise<void>
   deleteAgent(id: string): Promise<void>
   updateAgent(id: string, patch: AgentPatch): Promise<void>
   /** 도구 승인 요청에 응답 */
@@ -446,6 +448,7 @@ export const API_METHODS = [
   'createAgent',
   'renameAgent',
   'reorderAgents',
+  'reorderProjects',
   'deleteAgent',
   'updateAgent',
   'answerApproval',
