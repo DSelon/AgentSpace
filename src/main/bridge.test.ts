@@ -24,7 +24,10 @@ describe('McpHub: Codex가 호출하는 로컬 MCP 서버', () => {
     expect(urlA).not.toBe(urlB)
     expect(await hub.urlFor('A')).toBe(urlA) // 같은 에이전트는 같은 주소
     const client = await connect(urlA)
-    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['send_to_agent', 'list_agents'])
+    const tools = (await client.listTools()).tools
+    expect(tools.map((t) => t.name)).toEqual(['send_to_agent', 'list_agents'])
+    // agy가 call_mcp_tool로 늦게 불러오지 않게 한다
+    expect(tools.map((t) => t._meta)).toEqual([{ 'antigravity/alwaysLoad': true }, { 'antigravity/alwaysLoad': true }])
     const res = await client.callTool({ name: 'send_to_agent', arguments: { to: '작업자', message: '안녕' } })
     expect(res.content).toEqual([{ type: 'text', text: '작업자에게 전달' }])
     expect(res.isError).toBeUndefined()

@@ -421,8 +421,6 @@ export function ChatPane({ agent, readOnly = false, dark }: { agent: AgentMeta; 
         <span className="agent-avatar"><Initials name={agent.name} colors={{ fg: agent.avatarFg, bg: agent.avatarBg }} /></span>
         <strong><ProviderMark provider={agent.provider} size={13} />{agent.name}</strong>
         <span className={`status ${statusView(agent.status, agent.awaiting).tone}`}>{statusView(agent.status, agent.awaiting).label}</span>
-        {agent.waitUntil !== undefined && <span className="muted">재개 예정 {formatWhen(agent.waitUntil)}</span>}
-        {!readOnly && !busy && agent.status !== 'idle' && <button onClick={() => void api.stopAgent(agent.id)}>대기 취소</button>}
         <span className="spacer" />
         {agent.contextPercent !== undefined && (
           <span className={`ctx-chip${agent.contextPercent >= 90 ? ' err' : agent.contextPercent >= 80 ? ' warn' : ''}`} title={ctxTip(agent.contextPercent, agent.contextMax)}>컨텍스트 {agent.contextPercent}%</span>

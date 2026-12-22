@@ -84,3 +84,26 @@ describe('AcpNormalizer', () => {
     expect(n.flush()).toEqual([])
   })
 })
+
+describe('agy의 MCP 도구 호출 표시(실제 형식)', () => {
+  const args = { to: '루나', message: '안녕' }
+  it("바로 부르는 앱 도구와 call_mcp_tool 모두 Codex처럼 '서버.도구'와 도구 인자로 보인다", () => {
+    const eager = acpToolOf({ name: 'mcp_agentspace_send_to_agent', kind: 'other', title: 'Run mcp_agentspace_send_to_agent', rawInput: { ...args, toolSummary: 's' } })
+    const lazy = acpToolOf({ name: 'call_mcp_tool', kind: 'execute', title: 'MCP Tool send_to_agent', rawInput: { ServerName: 'agentspace', ToolName: 'send_to_agent', Arguments: args } })
+    for (const t of [eager, lazy]) expect(t).toEqual({ name: 'agentspace.send_to_agent', summary: JSON.stringify(args), input: args })
+  })
+})
+
+describe('Antigravity 서브에이전트 도구 호출', () => {
+  const call = (toolCallId: string) => ({ sessionUpdate: 'tool_call', toolCallId, kind: 'execute', rawInput: { command: 'ls' } })
+  it("'<conversationId>:<호출 id>'만 서브의 호출이고, 접두사 없는 상위 호출은 서브가 아니다", () => {
+    const n = new AcpNormalizer()
+    const main = n.handle(call('c037c68e-4e93-42ba-9a91-5132826bc257'))
+    expect(main[0]).not.toHaveProperty('sub')
+    expect(n.handle(call('step:3'))[0]).not.toHaveProperty('sub')
+    n.handle({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '상위 응답' } })
+    const sub = n.handle(call('bf87ba6e-3d0b-4330-81f6-8abdce38fa04:2af88c96'))
+    expect(sub).toEqual([expect.objectContaining({ kind: 'tool', sub: 'bf87ba6e-3d0b-4330-81f6-8abdce38fa04' })])
+    expect(n.endTurn()).toEqual([{ kind: 'text', text: '상위 응답' }])
+  })
+})

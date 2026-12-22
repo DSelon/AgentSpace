@@ -29,6 +29,9 @@ export type Relay = (fromAgentId: string, to: string, message: string) => RelayR
 /** 호출한 에이전트 id -> 같은 프로젝트 에이전트 목록(호출자는 "(나)" 표시) */
 export type List = (fromAgentId: string) => RelayResult
 
+/** agy는 MCP 도구를 call_mcp_tool로 늦게 불러온다. 메시지 도구는 처음부터 직접 부를 수 있게 한다 */
+const ALWAYS_LOAD = { 'antigravity/alwaysLoad': true }
+
 const textResult = (r: RelayResult): { content: { type: 'text'; text: string }[]; isError?: boolean } => ({ content: [{ type: 'text', text: r.text }], ...(r.ok ? {} : { isError: true }) })
 
 /** Claude 세션용 인프로세스 MCP 서버. 보낸 쪽은 세션(에이전트)에 묶여 있다 */
@@ -101,8 +104,8 @@ export class McpHub {
       return
     }
     const server = new McpServer({ name: BRIDGE_SERVER, version: '1.7.0' })
-    server.registerTool(BRIDGE_TOOL, { description: DESCRIPTION, inputSchema: { to: z.string().describe('받을 에이전트 이름'), message: z.string().describe('보낼 내용') } }, async (args) => textResult(this.relay(agentId, args.to, args.message)))
-    server.registerTool(LIST_TOOL, { description: LIST_DESCRIPTION }, async () => textResult(this.list(agentId)))
+    server.registerTool(BRIDGE_TOOL, { description: DESCRIPTION, inputSchema: { to: z.string().describe('받을 에이전트 이름'), message: z.string().describe('보낼 내용') }, _meta: ALWAYS_LOAD }, async (args) => textResult(this.relay(agentId, args.to, args.message)))
+    server.registerTool(LIST_TOOL, { description: LIST_DESCRIPTION, _meta: ALWAYS_LOAD }, async () => textResult(this.list(agentId)))
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     res.on('close', () => {
       void transport.close()

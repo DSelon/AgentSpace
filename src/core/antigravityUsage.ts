@@ -1,4 +1,5 @@
 import type { AntigravityModelInfo, UsageInfo, UsageWindow } from '../shared/types'
+import { groupAgyModels } from './antigravityModels'
 import { normalizeResetsAtMs } from './limits'
 
 type Obj = Record<string, unknown>
@@ -98,9 +99,9 @@ export function isAgyLimitMessage(message: string): boolean {
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g
 
-/** `agy models` 출력("id<TAB>이름" 줄 목록)을 읽는다. 안내 줄(탭이 없는 줄)은 건너뛴다 */
+/** `agy models` 출력("id<TAB>이름" 줄 목록)을 읽어 계열 단위로 묶는다. 안내 줄(탭이 없는 줄)은 건너뛴다 */
 export function parseAgyModels(stdout: string): AntigravityModelInfo[] {
-  const out: AntigravityModelInfo[] = []
+  const out: { id: string; name: string }[] = []
   const seen = new Set<string>()
   for (const raw of stdout.replace(ANSI, '').split(/\r?\n/)) {
     const [id, ...rest] = raw.split('\t')
@@ -109,7 +110,7 @@ export function parseAgyModels(stdout: string): AntigravityModelInfo[] {
     seen.add(clean)
     out.push({ id: clean, name: rest.join(' ').trim() || clean })
   }
-  return out
+  return groupAgyModels(out)
 }
 
 /** `agy login --status` 출력("Signed in as <email> (Google OAuth).")에서 이메일을 읽는다 */

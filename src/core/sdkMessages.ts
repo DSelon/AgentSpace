@@ -4,7 +4,9 @@ import { compactInput } from './toolDetail'
 
 /** Agent SDK 메시지(SDKMessage)에서 앱이 쓰는 부분만 뽑은 이벤트 */
 export type AgentEvent =
-  | { kind: 'init'; sessionId: string; model?: string }
+  | { kind: 'init'; sessionId: string; model?: string; effort?: string }
+  /** Antigravity에 실제로 적용된 모델(강도를 뺀 id)과 추론 강도 */
+  | { kind: 'modelConfig'; model: string; effort?: string }
   | { kind: 'title'; title: string }
   /** sub: 서브에이전트 안의 메시지면 그것을 띄운 도구 호출 id(task_started.tool_use_id) */
   | { kind: 'delta'; text: string; sub?: string }
@@ -16,7 +18,7 @@ export type AgentEvent =
   | { kind: 'toolResult'; id: string; /** 도구가 실패·거절됐으면 false(Claude: tool_result.is_error, Codex: 항목 상태) */ ok?: boolean }
   /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer'). sub: 서브에이전트 안에서 받은 것이면 그것을 띄운 도구 호출 id */
   | { kind: 'peer'; from: string; text: string; sub?: string; fromTool?: string }
-  | { kind: 'subModel'; sub: string; model: string }
+  | { kind: 'subModel'; sub: string; model: string; effort?: string }
   /** 서브 안 메시지의 agent_id(그 서브의 task_id, 재개해도 같다)와 그 메시지의 parent_tool_use_id(sub). 같은 메시지의 다른 이벤트보다 먼저 낸다 */
   | { kind: 'subLink'; sub: string; agentId: string }
   | { kind: 'assistantError'; error: string }

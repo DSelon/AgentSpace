@@ -7,9 +7,25 @@ type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
+/** agy의 서브에이전트 도구 호출 id는 '<서브 conversationId>:<호출 id>'다(상위 호출은 접두사가 없다) */
+const SUB_CALL = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):./i
+
+/**
+ * agy의 MCP 도구 호출은 Codex의 mcpToolCall처럼 '서버.도구' 이름과 도구 인자로 보인다. agy가 덧붙이는 toolSummary·toolAction은 뺀다.
+ * 늦게 불러온 도구는 call_mcp_tool(kind execute), 바로 부르는 앱 도구는 mcp_agentspace_<도구>로 온다.
+ */
+function mcpCallOf(name: string, raw: Obj): { name: string; args: Obj } | undefined {
+  if (name === 'call_mcp_tool') return { name: `${str(raw.ServerName)}.${str(raw.ToolName)}`, args: isObj(raw.Arguments) ? raw.Arguments : {} }
+  if (!name.startsWith('mcp_agentspace_')) return undefined
+  const { toolSummary: _s, toolAction: _a, ...args } = raw
+  return { name: `agentspace.${name.slice('mcp_agentspace_'.length)}`, args }
+}
+
 /** ACP ToolCall(또는 승인 요청의 toolCall)을 앱의 도구 표시 이름·요약·입력으로. Claude 도구 이름을 써서 아이콘·diff·파일 표시를 함께 쓴다 */
 export function acpToolOf(tool: Obj): { name: string; summary: string; input: Record<string, unknown> } {
   const raw = isObj(tool.rawInput) ? tool.rawInput : {}
+  const mcp = mcpCallOf(str(tool.name), raw)
+  if (mcp) return { name: mcp.name, summary: JSON.stringify(mcp.args).slice(0, 160), input: compactInput(mcp.args) as Record<string, unknown> }
   const title = str(tool.title)
   const locations = Array.isArray(tool.locations) ? tool.locations.filter(isObj) : []
   const content = Array.isArray(tool.content) ? tool.content.filter(isObj) : []
@@ -91,10 +107,11 @@ export class AcpNormalizer {
       case 'tool_call': {
         const id = str(update.toolCallId)
         if (!id) return []
-        const out = this.flush()
+        const sub = SUB_CALL.exec(id)?.[1]
+        const out = sub ? [] : this.flush() // 서브의 호출은 상위가 쓰는 중인 응답을 끊지 않는다
         const t = acpToolOf(update)
         this.tools.add(id)
-        out.push({ kind: 'tool', name: t.name, summary: t.summary, input: t.input, id })
+        out.push({ kind: 'tool', name: t.name, summary: t.summary, input: t.input, id, ...(sub ? { sub } : {}) })
         const done = this.finished(id, update.status)
         if (done) out.push(done)
         return out

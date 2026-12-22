@@ -146,8 +146,6 @@ export interface AgentMeta {
   /** 이번 실행의 서브에이전트. 실행 중이 아니면 마지막 실행의 결과가 남아 있다 */
   subagents: SubagentMeta[]
   status: AgentStatus
-  /** 대기 중일 때 재개 예정 시각 */
-  waitUntil?: number
   /** 실행 중(running) 권한 승인·사용자 질문 응답을 기다리는 중. 표시만 '대기 중'으로 바뀌고 status는 running 그대로 */
   awaiting?: boolean
   /** 실행에서 확인한 모델 이름(SDK init 메시지). 아직 실행 전이면 없음 */
@@ -278,10 +276,14 @@ export interface CodexModelInfo {
   isDefault: boolean
 }
 
-/** Antigravity `agy models`의 한 모델 */
+/** Antigravity `agy models`를 계열 단위로 묶은 한 모델 */
 export interface AntigravityModelInfo {
+  /** 추론 강도를 뺀 모델 id */
   id: string
   name: string
+  /** 낮은 것부터. 강도가 없는 모델은 빈 목록 */
+  efforts: string[]
+  defaultEffort: string
 }
 
 /** 에이전트 설정 변경. null은 기본값으로 되돌림, 생략한 키는 그대로 */

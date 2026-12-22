@@ -208,7 +208,7 @@ describe('AntigravityAccountService 사용량·모델', () => {
     const { svc, store, calls } = setup((args) => (args[0] === 'models' ? ok('Fetching available models...\ngemini-helium-high\tGemini Helium (High)\n') : ok()))
     expect(await svc.listModels()).toEqual([])
     account(store.data)
-    expect(await svc.listModels()).toEqual([{ id: 'gemini-helium-high', name: 'Gemini Helium (High)' }])
+    expect(await svc.listModels()).toEqual([{ id: 'gemini-helium', name: 'Gemini Helium', efforts: ['high'], defaultEffort: 'high' }])
     expect(calls.at(-1)?.args).toEqual(['models'])
     const failing = setup(() => ({ code: 1, stdout: '', stderr: 'Please sign in' }))
     account(failing.store.data)

@@ -139,20 +139,18 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
         <span><Icon name="columns" />레이아웃</span>
         <Segmented items={LAYOUTS} value={settings.layout} onChange={(layout) => set({ layout })} />
       </div>
-      <div className="setting-group">
-        <label className="check">
-          <input type="checkbox" checked={settings.autoSwitch} onChange={(e) => set({ autoSwitch: e.target.checked })} />
-          자동 계정 전환
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={settings.autoResume} onChange={(e) => set({ autoResume: e.target.checked })} />
-          자동 작업 재개
-        </label>
-        <label className="field">
-          자동 재개 메시지
-          <textarea value={message} onChange={(e) => setMessage(e.target.value)} onBlur={() => message.trim() && set({ resumeMessage: message.trim() })} />
-        </label>
-      </div>
+      <label className="setting">
+        <span><Icon name="swap" />자동 계정 전환</span>
+        <input type="checkbox" className="switch" checked={settings.autoSwitch} onChange={(e) => set({ autoSwitch: e.target.checked })} />
+      </label>
+      <label className="setting">
+        <span><Icon name="refresh" />자동 작업 재개</span>
+        <input type="checkbox" className="switch" checked={settings.autoResume} onChange={(e) => set({ autoResume: e.target.checked })} />
+      </label>
+      <label className="setting stacked">
+        <span><Icon name="chat" />자동 재개 메시지</span>
+        <textarea value={message} onChange={(e) => setMessage(e.target.value)} onBlur={() => message.trim() && set({ resumeMessage: message.trim() })} />
+      </label>
     </Modal>
   )
 }

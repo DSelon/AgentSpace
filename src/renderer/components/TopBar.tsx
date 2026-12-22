@@ -1,10 +1,10 @@
-import { Fragment, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { PROVIDER_LABEL, type Account, type Provider, type Snapshot } from '../../shared/types'
 import { orderStrings } from '../../core/agentOrder'
 import { nearestRanks, orderedUsage } from '../../core/limits'
 import { useDragReorder } from '../useDragReorder'
 import { useFitTopBar } from '../useFitTopBar'
-import { accountLabel, formatWhen, levelClass, usageView } from '../format'
+import { levelClass, usageView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
 import { Popover } from './Popover'
@@ -31,7 +31,6 @@ function splitPath(p: string): { name: string; parent: string } {
 function Usage({ provider, account, now }: { provider: Provider; account: Account; now: number }) {
   const windows = orderedUsage(account.usage)
   const labels = windows.map((w) => w.label)
-  const limited = account.limitedUntil !== undefined && account.limitedUntil > now
   const views = windows.map((w) => usageView(w.window, now))
   const ranks = nearestRanks(views.map((v) => v.value))
   return (
@@ -49,7 +48,6 @@ function Usage({ provider, account, now }: { provider: Provider; account: Accoun
           </div>
         )
       })}
-      {limited && <span className="limit-badge" title={`${PROVIDER_LABEL[provider]} 한도 도달 · 초기화 ${formatWhen(account.limitedUntil!)}`}><Icon name="alert" size={12} /><span className="limit-text">한도 도달</span></span>}
       </div>
     </div>
   )
@@ -109,21 +107,7 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
       </section>
 
       <section className="top-right">
-        {actives.length > 0 ? (
-          <button className="account-btn" data-count={actives.length} title={actives.map(([p, a]) => `${PROVIDER_LABEL[p]}: ${accountLabel(a)}`).join('\n')} onClick={onOpenAccounts}>
-            {actives.map(([p, a], i) => (
-              <Fragment key={p}>
-                {i > 0 && <span className="acct-sep">/</span>}
-                <span className={`acct ${p}`}>
-                  <ProviderIcon provider={p} size={14} tint />
-                  <span className="ellipsis">{a.email ?? '계정'}</span>
-                </span>
-              </Fragment>
-            ))}
-          </button>
-        ) : (
-          <button onClick={onOpenAccounts}><Icon name="user" />계정</button>
-        )}
+        <button className="icon-btn" title="계정" aria-label="계정" onClick={onOpenAccounts}><Icon name="user" size={16} /></button>
         {actives.map(([p, a]) => (
           <Usage key={p} provider={p} account={a} now={now} />
         ))}

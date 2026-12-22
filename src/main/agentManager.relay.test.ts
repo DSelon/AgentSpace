@@ -118,7 +118,7 @@ describe('에이전트 간 메시지(send_to_agent) 중계', () => {
     const a = mgr.create(project, 'A', 'codex')
     const b = mgr.create(project, 'B', 'codex')
     await started(servers(mgr), 2)
-    store.runtime.set(b, { status: 'waiting_limit', waitUntil: Date.now() + 60_000 })
+    store.runtime.set(b, { status: 'waiting_limit' })
     const resume = { text: '사용자가 보냈던 메시지', attachments: [] }
     mgr['unsent'].set(b, resume)
     const res = mgr.relay(a, 'B', '한도 중에 온 메시지')

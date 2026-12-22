@@ -4,6 +4,7 @@ import { actorKey, actorLabel } from '../../core/actor'
 import { applyOrder } from '../../core/agentOrder'
 import { useDragReorder } from '../useDragReorder'
 import { claudeChoiceName, claudeModelName } from '../../core/modelName'
+import { splitAgyModel } from '../../core/antigravityModels'
 import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logActorOptions, logText, hasLaterSibling, modelLabel, pickedSwatch, statusView, subagentName, subagentTree, type LogFilter } from '../format'
 import { LogDialog, useDialogs } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
@@ -40,16 +41,19 @@ function modelName(a: Pick<AgentMeta, 'provider' | 'model'>, snap: Pick<Snapshot
 /** 서브에이전트가 쓰는 모델 칩: 실행에서 확인한 모델 id를 같은 형식으로 */
 function subModelName(a: Pick<AgentMeta, 'provider'>, snap: Pick<Snapshot, 'codexModels' | 'antigravityModels'>, model: string | undefined): string {
   if (!model) return '—'
-  if (a.provider === 'antigravity') return snap.antigravityModels.find((m) => m.id === model)?.name ?? model
+  if (a.provider === 'antigravity') {
+    const family = splitAgyModel(model, snap.antigravityModels).model
+    return snap.antigravityModels.find((m) => m.id === family)?.name ?? family
+  }
   if (a.provider === 'codex') return snap.codexModels.find((m) => m.id === model)?.name ?? model
   return claudeModelName(model) ?? modelLabel(model, MODEL_CHOICES)
 }
 
-/** 추론 강도 선택지: Claude는 고정 목록, Codex는 지금 고른 모델이 지원하는 값, Antigravity는 고르지 않는다 */
-function effortChoices(a: AgentMeta, snap: Pick<Snapshot, 'codexModels'>): readonly string[] {
+/** 추론 강도 선택지: Claude는 고정 목록, Codex·Antigravity는 지금 고른 모델이 지원하는 값 */
+function effortChoices(a: AgentMeta, snap: Pick<Snapshot, 'codexModels' | 'antigravityModels'>): readonly string[] {
   if (a.provider === 'claude') return EFFORT_LEVELS
-  if (a.provider === 'antigravity') return []
-  return snap.codexModels.find((m) => m.id === a.modelSetting)?.efforts ?? []
+  const models = a.provider === 'antigravity' ? snap.antigravityModels : snap.codexModels
+  return models.find((m) => m.id === a.modelSetting)?.efforts ?? []
 }
 
 export function LeftPanel({ snap, selectedId, onSelect }: Props) {
@@ -152,18 +156,20 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                     }}
                   />
                 ) : (
-                  <span className="agent-name" onDoubleClick={() => { setEditingId(a.id); setEditName(a.name) }} title="더블클릭으로 이름 변경">
+                  <span className="agent-name" onDoubleClick={() => { setEditingId(a.id); setEditName(a.name) }} title={`${a.name} (더블클릭으로 이름 변경)`}>
                     <ProviderMark provider={a.provider} size={13} />{a.name}
                   </span>
                 )}
                 <span className="agent-meta">
-                  <button className="chip" data-pop-trigger title="모델 (다음 실행부터 적용)" onClick={(e) => open(e, 'model', a.id)}>
-                    {modelName(a, snap, a.modelSetting)}<Icon name="down" size={10} />
+                  <button className="chip model" data-pop-trigger title={`모델: ${modelName(a, snap, a.modelSetting)} (다음 실행부터 적용)`} onClick={(e) => open(e, 'model', a.id)}>
+                    <span>{modelName(a, snap, a.modelSetting)}</span><Icon name="down" size={10} />
                   </button>
-                  {a.provider !== 'antigravity' && (
+                  {effortChoices(a, snap).length > 0 ? (
                     <button className="chip" data-pop-trigger title="추론 강도 (다음 실행부터 적용)" onClick={(e) => open(e, 'effort', a.id)}>
                       {a.effortSetting || '기본'}<Icon name="down" size={10} />
                     </button>
+                  ) : (
+                    <span className="chip ro" title="추론 강도">{a.effortSetting || '기본'}</span>
                   )}
                 </span>
               </span>
@@ -196,8 +202,8 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                 <span className="agent-info">
                   <span className="agent-name"><ProviderMark provider={a.provider} size={13} />{subagentName(s)}</span>
                   <span className="agent-meta">
-                    <span className="chip ro" title="모델">{subModelName(a, snap, s.model)}</span>
-                    {a.provider !== 'antigravity' && <span className="chip ro" title="추론 강도">{s.effort ?? '—'}</span>}
+                    <span className="chip ro model" title={`모델: ${subModelName(a, snap, s.model)}`}>{subModelName(a, snap, s.model)}</span>
+                    <span className="chip ro" title="추론 강도">{s.effort ?? (a.provider === 'antigravity' && s.model ? splitAgyModel(s.model, snap.antigravityModels).effort : undefined) ?? '—'}</span>
                   </span>
                 </span>
                 <span className={`status ${statusView(s.status === 'running' ? 'running' : 'idle').tone}`}>{statusView(s.status === 'running' ? 'running' : 'idle').label}</span>
@@ -314,7 +320,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
           </div>
         </Popover>
       )}
-      {pop && popAgent && pop.kind !== 'color' && (
+      {pop && popAgent && pop.kind !== 'color' && (pop.kind !== 'effort' || effortChoices(popAgent, snap).length > 0) && (
         <Popover anchor={pop.rect} onClose={() => setPop(undefined)} className="menu-pop">
           {pop.kind === 'model' && (
             <>

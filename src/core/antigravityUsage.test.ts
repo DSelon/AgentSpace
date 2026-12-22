@@ -71,12 +71,22 @@ describe('parseAgyModels', () => {
   it('"id<TAB>이름" 줄만 읽고 안내 줄·중복·색 코드는 건너뛴다', () => {
     const out = 'Fetching available models...\ngemini-helium-high\tGemini Helium (High)\n\u001b[1mclaude-x\u001b[0m\tClaude X\ngemini-helium-high\t중복\n\nsome note without tab\n'
     expect(parseAgyModels(out)).toEqual([
-      { id: 'gemini-helium-high', name: 'Gemini Helium (High)' },
-      { id: 'claude-x', name: 'Claude X' }
+      { id: 'gemini-helium', name: 'Gemini Helium', efforts: ['high'], defaultEffort: 'high' },
+      { id: 'claude-x', name: 'Claude X', efforts: [], defaultEffort: '' }
+    ])
+  })
+  it('계열 단위로 묶고 강도는 low부터, 기본 강도는 먼저 나온 것', () => {
+    const rows = ['high', 'xhigh', 'medium', 'low'].map((e) => `gemini-4-neon-${e}\tGemini 4 Neon (${e === 'xhigh' ? 'XHigh' : e[0].toUpperCase() + e.slice(1)})`)
+    expect(parseAgyModels(rows.join('\n'))).toEqual([{ id: 'gemini-4-neon', name: 'Gemini 4 Neon', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'high' }])
+  })
+  it('강도가 아닌 괄호·접미사는 그대로 둔다', () => {
+    expect(parseAgyModels('claude-opus-5-5-thinking\tClaude Opus 5.5 (Thinking)\ngemini-pro-orchestrator\tgemini-pro-orchestrator').map((m) => [m.id, m.name, m.efforts])).toEqual([
+      ['claude-opus-5-5-thinking', 'Claude Opus 5.5 (Thinking)', []],
+      ['gemini-pro-orchestrator', 'gemini-pro-orchestrator', []]
     ])
   })
   it('이름이 비면 id를 이름으로 쓴다', () => {
-    expect(parseAgyModels('m1\t')).toEqual([{ id: 'm1', name: 'm1' }])
+    expect(parseAgyModels('m1\t')).toEqual([{ id: 'm1', name: 'm1', efforts: [], defaultEffort: '' }])
   })
   it('출력이 비어 있으면 빈 목록', () => {
     expect(parseAgyModels('')).toEqual([])

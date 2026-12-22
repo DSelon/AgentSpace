@@ -1,12 +1,17 @@
 import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
 import { acpCommands, acpToolOf, AcpNormalizer } from '../../core/acpMessages'
 import { buildAcpPrompt } from '../../core/acpInput'
+import { splitAgyModel } from '../../core/antigravityModels'
 import { isAgyLimitMessage } from '../../core/antigravityUsage'
 import { InputStream } from '../../core/inputStream'
 import type { AgentEvent } from '../../core/sdkMessages'
 import type { Attachment, CommandInfo } from '../../shared/types'
 import { BRIDGE_SERVER, LIST_TOOL, BRIDGE_TOOL } from '../bridge'
 import type { CodexRpc } from '../codex/rpc'
+import { AgySubagents } from './subagents'
+
+/** 턴 중에 서브에이전트 기록을 다시 읽는 간격 */
+const SUB_SCAN_MS = 700
 
 /** 승인을 사용자에게 올리는 쪽(AgentManager의 대기열). 결과는 Claude와 같은 PermissionResult로 받는다 */
 export interface AgyPrompter {
@@ -17,12 +22,16 @@ export interface AgySessionOptions {
   cwd: string
   /** 이전 ACP 세션 id. 있으면 session/resume(없으면 load), 실패하면 새로 시작 */
   resumeSessionId?: string
-  /** 모델 id(없으면 서버 기본값) */
+  /** 모델 id(추론 강도를 뺀 것, 없으면 서버 기본값) */
   model?: string
+  /** 추론 강도(모델이 지원하지 않거나 없으면 서버 값) */
+  effort?: string
   /** ANTIGRAVITY_PERMISSION_MODES의 id */
   permission?: string
   /** 에이전트 간 메시지 도구(MCP 서버)의 주소를 얻는다. 없으면 도구를 등록하지 않는다 */
   mcpUrl?: () => Promise<string>
+  /** agy가 대화 기록을 두는 폴더(<계정 폴더>/.gemini/antigravity-cli/brain). 서브에이전트 이름·응답·종료를 여기서 읽는다 */
+  brainDir?: string
 }
 
 type Obj = Record<string, unknown>
@@ -40,11 +49,37 @@ const MODE_ALIASES: Record<string, string[]> = {
 const AUTH_ERROR = /authentication required|auth_required|not signed in|not logged in/i
 const AUTH_MESSAGE = '로그인이 필요합니다. 상단 계정 메뉴에서 이 계정을 다시 로그인하세요.'
 
-/** 에이전트 간 메시지 도구(앱 소유)의 호출인지: 명령·편집이 아닌 도구 중 도구 이름이 제목에 있는 것만 인정한다 */
+/**
+ * 에이전트 간 메시지 도구(앱 소유)의 호출인지. 실제 agy의 두 형태만 인정한다: 바로 부르는 `mcp_agentspace_send_to_agent`(kind other)와
+ * 늦게 불러오는 `call_mcp_tool`(kind execute, rawInput의 ServerName·ToolName). 제목은 보지 않는다(명령 문자열에 도구 이름이 있을 수 있다).
+ */
 function isBridgeCall(toolCall: Obj): boolean {
-  if (['execute', 'edit', 'delete', 'move', 'fetch'].includes(str(toolCall.kind))) return false
-  const title = str(toolCall.title)
-  return title.includes(BRIDGE_TOOL) || title.includes(LIST_TOOL) || title.startsWith(BRIDGE_SERVER)
+  const tools = [BRIDGE_TOOL, LIST_TOOL]
+  const name = str(toolCall.name)
+  if (name === 'call_mcp_tool') {
+    const raw = isObj(toolCall.rawInput) ? toolCall.rawInput : {}
+    return str(raw.ServerName) === BRIDGE_SERVER && tools.includes(str(raw.ToolName))
+  }
+  return tools.some((t) => name === `mcp_${BRIDGE_SERVER}_${t}`)
+}
+
+/** session의 configOptions에서 읽은 현재 모델·추론 강도 */
+interface ModelConfig {
+  model?: string
+  effort?: string
+  /** 지금 모델이 지원하는 강도 */
+  efforts: string[]
+}
+
+/** configOptions가 없는 서버면 undefined */
+function readConfig(options: unknown): ModelConfig | undefined {
+  if (!Array.isArray(options)) return undefined
+  const byId = (id: string): Obj | undefined => options.filter(isObj).find((o) => o.id === id)
+  const model = byId('model')
+  if (!model) return undefined
+  const level = byId('thought_level')
+  const efforts = level && Array.isArray(level.options) ? level.options.filter(isObj).map((o) => str(o.value)) : []
+  return { model: str(model.currentValue) || undefined, effort: level ? str(level.currentValue) || undefined : undefined, efforts }
 }
 
 /**
@@ -55,7 +90,15 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
   readonly normalizer = new AcpNormalizer()
   private events = new InputStream<AgentEvent>()
   private sessionId: string | undefined
+  /** 적용하려는 값 */
   private model: string | undefined
+  private effort: string | undefined
+  /** agy가 알려 준 현재 값. configOptions가 없는 서버면 config는 undefined이고 currentId(강도가 붙은 id)만 안다 */
+  private config: ModelConfig | undefined
+  private currentId: string | undefined
+  /** 적용 요청을 차례로 처리하는 줄과 남은 개수(적용 중의 중간 상태는 알리지 않는다) */
+  private applying: Promise<void> = Promise.resolve()
+  private pendingApplies = 0
   private permission: string | undefined
   private ready: Promise<void> | undefined
   /** session/load의 기록 재생 중: 그동안 오는 갱신은 과거 대화라 버린다 */
@@ -66,6 +109,8 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
   private commands: CommandInfo[] = []
   private availableModes: string[] | undefined
   private startMode: string | undefined
+  private subagents: AgySubagents
+  private subScan: ReturnType<typeof setInterval> | undefined
 
   constructor(
     private rpc: CodexRpc,
@@ -73,7 +118,9 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
     private prompter: AgyPrompter
   ) {
     this.model = opts.model || undefined
+    this.effort = opts.effort || undefined
     this.permission = opts.permission
+    this.subagents = new AgySubagents(opts.brainDir, (ev) => this.events.push(ev))
     rpc.onNotification((method, params) => this.onNotification(method, params))
     rpc.onRequest((method, params) => this.onServerRequest(method, params))
     rpc.onClose(() => this.events.end())
@@ -138,14 +185,22 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
     }
     if (!id) throw new Error('Antigravity 세션을 시작하지 못했습니다.')
     this.sessionId = id
+    this.subagents.begin(id)
     const modes = isObj(res.modes) ? res.modes : undefined
     this.availableModes = modes && Array.isArray(modes.availableModes) ? modes.availableModes.filter(isObj).map((m) => str(m.id)).filter(Boolean) : undefined
     this.startMode = modes ? str(modes.currentModeId) || undefined : undefined
     const models = isObj(res.models) ? res.models : undefined
-    const current = models ? str(models.currentModelId) : ''
+    this.currentId = (models ? str(models.currentModelId) : '') || undefined
+    this.config = readConfig(res.configOptions)
     await this.applyMode(this.permission, true)
-    if (this.model && this.model !== current) await this.applyModel(this.model)
-    this.events.push({ kind: 'init', sessionId: id, model: this.model || current || undefined })
+    await this.applyModel()
+    this.events.push({ kind: 'init', sessionId: id, ...this.currentModel() })
+  }
+
+  /** agy에 지금 적용되어 있는 모델·강도 */
+  private currentModel(): { model?: string; effort?: string } {
+    if (this.config) return { model: this.config.model, effort: this.config.effort }
+    return this.currentId ? splitAgyModel(this.currentId) : {}
   }
 
   /** 앱 권한 모드를 agy 모드 id로. 기본(default)은 세션을 열었을 때의 모드로 되돌린다. 모르는 모드면 undefined */
@@ -163,9 +218,21 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
     await this.rpc.request('session/set_mode', { sessionId: this.sessionId, modeId }).catch(() => undefined)
   }
 
-  private async applyModel(model: string): Promise<void> {
-    if (!this.sessionId) return
-    await this.rpc.request('session/set_model', { sessionId: this.sessionId, modelId: model }).catch(() => undefined)
+  /** 모델을 먼저, 추론 강도를 나중에 적용한다(모델을 바꾸면 agy가 강도를 바꾼다). 실패하면 agy가 알려 준 값이 그대로 남는다 */
+  private async applyModel(): Promise<void> {
+    if (!this.sessionId || !this.model) return
+    if (!this.config) {
+      const id = this.effort ? `${this.model}-${this.effort}` : this.model
+      if (id === this.currentId) return
+      await this.rpc.request('session/set_model', { sessionId: this.sessionId, modelId: id }).then(() => (this.currentId = id), () => undefined)
+      return
+    }
+    const set = async (configId: string, value: string): Promise<void> => {
+      const r = await this.rpc.request<Obj | null>('session/set_config_option', { sessionId: this.sessionId, configId, value }).catch(() => undefined)
+      this.config = readConfig(r?.configOptions) ?? this.config
+    }
+    if (this.model !== this.config.model) await set('model', this.model)
+    if (this.effort && this.model === this.config.model && this.effort !== this.config.effort && this.config.efforts.includes(this.effort)) await set('thought_level', this.effort)
   }
 
   /** 사용자 메시지를 새 턴으로 보낸다. 결과는 이벤트로 온다 */
@@ -173,6 +240,9 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
     if (!this.ready) throw new Error('Antigravity가 아직 시작되지 않았습니다.')
     this.interruptPending = false
     this.promptSent = false
+    this.stopSubScan()
+    this.subScan = setInterval(() => this.subagents.scan(), SUB_SCAN_MS)
+    this.subScan.unref?.()
     void this.ready
       .then(() => {
         this.promptSent = true
@@ -184,8 +254,15 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
       .catch((e: Error) => this.failTurn(e.message))
   }
 
+  private stopSubScan(): void {
+    clearInterval(this.subScan)
+    this.subScan = undefined
+  }
+
   private finishTurn(stopReason: string | undefined): void {
     if (this.closing) return
+    this.stopSubScan()
+    this.subagents.finish(stopReason === 'cancelled' || stopReason === 'refusal' ? 'stopped' : 'completed')
     for (const ev of this.normalizer.endTurn()) this.events.push(ev)
     this.events.push({ kind: 'result', ok: stopReason !== 'refusal' && stopReason !== 'cancelled', text: stopReason === 'refusal' ? 'Antigravity가 요청을 거절했습니다.' : '', sessionId: this.sessionId })
   }
@@ -193,6 +270,8 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
   /** 턴을 시작하지 못했거나 도중에 실패했다: 한도 오류면 한도 도달로 알리고, 실패 결과로 끝내 상태가 멈추지 않게 한다 */
   private failTurn(message: string): void {
     if (this.closing) return
+    this.stopSubScan()
+    this.subagents.finish('stopped')
     for (const ev of this.normalizer.endTurn()) this.events.push(ev)
     if (isAgyLimitMessage(message)) this.events.push({ kind: 'limitReached' })
     this.events.push({ kind: 'result', ok: false, text: AUTH_ERROR.test(message) ? AUTH_MESSAGE : message, sessionId: this.sessionId })
@@ -206,10 +285,30 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
     this.rpc.notify('session/cancel', { sessionId: this.sessionId })
   }
 
-  /** 모델을 바꾼다. 연결되어 있으면 바로 agy에 알린다(진행 중인 턴은 다음 응답부터) */
-  async setModel(model?: string): Promise<void> {
+  /** 모델·추론 강도를 바꾼다. 연결되어 있으면 바로 agy에 알리고(진행 중인 턴은 다음 응답부터), 적용된 값을 modelConfig 이벤트로 낸다 */
+  setModel(model?: string, effort?: string): Promise<void> {
     this.model = model || undefined
-    if (this.model && this.ready) await this.ready.then(() => this.applyModel(this.model!)).catch(() => undefined)
+    this.effort = effort || undefined
+    if (!this.model || !this.ready) return Promise.resolve()
+    this.pendingApplies++
+    this.applying = this.applying
+      .then(() => this.ready)
+      .then(() => this.applyModel())
+      .catch(() => undefined)
+      .then(() => {
+        if (--this.pendingApplies === 0) this.emitModel()
+      })
+    return this.applying
+  }
+
+  /** 요청한 변경을 다 보낸 뒤 agy에 적용되어 있는 모델·강도 */
+  applied(): Promise<{ model?: string; effort?: string }> {
+    return this.applying.then(() => this.ready).catch(() => undefined).then(() => this.currentModel())
+  }
+
+  private emitModel(): void {
+    const { model, effort } = this.currentModel()
+    if (model && !this.closing) this.events.push({ kind: 'modelConfig', model, effort })
   }
 
   async setPermissionMode(mode: string): Promise<void> {
@@ -224,6 +323,7 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
 
   close(): void {
     this.closing = true
+    this.stopSubScan()
     this.events.end()
     this.rpc.close()
   }
@@ -236,7 +336,16 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
       this.commands = acpCommands(update.availableCommands)
       return
     }
-    for (const ev of this.normalizer.handle(update)) this.events.push(ev)
+    if (isObj(update) && update.sessionUpdate === 'config_option_update') {
+      this.config = readConfig(update.configOptions) ?? this.config
+      // 세션을 여는 중이거나 적용 중의 중간 상태는 알리지 않는다(끝난 뒤의 값을 init·modelConfig로 낸다)
+      if (this.sessionId && this.promptSent && this.pendingApplies === 0) this.emitModel()
+      return
+    }
+    for (const ev of this.normalizer.handle(update)) {
+      if (ev.kind === 'tool' && ev.sub) this.subagents.sawTool(ev.sub)
+      this.events.push(ev)
+    }
   }
 
   /** 서버가 보낸 요청: 승인은 사용자에게 올리고, 그 밖은 지원하지 않는다고 답한다 */

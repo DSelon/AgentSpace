@@ -23,6 +23,7 @@ import { ApprovalQueue } from './approvals'
 import { QuestionQueue } from './questions'
 import { hasAgySession, hasCodexSession, hasSession, transferAgySession, transferCodexSession, transferSession } from './sessionTransfer'
 import { codexRejectedResetsAt } from '../core/codexUsage'
+import { agySelection, splitAgyModel } from '../core/antigravityModels'
 import { agyRejectedResetsAt } from '../core/antigravityUsage'
 import { CodexQuery } from './codex/session'
 import { AntigravityQuery } from './antigravity/session'
@@ -44,6 +45,8 @@ interface Located {
 interface Outgoing {
   text: string
   attachments: Attachment[]
+  /** 다른 에이전트가 보낸 메시지면 보낸 쪽 */
+  from?: { id: string; name: string }
 }
 
 /** 세 제공자(Claude Query, CodexQuery, AntigravityQuery)의 세션이 함께 가진 부분. 출력 스트림을 읽고 중단·종료·설정 변경을 한다 */
@@ -123,6 +126,8 @@ export class AgentManager {
   private codexModels: CodexModelInfo[] = []
   /** Antigravity가 제공하는 모델 목록(agy models). 비어 있으면 서버 기본값만 쓴다 */
   private antigravityModels: AntigravityModelInfo[] = []
+  /** '받는 에이전트 id\n보낸 이름' -> 그 이름으로 마지막에 보낸 에이전트 id(이름이 같은 에이전트에게 답장이 엇갈리지 않게) */
+  private lastSenders = new Map<string, string>()
   /** 계정별 마지막 Antigravity 사용량 조회 시각(턴마다 조회하되 너무 자주는 안 한다) */
   private agyUsageAt = new Map<string, number>()
   private claudeModels: ClaudeModelInfo[] = []
@@ -191,10 +196,36 @@ export class AgentManager {
   private defaultsOf(agent: AgentRecord): { model: string; effort: string } {
     const provider = this.providerOf(agent)
     if (provider === 'claude') return { model: DEFAULT_MODEL, effort: DEFAULT_EFFORT }
-    // Antigravity: 기본 모델을 따로 알려 주지 않아, 실행에서 확인한 모델(없으면 목록의 첫 모델)을 선택된 것으로 보인다. 추론 강도는 고르지 않는다
-    if (provider === 'antigravity') return { model: agent.model ?? this.antigravityModels[0]?.id ?? '', effort: '' }
     const m = this.codexModels.find((x) => x.id === agent.modelSetting) ?? this.codexModels.find((x) => x.isDefault) ?? this.codexModels[0]
     return { model: m?.id ?? '', effort: m?.defaultEffort ?? '' }
+  }
+
+  /**
+   * Antigravity의 모델·강도 변경: agy가 알려 준 값만 받고(목록을 아직 못 받았으면 검증하지 않는다), 강도가 붙은 id는 나눈다.
+   * 모델만 바꿨는데 지금 강도를 지원하지 않으면 그 모델의 기본 강도로 맞춘다.
+   */
+  private agyPatch(agent: AgentRecord, patch: AgentPatch): AgentPatch {
+    const models = this.antigravityModels
+    const picked = typeof patch.model === 'string' ? splitAgyModel(patch.model, models) : undefined
+    if (picked && models.length > 0 && !models.some((m) => m.id === picked.model)) throw new Error('지원하지 않는 모델입니다.')
+    const current = agySelection(agent, models)
+    const info = models.find((m) => m.id === (picked?.model ?? current.model))
+    if (typeof patch.effort === 'string' && info && !info.efforts.includes(patch.effort)) throw new Error('지원하지 않는 추론 강도입니다.')
+    if (!picked) return patch
+    const wanted = patch.effort ?? picked.effort ?? current.effort
+    const effort = !info || info.efforts.includes(wanted) ? wanted : info.defaultEffort
+    return { ...patch, model: picked.model, effort: effort || null }
+  }
+
+  /** agy에 실제로 적용된 모델·강도를 기록한다. 고른 값이 있으면 같게 맞춰, 화면과 agy가 어긋나지 않게 한다 */
+  private syncAgyModel(agent: AgentRecord, model: string | undefined, effort: string | undefined): void {
+    if (!model) return
+    const next = { model, effort, modelSetting: agent.modelSetting === undefined ? undefined : model, effortSetting: agent.effortSetting === undefined && agent.modelSetting === undefined ? undefined : effort }
+    if (agent.model === next.model && agent.effort === next.effort && agent.modelSetting === next.modelSetting && agent.effortSetting === next.effortSetting) return
+    Object.assign(agent, next)
+    for (const key of ['effort', 'modelSetting', 'effortSetting'] as const) if (agent[key] === undefined) delete agent[key]
+    this.store.save()
+    this.notify.snapshot()
   }
 
   // ---------- 조회/관리 ----------
@@ -202,8 +233,10 @@ export class AgentManager {
   metas(project: string): AgentMeta[] {
     return this.store.agentsOf(project).map((a) => {
       const rt = this.store.runtime.get(a.id)
-      const def = this.defaultsOf(a)
-      return { id: a.id, name: a.name, provider: this.providerOf(a), subagents: this.subs.list(a.id), status: rt?.status ?? 'idle', waitUntil: rt?.waitUntil, awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatarFg: a.avatarFg, avatarBg: a.avatarBg, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: a.modelSetting ?? def.model, effortSetting: a.effortSetting ?? def.effort, permissionSetting: a.permissionSetting ?? defaultPermissionOf(this.providerOf(a)), approvals: this.approvals.list(a.id), questions: this.questions.list(a.id) }
+      // Antigravity는 저장된 값(강도가 붙은 예전 id 포함)을 계열·강도로 풀어, agy에 적용하는 값 그대로 보인다
+      const agy = this.providerOf(a) === 'antigravity' ? agySelection(a, this.antigravityModels) : undefined
+      const def = agy ?? this.defaultsOf(a)
+      return { id: a.id, name: a.name, provider: this.providerOf(a), subagents: this.subs.list(a.id), status: rt?.status ?? 'idle', awaiting: rt?.awaiting || undefined, model: a.model, effort: a.effort, avatarFg: a.avatarFg, avatarBg: a.avatarBg, contextPercent: a.contextPercent, contextMax: a.contextMax, modelSetting: agy?.model ?? a.modelSetting ?? def.model, effortSetting: agy?.effort ?? a.effortSetting ?? def.effort, permissionSetting: a.permissionSetting ?? defaultPermissionOf(this.providerOf(a)), approvals: this.approvals.list(a.id), questions: this.questions.list(a.id) }
     })
   }
 
@@ -441,9 +474,7 @@ export class AgentManager {
       check(patch.model, MODEL_CHOICES, '모델')
       check(patch.effort, EFFORT_LEVELS, '추론 강도')
     } else if (provider === 'antigravity') {
-      // agy가 알려 준 모델만 받는다(목록을 아직 못 받았으면 값을 검증하지 않는다). 추론 강도는 고르지 않는다
-      if (this.antigravityModels.length > 0) check(patch.model, this.antigravityModels.map((m) => m.id), '모델')
-      if (typeof patch.effort === 'string') throw new Error('지원하지 않는 추론 강도입니다.')
+      patch = this.agyPatch(loc.agent, patch)
     } else {
       // Codex가 알려 준 모델·추론 강도만 받는다(목록을 아직 못 받았으면 값을 검증하지 않는다)
       if (this.codexModels.length > 0) {
@@ -471,7 +502,10 @@ export class AgentManager {
       if (patch.permission !== undefined) void s.codex.setPermissionMode(loc.agent.permissionSetting ?? defaultPermissionOf('codex'))
     } else if (s?.agy) {
       // Antigravity는 연결된 세션에 바로 알린다(모델은 다음 응답부터)
-      if (patch.model !== undefined) void s.agy.setModel(loc.agent.modelSetting)
+      if (patch.model !== undefined || patch.effort !== undefined) {
+        const sel = agySelection(loc.agent, this.antigravityModels)
+        void s.agy.setModel(sel.model, sel.effort)
+      }
       if (patch.permission !== undefined) void s.agy.setPermissionMode(loc.agent.permissionSetting ?? defaultPermissionOf('antigravity'))
     } else if (s) {
       // 상시 프로세스에는 바로 적용한다(진행 중인 턴이 있으면 다음 응답부터)
@@ -525,7 +559,7 @@ export class AgentManager {
   // ---------- 계정 한도 초기화 기록 ----------
 
   /**
-   * limitedUntil이 지난 계정을 해제하고(한도 배지 정리, 사용량은 바로 다시 조회), 다음 초기화 시각에 다시 실행되도록 타이머를 건다.
+   * limitedUntil이 지난 계정을 해제하고(사용량은 바로 다시 조회), 다음 초기화 시각에 다시 실행되도록 타이머를 건다.
    * 앱 시작 시, 한도 도달 직후, 대기 해제 시 호출한다.
    */
   sweepResets(): void {
@@ -615,7 +649,13 @@ export class AgentManager {
     if (cmd?.name !== 'model') return false
     if (cmd.arg) {
       this.update(loc.agent.id, { model: cmd.arg })
-      this.item(loc, 'system', `모델을 ${this.antigravityModels.find((m) => m.id === cmd.arg)?.name ?? cmd.arg}(으)로 바꿨습니다. 다음 응답부터 적용됩니다.`)
+      const picked = splitAgyModel(cmd.arg, this.antigravityModels).model
+      const name = this.antigravityModels.find((m) => m.id === picked)?.name ?? picked
+      const notice = (ok: boolean): void => this.item(loc, 'system', ok ? `모델을 ${name}(으)로 바꿨습니다. 다음 응답부터 적용됩니다.` : `모델을 ${name}(으)로 바꾸지 못했습니다.`)
+      const agy = this.sessions.get(loc.agent.id)?.agy
+      // 연결된 세션이 있으면 agy에 실제로 적용된 값을 보고 안내한다
+      if (agy) void agy.applied().then((m) => notice(m.model === picked))
+      else notice(true)
     } else {
       const list = this.antigravityModels.map((m) => m.id).join(', ')
       this.item(loc, 'system', `모델 id를 함께 입력하세요(/model <모델 id>). 사용 가능: ${list || '목록을 아직 받지 못했습니다'}`)
@@ -640,6 +680,7 @@ export class AgentManager {
    * 에이전트 간 메시지 중계(send_to_agent). 같은 프로젝트의 다른 에이전트에게 사용자 입력처럼 전달하고 받는 쪽 대화 창에 peer 말풍선으로 보인다.
    * 받는 쪽이 작업 중이거나 한도로 멈춰 있으면 대기열에 둔다(한도 대기 중의 자동 재개 메시지와 섞이지 않는다).
    * 없는 이름·자기 자신·연속 MAX_RELAYS회 초과는 오류를 돌려준다.
+   * 이름이 같은 에이전트가 있으면 보낸 쪽은 빼고, 최근에 그 이름으로 나에게 메시지를 보낸 에이전트를 먼저 고른다.
    */
   relay(fromId: string, toName: string, message: string): RelayResult {
     const from = this.store.findAgent(fromId)
@@ -647,12 +688,17 @@ export class AgentManager {
     const text = message.trim()
     const name = toName.trim()
     const list = this.store.agentsOf(from.project)
-    const target = list.find((a) => a.name === name) ?? list.find((a) => a.name.toLowerCase() === name.toLowerCase())
+    const lower = name.toLowerCase()
+    const others = list.filter((a) => a.id !== fromId)
+    const exact = others.filter((a) => a.name === name)
+    const candidates = exact.length > 0 ? exact : others.filter((a) => a.name.toLowerCase() === lower)
+    const recent = this.lastSenders.get(`${fromId}\n${lower}`)
+    const target = candidates.find((a) => a.id === recent) ?? candidates[0]
     if (!target) {
-      const names = list.filter((a) => a.id !== fromId).map((a) => a.name)
+      if (from.agent.name.toLowerCase() === lower) return { ok: false, text: '자기 자신에게는 메시지를 보낼 수 없습니다.' }
+      const names = others.map((a) => a.name)
       return { ok: false, text: `'${name}' 에이전트가 없습니다. 보낼 수 있는 에이전트: ${names.length > 0 ? names.join(', ') : '없음'}` }
     }
-    if (target.id === fromId) return { ok: false, text: '자기 자신에게는 메시지를 보낼 수 없습니다.' }
     if (!text) return { ok: false, text: '보낼 내용이 비어 있습니다.' }
     if (this.relayCount >= MAX_RELAYS) return { ok: false, text: `사용자 입력 없이 에이전트끼리 ${MAX_RELAYS}회 연속으로 메시지를 주고받아 멈췄습니다. 사용자가 메시지를 보내면 다시 보낼 수 있습니다.` }
     this.relayCount++
@@ -662,7 +708,7 @@ export class AgentManager {
     const header = `[${PROVIDER_LABEL[fromProvider]} 에이전트 '${from.agent.name}'가 보낸 메시지]`
     // 모델용 입력에만 붙는 안내(말풍선은 원문 그대로)
     const guide = `(답은 사용자에게 쓰지 말고 send_to_agent(to='${from.agent.name}')로 보내세요. 더 보낼 내용이 없으면 답하지 않습니다.)`
-    const out: Outgoing = { text: `${header}\n${text}\n\n${guide}`, attachments: [] }
+    const out: Outgoing = { text: `${header}\n${text}\n\n${guide}`, attachments: [], from: { id: fromId, name: from.agent.name } }
     const s = this.sessions.get(target.id)
     const status = this.store.runtime.get(target.id)?.status
     const parked = status === 'waiting_limit' || status === 'limited' || this.unsent.has(target.id)
@@ -770,6 +816,8 @@ export class AgentManager {
     this.subs.clearSubagents(agent.id, true) // 새 턴: 끝난 서브에이전트 목록·대화 초기화(아직 도는 백그라운드 서브는 유지)
     s.busy = true
     s.interrupted = false
+    // 답장 대상은 지금 처리하는 메시지의 발신자 기준이다(대기열에 넣은 순서가 아니다)
+    if (out.from) this.lastSenders.set(`${agent.id}\n${out.from.name.toLowerCase()}`, out.from.id)
     this.setStatus(agent.id, 'running')
     agent.lastAccountId = s.account.id
     this.store.save()
@@ -843,7 +891,11 @@ export class AgentManager {
           switch (ev.kind) {
             case 'init':
               this.setSession(agent, ev.sessionId)
-              this.setModel(agent, ev.model)
+              if (s.provider === 'antigravity') this.syncAgyModel(agent, ev.model, ev.effort)
+              else this.setModel(agent, ev.model)
+              break
+            case 'modelConfig':
+              this.syncAgyModel(agent, ev.model, ev.effort)
               break
             case 'title':
               this.setName(agent, ev.title)
@@ -906,6 +958,7 @@ export class AgentManager {
               break
             case 'subModel':
               this.subs.setSubagent(agent.id, this.subs.subIdOf(ev.sub), (x) => (x.model === ev.model ? false : ((x.model = ev.model), true)))
+              if (ev.effort) this.subs.setSubagent(agent.id, this.subs.subIdOf(ev.sub), (x) => (x.effort === ev.effort ? false : ((x.effort = ev.effort), true)))
               break
             case 'subagent':
               this.subs.onSubagent(agent.id, ev)
@@ -1083,12 +1136,12 @@ export class AgentManager {
     this.cancelTimer(id)
     const when = new Date(until).toLocaleString()
     if (this.store.data.settings.autoResume) {
-      this.setStatus(id, 'waiting_limit', until)
+      this.setStatus(id, 'waiting_limit')
       this.item(loc, 'system', `${when}까지 대기한 뒤 자동으로 재개합니다.`)
       const delay = Math.min(Math.max(until - Date.now(), 0) + 1000, MAX_TIMER_MS)
       this.timers.set(id, setTimeout(() => this.wake(loc), delay))
     } else {
-      this.setStatus(id, 'limited', until)
+      this.setStatus(id, 'limited')
       this.item(loc, 'system', `사용량 한도에 도달했습니다(초기화 예정 ${when}). 자동 재개가 꺼져 있어 직접 메시지를 보내야 합니다.`)
     }
   }
@@ -1185,9 +1238,11 @@ export class AgentManager {
     this.prepareAgySession(loc, account)
     agent.lastAccountId = account.id
     const rpc = this.connectAgy(account, project)
+    // 고른 적이 없으면 아무것도 보내지 않고 agy의 값(init)을 보인다
+    const sel = agent.modelSetting === undefined && agent.effortSetting === undefined ? { model: '', effort: '' } : agySelection(agent, this.antigravityModels)
     const q = new AntigravityQuery(
       rpc,
-      { cwd: project, resumeSessionId: agent.sessionId, model: agent.modelSetting, permission: agent.permissionSetting, mcpUrl: () => this.hub.urlFor(agent.id) },
+      { cwd: project, brainDir: path.join(account.configDir, '.gemini', 'antigravity-cli', 'brain'), resumeSessionId: agent.sessionId, model: sel.model, effort: sel.effort, permission: agent.permissionSetting, mcpUrl: () => this.hub.urlFor(agent.id) },
       { approval: (tool, input, o) => this.approvals.request(agent.id, tool, input, o) }
     )
     const awaiting = new AwaitingTracker((waiting) => this.setAwaiting(agent.id, waiting))
@@ -1283,8 +1338,8 @@ export class AgentManager {
     this.notify.snapshot()
   }
 
-  private setStatus(agentId: string, status: AgentStatus, waitUntil?: number): void {
-    this.store.runtime.set(agentId, { status, waitUntil })
+  private setStatus(agentId: string, status: AgentStatus): void {
+    this.store.runtime.set(agentId, { status })
     this.notify.snapshot()
   }
 

@@ -38,7 +38,7 @@ export function fakeSession(opts: FakeSessionOptions = {}) {
   const data = { settings: {}, marks: {}, logs: {}, ...opts.data, agents: { [project]: [agent] } as Record<string, AgentRecord[]> }
   const store = {
     data,
-    runtime: new Map<string, { status: string; waitUntil?: number; awaiting?: boolean }>(),
+    runtime: new Map<string, { status: string; awaiting?: boolean }>(),
     agentsOf: (p: string) => (data.agents[p] ??= []),
     findAgent: (id: string) => {
       for (const [p, list] of Object.entries(data.agents)) {

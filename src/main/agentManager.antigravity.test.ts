@@ -200,7 +200,7 @@ describe('Antigravity 모델·권한 선택', () => {
 
   it('agy가 알려 준 모델 목록으로 기본값을 정하고, 목록에 없는 모델·추론 강도·다른 제공자의 권한 모드는 거부한다', async () => {
     const { mgr, project, servers } = setup()
-    mgr.setAntigravityModels([{ id: 'gem-a', name: 'A' }, { id: 'gem-b', name: 'B' }])
+    mgr.setAntigravityModels([{ id: 'gemini-fake', name: 'F', efforts: [], defaultEffort: '' }, { id: 'gem-b', name: 'B', efforts: [], defaultEffort: '' }])
     const id = mgr.create(project, '', 'antigravity')
     await started(servers)
     expect(mgr.metas(project)[0]).toMatchObject({ modelSetting: 'gemini-fake' }) // 실행에서 확인한 모델이 선택된 값
@@ -216,18 +216,89 @@ describe('Antigravity 모델·권한 선택', () => {
 
   it('/model 명령은 앱이 처리하고(agy에는 보내지 않음), 그 밖의 /명령은 agy가 알려 준 목록에 나온다', async () => {
     const { mgr, project, servers } = setup()
-    mgr.setAntigravityModels([{ id: 'gem-a', name: 'A' }])
+    mgr.setAntigravityModels([{ id: 'gem-a', name: 'A', efforts: [], defaultEffort: '' }])
     const id = mgr.create(project, '', 'antigravity')
     await started(servers)
     mgr.send(id, '/model gem-a')
-    expect(mgr.items(id).at(-1)).toMatchObject({ kind: 'system' })
-    expect(mgr.items(id).at(-1)?.text).toContain('A')
+    await vi.waitFor(() => expect(mgr.items(id).at(-1)?.text).toBe('모델을 A(으)로 바꿨습니다. 다음 응답부터 적용됩니다.'))
     expect(servers[0].requests('session/prompt')).toHaveLength(0)
     servers[0].update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'review', description: '검토' }] })
     await flush()
     expect(mgr.agyCommands(id).map((c) => c.name)).toEqual(['clear', 'model', 'review'])
     mgr.send(id, '/review src')
     await vi.waitFor(() => expect(prompts(servers[0])).toEqual(['/review src']))
+    mgr.shutdown()
+  })
+})
+
+describe('Antigravity 모델·추론 강도: 화면에 보이는 값과 agy에 적용한 값이 같다', () => {
+  const MODELS = [
+    { id: 'gemini-4-neon', name: 'Gemini 4 Neon', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'high' },
+    { id: 'gemini-3.1-pro', name: 'Gemini 3.1 Pro', efforts: ['low', 'high'], defaultEffort: 'high' }
+  ]
+  const shown = (mgr: ReturnType<typeof setup>['mgr'], project: string) => {
+    const m = mgr.metas(project)[0]
+    return [m.modelSetting, m.effortSetting]
+  }
+  const sent = (s: FakeAcpServer) => s.requests('session/set_model').map((r) => r.params.modelId)
+
+  it('고른 적이 없으면 아무것도 보내지 않고 agy가 알려 준 모델·강도를 보인다', async () => {
+    const { mgr, project, servers, store } = setup()
+    mgr.setAntigravityModels(MODELS)
+    const id = mgr.create(project, '', 'antigravity')
+    expect(shown(mgr, project)).toEqual(['', ''])
+    await vi.waitFor(() => expect(servers).toHaveLength(1))
+    servers[0].handlers['session/new'] = () => ({ sessionId: 'sess-1', models: { currentModelId: 'gemini-3.1-pro-low', availableModels: [] } })
+    await started(servers)
+    await vi.waitFor(() => expect(shown(mgr, project)).toEqual(['gemini-3.1-pro', 'low']))
+    expect(sent(servers[0])).toEqual([])
+    expect(servers[0].requests('session/set_config_option')).toEqual([])
+    expect(store.findAgent(id)?.agent.modelSetting).toBeUndefined()
+    mgr.shutdown()
+  })
+
+  it('/model 적용에 실패하면 바꿨다고 안내하지 않는다', async () => {
+    const { mgr, project, servers } = setup()
+    mgr.setAntigravityModels(MODELS)
+    const id = mgr.create(project, '', 'antigravity')
+    await started(servers)
+    servers[0].handlers['session/set_model'] = () => {
+      throw new Error('invalid model')
+    }
+    mgr.send(id, '/model gemini-3.1-pro')
+    await vi.waitFor(() => expect(mgr.items(id).at(-1)?.text).toBe('모델을 Gemini 3.1 Pro(으)로 바꾸지 못했습니다.'))
+    expect(mgr.items(id).some((i) => i.text.includes('바꿨습니다'))).toBe(false)
+    mgr.shutdown()
+  })
+
+  it('강도를 바꾸면 적용하고, 지원하지 않는 강도가 되는 모델로 바꾸면 보정한 값을 보이고 적용한다', async () => {
+    const { mgr, project, servers, store } = setup()
+    mgr.setAntigravityModels(MODELS)
+    const id = mgr.create(project, '', 'antigravity')
+    await vi.waitFor(() => expect(servers).toHaveLength(1))
+    servers[0].handlers['session/new'] = () => ({ sessionId: 'sess-1', models: { currentModelId: 'gemini-4-neon-high', availableModels: [] } })
+    await started(servers)
+    await vi.waitFor(() => expect(shown(mgr, project)).toEqual(['gemini-4-neon', 'high']))
+    mgr.update(id, { effort: 'xhigh' })
+    expect(shown(mgr, project)).toEqual(['gemini-4-neon', 'xhigh'])
+    await vi.waitFor(() => expect(sent(servers[0]).at(-1)).toBe('gemini-4-neon-xhigh'))
+    mgr.update(id, { model: 'gemini-3.1-pro' })
+    expect(shown(mgr, project)).toEqual(['gemini-3.1-pro', 'high'])
+    await vi.waitFor(() => expect(sent(servers[0]).at(-1)).toBe('gemini-3.1-pro-high'))
+    expect(store.findAgent(id)?.agent).toMatchObject({ modelSetting: 'gemini-3.1-pro', effortSetting: 'high' })
+    expect(() => mgr.update(id, { effort: 'medium' })).toThrow('추론 강도')
+    mgr.shutdown()
+  })
+
+  it("저장된 'gemini-4-neon-low' 형식은 계열과 강도로 읽는다", async () => {
+    const { mgr, project, store, servers } = setup()
+    store.agentsOf(project).push({ id: 'old', name: 'O', provider: 'antigravity', items: [], modelSetting: 'gemini-4-neon-low', model: 'gemini-4-neon-high' })
+    mgr.setAntigravityModels(MODELS)
+    expect(shown(mgr, project)).toEqual(['gemini-4-neon', 'low'])
+    mgr.send('old', '/model gemini-3.1-pro-low')
+    mgr.send('old', '작업')
+    await vi.waitFor(() => expect(sent(servers[0]).at(-1)).toBe('gemini-3.1-pro-low'))
+    expect(shown(mgr, project)).toEqual(['gemini-3.1-pro', 'low'])
     mgr.shutdown()
   })
 })
@@ -387,6 +458,90 @@ describe('Antigravity 시작 실패', () => {
     mgr.startProject(project) // 앱을 다시 켠 것처럼 세션을 다시 시작해도 같은 오류는 쌓이지 않는다
     await new Promise((r) => setTimeout(r, 20))
     expect(mgr.items(id)).toHaveLength(count)
+    mgr.shutdown()
+  })
+})
+
+describe('Antigravity 서브에이전트', () => {
+  const SUB1 = 'bf87ba6e-3d0b-4330-81f6-8abdce38fa04'
+  const SUB2 = '6beb2272-dd71-4eef-9415-4a86440bf922'
+  /** 실제 agy 1.6.2가 계정 폴더에 남기는 형식 */
+  function brainOf(dir: string) {
+    const root = path.join(dir, 'agy', 'g1', '.gemini', 'antigravity-cli', 'brain')
+    const write = (conv: string, file: string, value: string): void => {
+      const p = path.join(root, conv, '.system_generated', file)
+      fs.mkdirSync(path.dirname(p), { recursive: true })
+      fs.writeFileSync(p, value)
+    }
+    let seq = 0
+    return {
+      spawn: (parent: string, child: string, role: string, prompt: string): void => {
+        write(parent, `subagents/${child}.json`, JSON.stringify({ conversationId: child, subagentDescriptor: { typeName: 'self', role }, state: 'SUBAGENT_STATE_ALIVE' }))
+        write(child, `messages/m${++seq}.json`, JSON.stringify({ sender: parent, recipient: child, content: prompt }))
+      },
+      answer: (conv: string, text: string): void => write(conv, 'logs/transcript.jsonl', JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', content: text }) + '\n'),
+      idle: (parent: string, child: string, last: string): void =>
+        write(parent, `messages/m${++seq}.json`, JSON.stringify({ sender: 'system', recipient: parent, content: `Subagent ${child} has gone idle. This was the subagent's most recent response: ${last}`, sourceMetadata: { conversationId: child } }))
+    }
+  }
+  const tool = (id: string, command: string) => ({ sessionUpdate: 'tool_call', toolCallId: id, name: 'run_command', kind: 'execute', title: command, status: 'pending', rawInput: { CommandLine: command } })
+
+  it('상위·서브·중첩 서브의 작업이 각자에게 귀속되고 지시·응답·모델·종료가 서브 대화에 남는다', async () => {
+    const { mgr, project, servers, files, dir } = setup()
+    const brain = brainOf(dir)
+    const id = mgr.create(project, '상위', 'antigravity')
+    await started(servers)
+    servers[0].hold.add('session/prompt')
+    mgr.send(id, '일해')
+    await vi.waitFor(() => expect(servers[0].requests('session/prompt')).toHaveLength(1))
+
+    brain.spawn('sess-1', SUB1, 'First Helper', 'TASK_ONE')
+    brain.spawn(SUB1, SUB2, 'Second Helper', 'TASK_TWO')
+    servers[0].update(tool('c037c68e-4e93-42ba-9a91-5132826bc257', 'echo MAIN'))
+    servers[0].update(tool(`${SUB2}:a0beaf5a`, 'echo SUB2')) // 중첩 서브의 호출이 먼저 와도 부모부터 만든다
+    servers[0].update(tool(`${SUB1}:2af88c96`, 'echo SUB1'))
+    await flush()
+
+    const subs = mgr.metas(project)[0].subagents
+    expect(subs.map((s) => [s.id, s.description, s.parentId, s.status])).toEqual([
+      [SUB1, 'First Helper', undefined, 'running'],
+      [SUB2, 'Second Helper', SUB1, 'running']
+    ])
+    const tools = (of: string): string[] => mgr.items(of).filter((i) => i.kind === 'tool').map((i) => i.text)
+    expect(tools(id)).toEqual(['echo MAIN'])
+    expect(tools(SUB1)).toEqual(['echo SUB1'])
+    expect(tools(SUB2)).toEqual(['echo SUB2'])
+    expect(files.onToolStart.mock.calls.map((c) => [(c[3] as { command: string }).command, c[5]])).toEqual([['echo MAIN', undefined], ['echo SUB2', SUB2], ['echo SUB1', SUB1]])
+
+    brain.answer(SUB2, 'SUB2_DONE')
+    brain.idle(SUB1, SUB2, 'SUB2_DONE')
+    brain.answer(SUB1, 'SUB1_DONE')
+    brain.idle('sess-1', SUB1, 'SUB1_DONE')
+    servers[0].release('session/prompt', { stopReason: 'end_turn' })
+    await vi.waitFor(() => expect(mgr.metas(project)[0].status).toBe('idle'))
+
+    expect(mgr.metas(project)[0].subagents.map((s) => [s.status, s.model, s.effort])).toEqual([['completed', 'gemini-4-neon', 'high'], ['completed', 'gemini-4-neon', 'high']])
+    const talk = (of: string): [string, string, string | undefined][] => mgr.items(of).filter((i) => i.kind !== 'tool').map((i) => [i.kind, i.text, i.from])
+    expect(talk(SUB1)).toEqual([['peer', 'TASK_ONE', '상위'], ['assistant', 'SUB1_DONE', undefined], ['peer', 'SUB2_DONE', 'Second Helper']])
+    expect(talk(SUB2)).toEqual([['peer', 'TASK_TWO', 'First Helper'], ['assistant', 'SUB2_DONE', undefined]])
+    expect(mgr.items(id).some((i) => i.text.includes('SUB1_DONE'))).toBe(false)
+    mgr.shutdown()
+  })
+
+  it('끝 알림이 없으면 상위 턴이 끝날 때 끝낸다', async () => {
+    const { mgr, project, servers, dir } = setup()
+    const brain = brainOf(dir)
+    const id = mgr.create(project, '', 'antigravity')
+    await started(servers)
+    servers[0].hold.add('session/prompt')
+    mgr.send(id, '일해')
+    await vi.waitFor(() => expect(servers[0].requests('session/prompt')).toHaveLength(1))
+    brain.spawn('sess-1', SUB1, 'Helper', 'T')
+    servers[0].update(tool(`${SUB1}:x`, 'echo SUB1'))
+    await flush()
+    expect(mgr.metas(project)[0].subagents[0].status).toBe('running')
+    servers[0].release('session/prompt', { stopReason: 'end_turn' })
+    await vi.waitFor(() => expect(mgr.metas(project)[0].subagents[0].status).toBe('completed'))
     mgr.shutdown()
   })
 })
