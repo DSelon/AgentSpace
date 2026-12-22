@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import claudeSvg from '../assets/providers/claude.svg?raw'
 import codexSvg from '../assets/providers/codex.svg?raw'
+import antigravitySvg from '../assets/providers/antigravity.svg?raw'
 import { PROVIDER_LABEL, type Provider } from '../../shared/types'
 
 const paths: Record<string, ReactNode> = {
@@ -158,13 +159,13 @@ export function Icon({ name, size = 14, className }: { name: IconName; size?: nu
 
 /**
  * 제공자 아이콘 원본: src/renderer/assets/providers/<제공자>.svg. 파일만 바꾸면 모든 화면의 아이콘이 바뀐다(색은 currentColor, viewBox 24).
- * 지금 파일은 공식 로고가 아닌 원본 도형이다(Anthropic·OpenAI 상표 지침상 변형·임의 사용 불가, 공식 파일은 사전 승인 필요).
+ * 지금 파일은 공식 로고가 아닌 원본 도형이다(Anthropic·OpenAI·Google 상표 지침상 변형·임의 사용 불가, 공식 파일은 사전 승인 필요).
  */
-const providerSvg: Record<Provider, string> = { claude: claudeSvg, codex: codexSvg }
+const providerSvg: Record<Provider, string> = { claude: claudeSvg, codex: codexSvg, antigravity: antigravitySvg }
 const innerOf = (svg: string): string => svg.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')
 
 /**
- * 제공자(Claude Code, Codex) 아이콘. 모든 화면이 이 컴포넌트 하나만 쓴다. 색은 currentColor이고, tint면 제공자 고유 색을 쓴다.
+ * 제공자(Claude Code, Codex, Antigravity) 아이콘. 모든 화면이 이 컴포넌트 하나만 쓴다. 색은 currentColor이고, tint면 제공자 고유 색을 쓴다.
  */
 export function ProviderIcon({ provider, size = 14, tint, className }: { provider: Provider; size?: number; tint?: boolean; className?: string }) {
   const cls = ['icon', 'provider-icon', provider, tint ? 'tint' : '', className].filter(Boolean).join(' ')

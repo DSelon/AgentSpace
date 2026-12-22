@@ -1,0 +1,262 @@
+import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
+import { acpCommands, acpToolOf, AcpNormalizer } from '../../core/acpMessages'
+import { buildAcpPrompt } from '../../core/acpInput'
+import { isAgyLimitMessage } from '../../core/antigravityUsage'
+import { InputStream } from '../../core/inputStream'
+import type { AgentEvent } from '../../core/sdkMessages'
+import type { Attachment, CommandInfo } from '../../shared/types'
+import { BRIDGE_SERVER, LIST_TOOL, BRIDGE_TOOL } from '../bridge'
+import type { CodexRpc } from '../codex/rpc'
+
+/** 승인을 사용자에게 올리는 쪽(AgentManager의 대기열). 결과는 Claude와 같은 PermissionResult로 받는다 */
+export interface AgyPrompter {
+  approval(tool: string, input: Record<string, unknown>, opts: { canAlways: boolean }): Promise<PermissionResult>
+}
+
+export interface AgySessionOptions {
+  cwd: string
+  /** 이전 ACP 세션 id. 있으면 session/resume(없으면 load), 실패하면 새로 시작 */
+  resumeSessionId?: string
+  /** 모델 id(없으면 서버 기본값) */
+  model?: string
+  /** ANTIGRAVITY_PERMISSION_MODES의 id */
+  permission?: string
+  /** 에이전트 간 메시지 도구(MCP 서버)의 주소를 얻는다. 없으면 도구를 등록하지 않는다 */
+  mcpUrl?: () => Promise<string>
+}
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+/** 앱의 권한 모드 id -> agy가 알려 줄 수 있는 모드 id 후보 */
+const MODE_ALIASES: Record<string, string[]> = {
+  default: ['default', 'ask', 'manual'],
+  'accept-edits': ['accept-edits', 'acceptEdits', 'accept_edits'],
+  auto: ['auto'],
+  plan: ['plan']
+}
+
+const AUTH_ERROR = /authentication required|auth_required|not signed in|not logged in/i
+const AUTH_MESSAGE = '로그인이 필요합니다. 상단 계정 메뉴에서 이 계정을 다시 로그인하세요.'
+
+/** 에이전트 간 메시지 도구(앱 소유)의 호출인지: 명령·편집이 아닌 도구 중 도구 이름이 제목에 있는 것만 인정한다 */
+function isBridgeCall(toolCall: Obj): boolean {
+  if (['execute', 'edit', 'delete', 'move', 'fetch'].includes(str(toolCall.kind))) return false
+  const title = str(toolCall.title)
+  return title.includes(BRIDGE_TOOL) || title.includes(LIST_TOOL) || title.startsWith(BRIDGE_SERVER)
+}
+
+/**
+ * Antigravity(`agy acp`, Agent Client Protocol) 연결 하나(에이전트 1개당 1개). Codex의 CodexQuery처럼 비동기로 이벤트를 내보내고(for await),
+ * 턴 시작·중단·종료와 서버가 보내는 승인 요청(session/request_permission)을 처리한다.
+ */
+export class AntigravityQuery implements AsyncIterable<AgentEvent> {
+  readonly normalizer = new AcpNormalizer()
+  private events = new InputStream<AgentEvent>()
+  private sessionId: string | undefined
+  private model: string | undefined
+  private permission: string | undefined
+  private ready: Promise<void> | undefined
+  /** session/load의 기록 재생 중: 그동안 오는 갱신은 과거 대화라 버린다 */
+  private loading = false
+  private promptSent = false
+  private interruptPending = false
+  private closing = false
+  private commands: CommandInfo[] = []
+  private availableModes: string[] | undefined
+  private startMode: string | undefined
+
+  constructor(
+    private rpc: CodexRpc,
+    private opts: AgySessionOptions,
+    private prompter: AgyPrompter
+  ) {
+    this.model = opts.model || undefined
+    this.permission = opts.permission
+    rpc.onNotification((method, params) => this.onNotification(method, params))
+    rpc.onRequest((method, params) => this.onServerRequest(method, params))
+    rpc.onClose(() => this.events.end())
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<AgentEvent> {
+    return this.events[Symbol.asyncIterator]()
+  }
+
+  get pid(): number | undefined {
+    return this.rpc.pid
+  }
+
+  /** agy가 알려 준 슬래시 명령(스킬 등) */
+  listCommands(): CommandInfo[] {
+    return this.commands
+  }
+
+  /** initialize 후 세션을 열고(이전 세션이 있으면 이어서) init 이벤트를 낸다. 실패하면 예외 */
+  start(version: string): Promise<void> {
+    this.ready = this.open(version)
+    return this.ready
+  }
+
+  private async open(version: string): Promise<void> {
+    const init = await this.rpc.request<{ agentCapabilities?: Obj }>('initialize', {
+      protocolVersion: 1,
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientInfo: { name: 'agentspace', title: 'AgentSpace', version }
+    })
+    const caps = init?.agentCapabilities ?? {}
+    const sessionCaps = isObj(caps.sessionCapabilities) ? caps.sessionCapabilities : {}
+    const url = await this.opts.mcpUrl?.().catch(() => undefined) // 도구를 못 열어도 대화는 계속한다
+    const base = { cwd: this.opts.cwd, mcpServers: url ? [{ type: 'http', name: BRIDGE_SERVER, url, headers: [] }] : [] }
+    let res: Obj | undefined
+    let id: string | undefined
+    const resume = this.opts.resumeSessionId
+    if (resume) {
+      try {
+        if (sessionCaps.resume) {
+          res = (await this.rpc.request<Obj | null>('session/resume', { sessionId: resume, ...base })) ?? {}
+        } else if (caps.loadSession === true) {
+          this.loading = true
+          try {
+            res = (await this.rpc.request<Obj | null>('session/load', { sessionId: resume, ...base })) ?? {}
+          } finally {
+            this.loading = false
+          }
+        }
+        if (res) id = resume
+      } catch {
+        res = undefined // 기록이 없으면 새 세션으로 시작한다
+      }
+    }
+    if (!res) {
+      try {
+        res = await this.rpc.request<Obj>('session/new', base)
+      } catch (e) {
+        throw new Error(AUTH_ERROR.test((e as Error).message) ? AUTH_MESSAGE : (e as Error).message) // 로그아웃된 계정: 실제 agy는 Authentication required로 답한다
+      }
+      id = str(res.sessionId)
+    }
+    if (!id) throw new Error('Antigravity 세션을 시작하지 못했습니다.')
+    this.sessionId = id
+    const modes = isObj(res.modes) ? res.modes : undefined
+    this.availableModes = modes && Array.isArray(modes.availableModes) ? modes.availableModes.filter(isObj).map((m) => str(m.id)).filter(Boolean) : undefined
+    this.startMode = modes ? str(modes.currentModeId) || undefined : undefined
+    const models = isObj(res.models) ? res.models : undefined
+    const current = models ? str(models.currentModelId) : ''
+    await this.applyMode(this.permission, true)
+    if (this.model && this.model !== current) await this.applyModel(this.model)
+    this.events.push({ kind: 'init', sessionId: id, model: this.model || current || undefined })
+  }
+
+  /** 앱 권한 모드를 agy 모드 id로. 기본(default)은 세션을 열었을 때의 모드로 되돌린다. 모르는 모드면 undefined */
+  private modeIdFor(permission: string): string | undefined {
+    if (permission === 'default' && this.startMode) return this.startMode
+    const candidates = MODE_ALIASES[permission] ?? [permission]
+    if (!this.availableModes) return permission === 'default' ? undefined : candidates[0]
+    return candidates.find((c) => this.availableModes!.includes(c))
+  }
+
+  private async applyMode(permission: string | undefined, atStart = false): Promise<void> {
+    if (!permission || !this.sessionId) return
+    const modeId = this.modeIdFor(permission)
+    if (!modeId || (atStart && modeId === this.startMode)) return // 세션을 열 때 이미 그 모드면 보내지 않는다
+    await this.rpc.request('session/set_mode', { sessionId: this.sessionId, modeId }).catch(() => undefined)
+  }
+
+  private async applyModel(model: string): Promise<void> {
+    if (!this.sessionId) return
+    await this.rpc.request('session/set_model', { sessionId: this.sessionId, modelId: model }).catch(() => undefined)
+  }
+
+  /** 사용자 메시지를 새 턴으로 보낸다. 결과는 이벤트로 온다 */
+  startTurn(text: string, attachments: Attachment[]): void {
+    if (!this.ready) throw new Error('Antigravity가 아직 시작되지 않았습니다.')
+    this.interruptPending = false
+    this.promptSent = false
+    void this.ready
+      .then(() => {
+        this.promptSent = true
+        const sent = this.rpc.request<{ stopReason?: string } | null>('session/prompt', { sessionId: this.sessionId, prompt: buildAcpPrompt(text, attachments) }, 0)
+        if (this.interruptPending) void this.interrupt()
+        return sent
+      })
+      .then((r) => this.finishTurn(r?.stopReason))
+      .catch((e: Error) => this.failTurn(e.message))
+  }
+
+  private finishTurn(stopReason: string | undefined): void {
+    if (this.closing) return
+    for (const ev of this.normalizer.endTurn()) this.events.push(ev)
+    this.events.push({ kind: 'result', ok: stopReason !== 'refusal' && stopReason !== 'cancelled', text: stopReason === 'refusal' ? 'Antigravity가 요청을 거절했습니다.' : '', sessionId: this.sessionId })
+  }
+
+  /** 턴을 시작하지 못했거나 도중에 실패했다: 한도 오류면 한도 도달로 알리고, 실패 결과로 끝내 상태가 멈추지 않게 한다 */
+  private failTurn(message: string): void {
+    if (this.closing) return
+    for (const ev of this.normalizer.endTurn()) this.events.push(ev)
+    if (isAgyLimitMessage(message)) this.events.push({ kind: 'limitReached' })
+    this.events.push({ kind: 'result', ok: false, text: AUTH_ERROR.test(message) ? AUTH_MESSAGE : message, sessionId: this.sessionId })
+  }
+
+  async interrupt(): Promise<void> {
+    if (!this.sessionId || !this.promptSent) {
+      this.interruptPending = true // 프롬프트를 보낸 뒤 바로 취소한다
+      return
+    }
+    this.rpc.notify('session/cancel', { sessionId: this.sessionId })
+  }
+
+  /** 모델을 바꾼다. 연결되어 있으면 바로 agy에 알린다(진행 중인 턴은 다음 응답부터) */
+  async setModel(model?: string): Promise<void> {
+    this.model = model || undefined
+    if (this.model && this.ready) await this.ready.then(() => this.applyModel(this.model!)).catch(() => undefined)
+  }
+
+  async setPermissionMode(mode: string): Promise<void> {
+    this.permission = mode
+    if (this.ready) await this.ready.then(() => this.applyMode(mode)).catch(() => undefined)
+  }
+
+  /** 컨텍스트 사용률은 usage_update 알림으로 이미 이벤트로 낸다 */
+  async getContextUsage(): Promise<{ percentage?: number }> {
+    return {}
+  }
+
+  close(): void {
+    this.closing = true
+    this.events.end()
+    this.rpc.close()
+  }
+
+  private onNotification(method: string, params: unknown): void {
+    if (this.closing || method !== 'session/update' || !isObj(params) || this.loading) return
+    if (this.sessionId && typeof params.sessionId === 'string' && params.sessionId !== this.sessionId) return
+    const update = params.update
+    if (isObj(update) && update.sessionUpdate === 'available_commands_update') {
+      this.commands = acpCommands(update.availableCommands)
+      return
+    }
+    for (const ev of this.normalizer.handle(update)) this.events.push(ev)
+  }
+
+  /** 서버가 보낸 요청: 승인은 사용자에게 올리고, 그 밖은 지원하지 않는다고 답한다 */
+  private async onServerRequest(method: string, params: unknown): Promise<unknown> {
+    if (method !== 'session/request_permission') throw new Error(`지원하지 않는 요청입니다: ${method}`)
+    const p = isObj(params) ? params : {}
+    const call = isObj(p.toolCall) ? p.toolCall : {}
+    const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
+    const pick = (...kinds: string[]): string | undefined => {
+      for (const k of kinds) {
+        const o = options.find((x) => x.kind === k)
+        if (o && typeof o.optionId === 'string') return o.optionId
+      }
+      return undefined
+    }
+    const selected = (id: string | undefined): Obj => ({ outcome: id ? { outcome: 'selected', optionId: id } : { outcome: 'cancelled' } })
+    if (isBridgeCall(call)) return selected(pick('allow_once', 'allow_always')) // 앱이 연 에이전트 간 메시지 도구는 묻지 않는다
+    const tool = acpToolOf(call)
+    const r = await this.prompter.approval(tool.name, tool.input, { canAlways: !!pick('allow_always') })
+    if (r.behavior === 'deny') return selected(pick('reject_once', 'reject_always'))
+    return selected(r.updatedPermissions ? pick('allow_always', 'allow_once') : pick('allow_once', 'allow_always'))
+  }
+}

@@ -5,17 +5,17 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 
-/** 앱이 두 제공자 에이전트에 노출하는 MCP 서버·도구 이름. Claude에서는 mcp__agentspace__send_to_agent로 보인다 */
+/** 앱이 모든 제공자 에이전트에 노출하는 MCP 서버·도구 이름. Claude에서는 mcp__agentspace__send_to_agent로 보인다 */
 export const BRIDGE_SERVER = 'agentspace'
 export const BRIDGE_TOOL = 'send_to_agent'
 export const CLAUDE_BRIDGE_TOOL = `mcp__${BRIDGE_SERVER}__${BRIDGE_TOOL}`
 export const LIST_TOOL = 'list_agents'
 export const CLAUDE_LIST_TOOL = `mcp__${BRIDGE_SERVER}__${LIST_TOOL}`
 
-const LIST_DESCRIPTION = '같은 프로젝트의 모든 에이전트(Claude Code·Codex)의 이름·제공자·상태를 돌려줍니다. send_to_agent로 보낼 수 있는 이름을 확인할 때 씁니다.'
+const LIST_DESCRIPTION = '같은 프로젝트의 모든 에이전트(Claude Code·Codex·Antigravity)의 이름·제공자·상태를 돌려줍니다. send_to_agent로 보낼 수 있는 이름을 확인할 때 씁니다.'
 
 const DESCRIPTION =
-  '같은 프로젝트의 다른 에이전트(Claude Code 또는 Codex)에게 메시지를 보냅니다. 받은 에이전트는 사용자 입력처럼 받아 처리하며, 답은 그 에이전트가 다시 이 도구로 보냅니다. 결과를 기다리지 않고 전달 여부만 돌려줍니다.'
+  '같은 프로젝트의 다른 에이전트(Claude Code, Codex, Antigravity)에게 메시지를 보냅니다. 받은 에이전트는 사용자 입력처럼 받아 처리하며, 답은 그 에이전트가 다시 이 도구로 보냅니다. 결과를 기다리지 않고 전달 여부만 돌려줍니다.'
 
 /** 중계 결과: ok가 아니면 text가 오류 사유(모델에게 그대로 보인다) */
 export interface RelayResult {
@@ -43,7 +43,7 @@ export function claudeBridgeServer(agentId: string, relay: Relay, list: List): R
 }
 
 /**
- * Codex용 로컬 MCP 서버(streamable HTTP, 127.0.0.1). 에이전트마다 다른 주소(토큰)를 주어 누가 보냈는지 구분한다.
+ * Codex·Antigravity용 로컬 MCP 서버(streamable HTTP, 127.0.0.1). 에이전트마다 다른 주소(토큰)를 주어 누가 보냈는지 구분한다.
  * 요청마다 서버를 새로 만드는 stateless 방식이라 세션 상태를 들고 있지 않는다.
  */
 export class McpHub {

@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest'
+import { acpCommands, acpToolOf, AcpNormalizer } from './acpMessages'
+
+describe('acpToolOf', () => {
+  it('execute는 Bash, 명령은 rawInput.command 우선·없으면 제목', () => {
+    expect(acpToolOf({ kind: 'execute', title: 'Run ls', rawInput: { command: 'ls -la' } })).toMatchObject({ name: 'Bash', summary: 'ls -la', input: { command: 'ls -la', description: 'Run ls' } })
+    expect(acpToolOf({ kind: 'execute', title: 'npm test' })).toMatchObject({ name: 'Bash', summary: 'npm test', input: { command: 'npm test' } })
+  })
+  it('edit의 diff 내용은 Edit(old/new)·새 파일은 Write로 바꿔 diff 표시와 파일 추적을 함께 쓴다', () => {
+    expect(acpToolOf({ kind: 'edit', title: 'Edit a.ts', content: [{ type: 'diff', path: '/p/a.ts', oldText: 'a', newText: 'b' }] })).toEqual({ name: 'Edit', summary: '/p/a.ts', input: { file_path: '/p/a.ts', old_string: 'a', new_string: 'b' } })
+    expect(acpToolOf({ kind: 'edit', title: 'Create', content: [{ type: 'diff', path: '/p/n.ts', oldText: null, newText: 'x' }] })).toEqual({ name: 'Write', summary: '/p/n.ts', input: { file_path: '/p/n.ts', content: 'x' } })
+  })
+  it('diff가 없는 edit는 locations의 경로를 쓴다', () => {
+    expect(acpToolOf({ kind: 'edit', title: 'Edit', locations: [{ path: '/p/b.ts' }] })).toMatchObject({ name: 'Edit', input: { file_path: '/p/b.ts' } })
+  })
+  it('read·delete·fetch·search와 알 수 없는 종류', () => {
+    expect(acpToolOf({ kind: 'read', title: 'Read', locations: [{ path: '/p/r.md' }] })).toMatchObject({ name: 'Read', input: { file_path: '/p/r.md' } })
+    expect(acpToolOf({ kind: 'delete', title: 'rm', locations: [{ path: '/p/d' }] })).toMatchObject({ name: 'Delete', input: { path: '/p/d' } })
+    expect(acpToolOf({ kind: 'fetch', title: 'Fetch', rawInput: { url: 'https://x.dev' } })).toMatchObject({ name: 'WebFetch', summary: 'https://x.dev' })
+    expect(acpToolOf({ kind: 'search', title: 'grep', rawInput: { pattern: 'foo' } })).toMatchObject({ name: 'Search', summary: 'foo' })
+    expect(acpToolOf({ kind: 'other', title: 'custom_tool', rawInput: { a: 1 } })).toMatchObject({ name: 'custom_tool' })
+  })
+})
+
+describe('acpCommands', () => {
+  it('이름의 / 접두사를 떼고 설명 첫 줄과 입력 힌트를 담는다. 이름 없는 항목은 건너뛴다', () => {
+    expect(acpCommands([{ name: '/review', description: '코드 검토\n자세히', input: { hint: '<대상>' } }, { name: 'plain' }, { description: '이름 없음' }, null])).toEqual([
+      { name: 'review', description: '코드 검토', argumentHint: '<대상>' },
+      { name: 'plain', description: '', argumentHint: '' }
+    ])
+    expect(acpCommands(undefined)).toEqual([])
+  })
+})
+
+describe('AcpNormalizer', () => {
+  const chunk = (text: string) => ({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
+
+  it('응답 조각은 delta로 내고, 턴이 끝나면 모아서 text 하나로 확정한다', () => {
+    const n = new AcpNormalizer()
+    expect(n.handle(chunk('안'))).toEqual([{ kind: 'delta', text: '안' }])
+    expect(n.handle(chunk('녕'))).toEqual([{ kind: 'delta', text: '녕' }])
+    expect(n.endTurn()).toEqual([{ kind: 'text', text: '안녕' }])
+    expect(n.endTurn()).toEqual([])
+  })
+
+  it('도구 호출이 오면 그 앞의 텍스트를 먼저 확정한 뒤 tool 이벤트를 낸다', () => {
+    const n = new AcpNormalizer()
+    n.handle(chunk('먼저 확인합니다.'))
+    const out = n.handle({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'ls', kind: 'execute', status: 'pending', rawInput: { command: 'ls' } })
+    expect(out).toEqual([
+      { kind: 'text', text: '먼저 확인합니다.' },
+      { kind: 'tool', name: 'Bash', summary: 'ls', input: { command: 'ls' }, id: 't1' }
+    ])
+  })
+
+  it('도구 갱신: completed는 성공, failed는 실패로 끝내고 진행 중 갱신·모르는 id는 무시한다', () => {
+    const n = new AcpNormalizer()
+    n.handle({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'x', kind: 'execute', status: 'pending' })
+    expect(n.handle({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'in_progress' })).toEqual([])
+    expect(n.handle({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' })).toEqual([{ kind: 'toolResult', id: 't1', ok: true }])
+    expect(n.handle({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' })).toEqual([]) // 이미 끝남
+    n.handle({ sessionUpdate: 'tool_call', toolCallId: 't2', title: 'y', kind: 'execute' })
+    expect(n.handle({ sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'failed' })).toEqual([{ kind: 'toolResult', id: 't2', ok: false }])
+    expect(n.handle({ sessionUpdate: 'tool_call_update', toolCallId: 'nope', status: 'completed' })).toEqual([])
+  })
+
+  it('이미 끝난 상태로 오는 도구 호출은 시작과 끝을 함께 낸다', () => {
+    const n = new AcpNormalizer()
+    const out = n.handle({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Read', kind: 'read', status: 'completed', locations: [{ path: '/p/a' }] })
+    expect(out.map((e) => e.kind)).toEqual(['tool', 'toolResult'])
+  })
+
+  it('usage_update는 컨텍스트 토큰·윈도우 크기, 추론 조각·재생 중 사용자 메시지·계획은 무시한다', () => {
+    const n = new AcpNormalizer()
+    expect(n.handle({ sessionUpdate: 'usage_update', used: 1200, size: 100000 })).toEqual([{ kind: 'context', tokens: 1200, max: 100000 }])
+    expect(n.handle({ sessionUpdate: 'usage_update', used: 0, size: 10 })).toEqual([])
+    for (const s of ['agent_thought_chunk', 'user_message_chunk', 'plan', 'current_mode_update']) expect(n.handle({ sessionUpdate: s, content: { type: 'text', text: 'x' } })).toEqual([])
+    expect(n.handle(null)).toEqual([])
+  })
+
+  it('공백뿐인 응답은 text로 확정하지 않는다', () => {
+    const n = new AcpNormalizer()
+    n.handle(chunk('  \n'))
+    expect(n.flush()).toEqual([])
+  })
+})

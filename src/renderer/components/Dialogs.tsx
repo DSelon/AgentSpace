@@ -1,6 +1,7 @@
 import { actorLabel } from '../../core/actor'
 import { createContext, useContext, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { PROVIDER_LABEL, type Account, type ActivityEntry, type LayoutSetting, type Provider, type Settings, type Snapshot, type ThemeSetting } from '../../shared/types'
+import { stripIpcError } from '../../core/ipcError'
 import { orderedUsage } from '../../core/limits'
 import { accountLabel, levelClass, LOG_KINDS, usageView } from '../format'
 import { Icon, ProviderIcon, type IconName } from './Icons'
@@ -59,7 +60,7 @@ export function useDialogs(): Dialogs {
 export function DialogProvider({ children }: { children: ReactNode }) {
   const [queue, setQueue] = useState<Request[]>([])
   const api = useRef<Dialogs>({
-    notify: (message, title) => new Promise<void>((resolve) => setQueue((q) => [...q, { message, title: title ?? '오류', confirm: false, resolve: () => resolve() }])),
+    notify: (message, title) => new Promise<void>((resolve) => setQueue((q) => [...q, { message: stripIpcError(message), title: title ?? '오류', confirm: false, resolve: () => resolve() }])),
     ask: (message, opts) => new Promise<boolean>((resolve) => setQueue((q) => [...q, { message, ...opts, confirm: true, resolve }]))
   })
   const cur = queue[0]
@@ -182,16 +183,18 @@ interface SectionProps {
   now: number
   refreshing: string[]
   onRefresh(id: string): void
+  /** false이면 이 제공자의 실행 파일이 없어 계정을 추가할 수 없다('설치 필요' 표시) */
+  installed?: boolean
 }
 
 /** 한 제공자의 계정 목록(순서 끌기, 전환, 새로고침, 제거)과 추가 버튼. 제공자마다 목록·활성 계정이 따로다 */
-function AccountSection({ provider, accounts: saved, activeId, adding, now, refreshing, onRefresh }: SectionProps) {
+function AccountSection({ provider, accounts: saved, activeId, adding, now, refreshing, onRefresh, installed = true }: SectionProps) {
   const api = window.api
   const [notice, setNotice] = useState<string>()
   const [order, setOrder] = useState<string[]>() // 드래그 중/저장 반영 전의 표시 순서
   const [dragId, setDragId] = useState<string>()
   const rows = useRef(new Map<string, HTMLLIElement>())
-  const run = (p: Promise<unknown>): void => void p.catch((e: Error) => setNotice(e.message))
+  const run = (p: Promise<unknown>): void => void p.catch((e: Error) => setNotice(stripIpcError(e.message)))
 
   const savedIds = saved.map((a) => a.id).join(',')
   useEffect(() => {
@@ -232,7 +235,7 @@ function AccountSection({ provider, accounts: saved, activeId, adding, now, refr
 
   const add = (): void => {
     setNotice(undefined)
-    void api.addAccount(provider).then((err) => setNotice(err || undefined)).catch((e: Error) => setNotice(e.message))
+    void api.addAccount(provider).then((err) => setNotice(err || undefined)).catch((e: Error) => setNotice(stripIpcError(e.message)))
   }
 
   return (
@@ -269,7 +272,10 @@ function AccountSection({ provider, accounts: saved, activeId, adding, now, refr
             <button className="icon-btn" title="취소" aria-label="취소" onClick={() => run(api.cancelAddAccount(provider))}><Icon name="close" /></button>
           </>
         ) : (
-          <button className="primary" onClick={add}><Icon name="plus" />추가</button>
+          <>
+            <button className="primary" disabled={!installed} onClick={add}><Icon name="plus" />추가</button>
+            {!installed && <span className="install-need" title="agy를 설치하고 PATH에서 실행할 수 있어야 합니다"><Icon name="alert" size={13} />설치 필요</span>}
+          </>
         )}
       </div>
       {notice && <p className="notice">{notice}</p>}
@@ -283,6 +289,8 @@ export function AccountDialog({ snap, now, refreshing, onRefresh, onClose }: { s
       <AccountSection provider="claude" accounts={snap.accounts} activeId={snap.activeAccountId} adding={snap.addingAccount} now={now} refreshing={refreshing} onRefresh={onRefresh} />
       <hr className="acct-divider" />
       <AccountSection provider="codex" accounts={snap.codexAccounts} activeId={snap.activeCodexAccountId} adding={snap.addingCodexAccount} now={now} refreshing={refreshing} onRefresh={onRefresh} />
+      <hr className="acct-divider" />
+      <AccountSection provider="antigravity" accounts={snap.antigravityAccounts} activeId={snap.activeAntigravityAccountId} adding={snap.addingAntigravityAccount} now={now} refreshing={refreshing} onRefresh={onRefresh} installed={snap.agyInstalled} />
     </Modal>
   )
 }

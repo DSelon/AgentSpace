@@ -1,8 +1,9 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { PROVIDER_LABEL, type Account, type Provider, type Snapshot } from '../../shared/types'
 import { orderStrings } from '../../core/agentOrder'
-import { orderedUsage } from '../../core/limits'
+import { nearestRanks, orderedUsage } from '../../core/limits'
 import { useDragReorder } from '../useDragReorder'
+import { useFitTopBar } from '../useFitTopBar'
 import { accountLabel, formatWhen, levelClass, usageView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
@@ -31,14 +32,16 @@ function Usage({ provider, account, now }: { provider: Provider; account: Accoun
   const windows = orderedUsage(account.usage)
   const labels = windows.map((w) => w.label)
   const limited = account.limitedUntil !== undefined && account.limitedUntil > now
+  const views = windows.map((w) => usageView(w.window, now))
+  const ranks = nearestRanks(views.map((v) => v.value))
   return (
     <div className={`usage-group ${provider}`}>
       <ProviderIcon provider={provider} size={15} tint className="usage-mark" />
       <div className="usage-main">
-      {windows.map((w) => {
-        const v = usageView(w.window, now)
+      {windows.map((w, i) => {
+        const v = views[i]
         return (
-          <div key={w.key} className={`meter${levelClass(v.value)}`} title={`${PROVIDER_LABEL[provider]} ${w.label} · ${v.updated} · 초기화 ${v.reset}`}>
+          <div key={w.key} data-rank={ranks[i]} className={`meter${levelClass(v.value)}`} title={`${PROVIDER_LABEL[provider]} ${w.label} · ${v.updated} · 초기화 ${v.reset}`}>
             <UsageLabel label={w.label} all={labels} className="meter-label" />
             <span className="meter-bar"><i style={{ width: `${v.value ?? 0}%` }} /></span>
             <b className="meter-pct">{v.percent}</b>
@@ -46,7 +49,7 @@ function Usage({ provider, account, now }: { provider: Provider; account: Accoun
           </div>
         )
       })}
-      {limited && <span className="limit-badge" title={`초기화 ${formatWhen(account.limitedUntil!)}`}>한도 도달</span>}
+      {limited && <span className="limit-badge" title={`${PROVIDER_LABEL[provider]} 한도 도달 · 초기화 ${formatWhen(account.limitedUntil!)}`}><Icon name="alert" size={12} /><span className="limit-text">한도 도달</span></span>}
       </div>
     </div>
   )
@@ -57,7 +60,8 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
   const current = snap.currentProject
   const active = snap.accounts.find((a) => a.id === snap.activeAccountId)
   const activeCodex = snap.codexAccounts.find((a) => a.id === snap.activeCodexAccountId)
-  const actives = ([['claude', active], ['codex', activeCodex]] as const).filter((x): x is readonly [Provider, Account] => !!x[1])
+  const activeAgy = snap.antigravityAccounts.find((a) => a.id === snap.activeAntigravityAccountId)
+  const actives = ([['claude', active], ['codex', activeCodex], ['antigravity', activeAgy]] as [Provider, Account | undefined][]).filter((x): x is [Provider, Account] => !!x[1])
   const spinning = actives.some(([, a]) => refreshing.includes(a.id))
   const { notify, ask } = useDialogs()
   const [projectPop, setProjectPop] = useState<DOMRect>()
@@ -71,8 +75,11 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
   const drag = useDragReorder(snap.projects, (paths) => api.reorderProjects(paths), (e) => notify(e.message), '.icon-btn')
   const projectList = drag.order ? orderStrings(snap.projects, drag.order) : snap.projects
 
+  const headerRef = useRef<HTMLElement>(null)
+  useFitTopBar(headerRef)
+
   return (
-    <header className="topbar">
+    <header className="topbar" ref={headerRef}>
       <section className="top-left">
         {snap.projects.length === 0 ? (
           <button className="primary" onClick={() => run(api.addProject())}><Icon name="plus" />프로젝트</button>
@@ -103,7 +110,7 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
 
       <section className="top-right">
         {actives.length > 0 ? (
-          <button className="account-btn" title={actives.map(([p, a]) => `${PROVIDER_LABEL[p]}: ${accountLabel(a)}`).join('\n')} onClick={onOpenAccounts}>
+          <button className="account-btn" data-count={actives.length} title={actives.map(([p, a]) => `${PROVIDER_LABEL[p]}: ${accountLabel(a)}`).join('\n')} onClick={onOpenAccounts}>
             {actives.map(([p, a], i) => (
               <Fragment key={p}>
                 {i > 0 && <span className="acct-sep">/</span>}
@@ -121,7 +128,7 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
           <Usage key={p} provider={p} account={a} now={now} />
         ))}
         {actives.length > 0 && (
-          <button className="icon-btn usage-refresh" title="Claude Code·Codex 사용량 새로고침" aria-label="Claude Code·Codex 사용량 새로고침" disabled={spinning} onClick={() => actives.forEach(([, a]) => onRefresh(a.id))}>
+          <button className="icon-btn usage-refresh" title="Claude Code·Codex·Antigravity 사용량 새로고침" aria-label="Claude Code·Codex·Antigravity 사용량 새로고침" disabled={spinning} onClick={() => actives.forEach(([, a]) => onRefresh(a.id))}>
             <Icon name="refresh" className={spinning ? 'spin' : undefined} />
           </button>
         )}

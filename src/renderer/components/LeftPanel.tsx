@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
-import { AVATAR_COLORS, EFFORT_LEVELS, MODEL_CHOICES, PROVIDER_LABEL, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Provider, type Snapshot } from '../../shared/types'
+import { AVATAR_COLORS, EFFORT_LEVELS, MODEL_CHOICES, PROVIDERS, PROVIDER_LABEL, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentPatch, type Provider, type Snapshot } from '../../shared/types'
 import { actorKey, actorLabel } from '../../core/actor'
 import { applyOrder } from '../../core/agentOrder'
 import { useDragReorder } from '../useDragReorder'
@@ -31,21 +31,24 @@ const KIND_ICON = Object.fromEntries(LOG_KINDS.map((k) => [k.kind, k])) as Recor
 const cap = (s: string): string => s[0].toUpperCase() + s.slice(1)
 
 /** 모델 칩 표시: 둘 다 버전까지. Claude는 별칭의 실제 모델 id에서(Opus 5.5), Codex는 model/list의 표시 이름(모르면 id, 아직 목록이 없으면 '기본') */
-function modelName(a: Pick<AgentMeta, 'provider' | 'model'>, snap: Pick<Snapshot, 'codexModels' | 'claudeModels'>, id: string): string {
+function modelName(a: Pick<AgentMeta, 'provider' | 'model'>, snap: Pick<Snapshot, 'codexModels' | 'claudeModels' | 'antigravityModels'>, id: string): string {
   if (a.provider === 'claude') return claudeChoiceName(id, snap.claudeModels, a.model)
+  if (a.provider === 'antigravity') return snap.antigravityModels.find((m) => m.id === id)?.name ?? (id || '기본')
   return snap.codexModels.find((m) => m.id === id)?.name ?? (id || '기본')
 }
 
 /** 서브에이전트가 쓰는 모델 칩: 실행에서 확인한 모델 id를 같은 형식으로 */
-function subModelName(a: Pick<AgentMeta, 'provider'>, snap: Pick<Snapshot, 'codexModels'>, model: string | undefined): string {
+function subModelName(a: Pick<AgentMeta, 'provider'>, snap: Pick<Snapshot, 'codexModels' | 'antigravityModels'>, model: string | undefined): string {
   if (!model) return '—'
+  if (a.provider === 'antigravity') return snap.antigravityModels.find((m) => m.id === model)?.name ?? model
   if (a.provider === 'codex') return snap.codexModels.find((m) => m.id === model)?.name ?? model
   return claudeModelName(model) ?? modelLabel(model, MODEL_CHOICES)
 }
 
-/** 추론 강도 선택지: Claude는 고정 목록, Codex는 지금 고른 모델이 지원하는 값 */
+/** 추론 강도 선택지: Claude는 고정 목록, Codex는 지금 고른 모델이 지원하는 값, Antigravity는 고르지 않는다 */
 function effortChoices(a: AgentMeta, snap: Pick<Snapshot, 'codexModels'>): readonly string[] {
   if (a.provider === 'claude') return EFFORT_LEVELS
+  if (a.provider === 'antigravity') return []
   return snap.codexModels.find((m) => m.id === a.modelSetting)?.efforts ?? []
 }
 
@@ -118,9 +121,10 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
       <section className="agents">
         <h3>에이전트 <span className="count">{snap.agents.length}</span></h3>
         <div className="row create-row">
-          {(['claude', 'codex'] as const).map((p) => (
-            <button key={p} className={`primary create ${p}`} disabled={!hasProject} title={`${PROVIDER_LABEL[p]} 에이전트 생성`} onClick={() => create(p)}>
-              <ProviderIcon provider={p} size={15} />{PROVIDER_LABEL[p]}
+          {PROVIDERS.map((p) => (
+            <button key={p} className={`primary create ${p}${p === 'antigravity' && !snap.agyInstalled ? ' needs-install' : ''}`} disabled={!hasProject} title={p === 'antigravity' && !snap.agyInstalled ? 'Antigravity 설치 필요' : `${PROVIDER_LABEL[p]} 에이전트 생성`} aria-label={p === 'antigravity' && !snap.agyInstalled ? 'Antigravity 설치 필요' : `${PROVIDER_LABEL[p]} 에이전트 생성`} onClick={() => create(p)}>
+              <ProviderIcon provider={p} size={15} /><span className="create-label">{PROVIDER_LABEL[p]}</span>
+              {p === 'antigravity' && !snap.agyInstalled && <Icon name="alert" size={12} className="install-flag" />}
             </button>
           ))}
         </div>
@@ -156,9 +160,11 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                   <button className="chip" data-pop-trigger title="모델 (다음 실행부터 적용)" onClick={(e) => open(e, 'model', a.id)}>
                     {modelName(a, snap, a.modelSetting)}<Icon name="down" size={10} />
                   </button>
-                  <button className="chip" data-pop-trigger title="추론 강도 (다음 실행부터 적용)" onClick={(e) => open(e, 'effort', a.id)}>
-                    {a.effortSetting || '기본'}<Icon name="down" size={10} />
-                  </button>
+                  {a.provider !== 'antigravity' && (
+                    <button className="chip" data-pop-trigger title="추론 강도 (다음 실행부터 적용)" onClick={(e) => open(e, 'effort', a.id)}>
+                      {a.effortSetting || '기본'}<Icon name="down" size={10} />
+                    </button>
+                  )}
                 </span>
               </span>
               <span className={`status ${statusView(a.status, a.awaiting).tone}`}>{statusView(a.status, a.awaiting).label}</span>
@@ -191,7 +197,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                   <span className="agent-name"><ProviderMark provider={a.provider} size={13} />{subagentName(s)}</span>
                   <span className="agent-meta">
                     <span className="chip ro" title="모델">{subModelName(a, snap, s.model)}</span>
-                    <span className="chip ro" title="추론 강도">{s.effort ?? '—'}</span>
+                    {a.provider !== 'antigravity' && <span className="chip ro" title="추론 강도">{s.effort ?? '—'}</span>}
                   </span>
                 </span>
                 <span className={`status ${statusView(s.status === 'running' ? 'running' : 'idle').tone}`}>{statusView(s.status === 'running' ? 'running' : 'idle').label}</span>
@@ -312,8 +318,8 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
         <Popover anchor={pop.rect} onClose={() => setPop(undefined)} className="menu-pop">
           {pop.kind === 'model' && (
             <>
-              {popAgent.provider === 'codex'
-                ? snap.codexModels.map((m) => option(popAgent.modelSetting === m.id, m.name, () => update(popAgent.id, { model: m.id })))
+              {popAgent.provider === 'codex' || popAgent.provider === 'antigravity'
+                ? (popAgent.provider === 'codex' ? snap.codexModels : snap.antigravityModels).map((m) => option(popAgent.modelSetting === m.id, m.name, () => update(popAgent.id, { model: m.id })))
                 : MODEL_CHOICES.map((m) => option(popAgent.modelSetting === m, modelName(popAgent, snap, m), () => update(popAgent.id, { model: m })))}
             </>
           )}

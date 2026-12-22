@@ -1,0 +1,170 @@
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { parseAgyEmail, parseAgyModels, usageFromAgy } from '../../core/antigravityUsage'
+import type { Account, AntigravityModelInfo } from '../../shared/types'
+import { AccountService, type PendingLogin } from '../accountService'
+import { CodexRpc, spawnLineTransport, type RpcTransport } from '../codex/rpc'
+import type { Store } from '../store'
+import { syncUserSkills } from '../userSkills'
+import { AGY_MISSING_MESSAGE, resolveAgy } from './agyPath'
+
+/** 구독(Google) 로그인이 API 키 환경변수에 가려지지 않도록 agy 실행 환경에서 제거할 변수 */
+const AUTH_ENV_VARS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY']
+const LOGIN_TIMEOUT_MS = 10 * 60 * 1000
+const CMD_TIMEOUT_MS = 30_000
+
+export interface AgyRunResult {
+  code: number | null
+  stdout: string
+  stderr: string
+  /** 실행 자체를 못 했다(agy 없음, 시간 초과 등) */
+  error?: Error
+}
+
+export interface AgyOptions {
+  /** agy 명령을 실행하고 끝날 때까지 기다린다(테스트는 가짜). 기본은 실제 agy */
+  run?(args: string[], env: NodeJS.ProcessEnv): Promise<AgyRunResult>
+  /** 브라우저 로그인(`agy login`)을 시작한다(테스트는 가짜) */
+  launchLogin?(env: NodeJS.ProcessEnv): ChildProcess
+  /** ACP 서버 통로를 연다(테스트는 가짜) */
+  transport?(args: string[], env: NodeJS.ProcessEnv, cwd: string): RpcTransport
+  /** 사용자의 실제 홈(세션이 도구를 실행할 때 쓴다). 테스트에서 바꾼다 */
+  realHome?: string
+  /** agy 실행 파일 위치(없으면 undefined = 설치 필요). 기본은 PATH 검색 */
+  resolve?(): string | undefined
+}
+
+/** agy가 없을 때의 통로: 열리자마자 '설치 필요' 오류로 닫힌다(대기 중인 요청이 이 오류로 실패한다) */
+function missingTransport(): RpcTransport {
+  return {
+    send: () => undefined,
+    onLine: () => undefined,
+    onClose: (cb) => void queueMicrotask(() => cb(new Error(AGY_MISSING_MESSAGE))),
+    kill: () => undefined
+  }
+}
+
+function defaultRun(exe: string | undefined, args: string[], env: NodeJS.ProcessEnv): Promise<AgyRunResult> {
+  return new Promise((resolve) => {
+    if (!exe) return resolve({ code: null, stdout: '', stderr: '', error: new Error(AGY_MISSING_MESSAGE) })
+    execFile(exe, args, { env, windowsHide: true, timeout: CMD_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
+      const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? ((error as { code: number }).code) : null) : 0
+      const failed = error && typeof (error as { code?: unknown }).code !== 'number' ? error : undefined
+      resolve({ code, stdout: String(stdout), stderr: String(stderr), ...(failed ? { error: failed } : {}) })
+    })
+  })
+}
+
+/**
+ * Antigravity 계정. agy 인증은 USERPROFILE 기준이다(HOME, --gemini-dir와 무관: 실제 agy로 확인). 그래서 로그인·상태·사용량·모델 조회와 ACP 세션 모두
+ * 계정마다 둔 폴더를 USERPROFILE로 지정해 계정을 분리한다(데이터는 <폴더>/.gemini/antigravity-cli).
+ * agy가 실행하는 도구가 가짜 홈을 보지 않도록 HOME은 실제 홈으로 두고(Git for Windows는 HOME을 우선한다), USERPROFILE로 홈을 찾는 npm은 사용자 설정(.npmrc)을 직접 가리킨다.
+ * 앱은 인증 정보를 읽거나 저장하지 않는다.
+ */
+export class AntigravityAccountService extends AccountService {
+  private realHome: string
+
+  constructor(
+    store: Store,
+    accountsRoot: string,
+    private agy: AgyOptions = {},
+    userHome?: string
+  ) {
+    super(store, accountsRoot, 'antigravity', userHome)
+    this.realHome = agy.realHome ?? os.homedir()
+  }
+
+  /**
+   * 계정 전용 환경변수. USERPROFILE=계정 폴더가 계정을 가른다. HOME은 실제 홈(원래 없었어도 채운다), APPDATA·LOCALAPPDATA는 실제 값을 유지한다.
+   * npm_config_userconfig: npm이 USERPROFILE 기준으로 .npmrc를 찾아 사용자 설정을 잃지 않게 실제 홈의 .npmrc를 가리킨다(이미 지정돼 있으면 그대로).
+   */
+  override envFor(account: Pick<Account, 'configDir'>): Record<string, string | undefined> {
+    this.linkSkills(account.configDir)
+    const env: Record<string, string | undefined> = { ...process.env, USERPROFILE: account.configDir, HOME: this.realHome }
+    env['npm_config_userconfig'] ??= path.join(this.realHome, '.npmrc')
+    for (const key of AUTH_ENV_VARS) delete env[key]
+    return env
+  }
+
+  /** 사용자의 전역 스킬(~/.gemini/config/skills)만 계정 폴더에 연결한다. 인증·MCP·플러그인 파일은 연결하지 않는다. 로그인 전 폴더는 만들지 않는다 */
+  private linkSkills(configDir: string): void {
+    if (!fs.existsSync(configDir)) return
+    const rel = path.join('.gemini', 'config', 'skills')
+    syncUserSkills(path.join(this.userHome ?? this.realHome, rel), path.join(configDir, rel))
+  }
+
+  /** 계정 폴더로 ACP 서버를 연다(에이전트 세션이 쓴다) */
+  connect(account: Account, cwd: string): CodexRpc {
+    fs.mkdirSync(path.join(account.configDir, '.gemini'), { recursive: true })
+    const args = ['acp']
+    const env = this.envFor(account) as NodeJS.ProcessEnv
+    const exe = this.exe()
+    const transport = this.agy.transport ? this.agy.transport(args, env, cwd) : exe ? spawnLineTransport(exe, args, env, cwd, 'agy') : missingTransport()
+    return new CodexRpc(transport, { jsonrpc: true, label: 'Antigravity' })
+  }
+
+  private exe(): string | undefined {
+    return this.agy.resolve ? this.agy.resolve() : resolveAgy()
+  }
+
+  private run(account: Pick<Account, 'configDir'>, args: string[]): Promise<AgyRunResult> {
+    fs.mkdirSync(account.configDir, { recursive: true })
+    const env = this.envFor(account) as NodeJS.ProcessEnv
+    return this.agy.run ? this.agy.run(args, env) : defaultRun(this.exe(), args, env)
+  }
+
+  protected override runLogin(candidate: Account, pending: PendingLogin): Promise<string | undefined> {
+    return new Promise((resolve) => {
+      if (!this.agy.launchLogin && !this.exe()) return resolve(AGY_MISSING_MESSAGE)
+      fs.mkdirSync(candidate.configDir, { recursive: true })
+      const env = this.envFor(candidate) as NodeJS.ProcessEnv
+      const timer = setTimeout(() => {
+        pending.child?.kill()
+        resolve('로그인 시간이 초과되었습니다.')
+      }, LOGIN_TIMEOUT_MS)
+      timer.unref?.()
+      const child = this.agy.launchLogin ? this.agy.launchLogin(env) : spawn(this.exe()!, ['login'], { env, windowsHide: true, stdio: 'ignore' })
+      pending.child = child
+      child.once('error', (e) => {
+        clearTimeout(timer)
+        resolve(`agy를 실행할 수 없습니다: ${e.message}`)
+      })
+      child.once('exit', () => {
+        clearTimeout(timer)
+        resolve(undefined) // 성공 여부는 호출한 쪽이 상태 조회로 판정한다
+      })
+    })
+  }
+
+  /** `agy login --status`: 종료 코드 0이면 로그인, 출력에서 표시용 이메일만 읽는다. 실행 실패는 알 수 없음(undefined) */
+  protected override async queryStatus(account: Account): Promise<{ loggedIn: boolean; email?: string } | undefined> {
+    const r = await this.run(account, ['login', '--status'])
+    if (r.error || r.code === null) return undefined
+    if (r.code !== 0) return { loggedIn: false }
+    return { loggedIn: true, email: parseAgyEmail(r.stdout) }
+  }
+
+  /** `agy models`로 쓸 수 있는 모델을 읽는다(로그인이 필요하다). 활성 계정으로 조회하고, 없거나 실패하면 빈 목록 */
+  async listModels(): Promise<AntigravityModelInfo[]> {
+    const account = this.active()
+    if (!account?.loggedIn) return []
+    const r = await this.run(account, ['models'])
+    if (r.error || r.code !== 0) return []
+    return parseAgyModels(r.stdout)
+  }
+
+  /** `agy usage --json`으로 사용량을 조회한다(모델 호출 없음). 실패하면 기존 값을 유지한다 */
+  override async fetchUsage(id: string): Promise<void> {
+    const account = this.get(id)
+    if (!account?.loggedIn) return
+    const r = await this.run(account, ['usage', '--json'])
+    if (r.error || r.code !== 0) {
+      if (r.error) console.error('Antigravity 사용량 조회 실패', r.error.message)
+      return
+    }
+    const usage = usageFromAgy(r.stdout, Date.now())
+    if (usage && this.get(id)) this.setUsage(id, usage, true)
+  }
+}

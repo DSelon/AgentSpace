@@ -74,3 +74,36 @@ export function transferCodexSession(threadId: string, fromHome: string, toHome:
   fs.copyFileSync(path.join(fromHome, 'sessions', rel), dest)
   return true
 }
+
+/** Antigravity 대화 기록이 있는 계정 폴더 안의 하위 폴더들(<계정 폴더>/.gemini/antigravity-cli/<하위 폴더>/<세션 id>[.확장자]) */
+const AGY_STORES = ['conversations', 'brain', 'implicit']
+
+const agyStoreDir = (home: string, store: string): string => path.join(home, '.gemini', 'antigravity-cli', store)
+
+/** 세션 id로 시작하는(id 또는 id.확장자) 항목들의 이름 */
+function agyEntries(home: string, store: string, sessionId: string): string[] {
+  try {
+    return fs.readdirSync(agyStoreDir(home, store)).filter((n) => n === sessionId || n.startsWith(`${sessionId}.`))
+  } catch {
+    return []
+  }
+}
+
+/** 해당 Antigravity 계정 폴더에 세션(대화) 기록이 있는지 */
+export function hasAgySession(sessionId: string, home: string): boolean {
+  return AGY_STORES.some((s) => agyEntries(home, s, sessionId).length > 0)
+}
+
+/** 계정 전환 시 Antigravity 세션 기록(conversations·brain·implicit의 해당 세션 항목)을 새 계정 폴더로 복사한다(인증 정보는 건드리지 않는다). 원본이 없으면 false */
+export function transferAgySession(sessionId: string, fromHome: string, toHome: string): boolean {
+  let copied = false
+  for (const store of AGY_STORES) {
+    for (const name of agyEntries(fromHome, store, sessionId)) {
+      const dest = path.join(agyStoreDir(toHome, store), name)
+      fs.mkdirSync(path.dirname(dest), { recursive: true })
+      fs.cpSync(path.join(agyStoreDir(fromHome, store), name), dest, { recursive: true })
+      copied = true
+    }
+  }
+  return copied
+}

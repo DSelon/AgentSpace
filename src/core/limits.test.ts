@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FALLBACK_WAIT_MS, applyRateLimit, isLimited, limitedUntilFor, mergeReportUsage, migrateUsage, nextUsageReset, normalizeResetsAtMs, normalizeUtilizationPercent, orderedUsage, toUsageWindow, usageFromReport, usageLabel } from './limits'
+import { FALLBACK_WAIT_MS, applyRateLimit, isLimited, limitedUntilFor, mergeReportUsage, migrateUsage, nearestRanks, nextUsageReset, normalizeResetsAtMs, normalizeUtilizationPercent, orderedUsage, toUsageWindow, usageFromReport, usageLabel } from './limits'
 
 describe('limits', () => {
   it('resetsAt: 초 단위는 ms로, ms 단위는 그대로', () => {
@@ -131,5 +131,11 @@ describe('mergeReportUsage', () => {
     const next = mergeReportUsage({ five_hour: win, seven_day_opus: win, overage: { ...win, status: 'rejected' as const } }, { five_hour: { ...win, updatedAt: 2 } })
     expect(Object.keys(next).sort()).toEqual(['five_hour', 'overage'])
     expect(next.five_hour.updatedAt).toBe(2)
+  })
+})
+
+describe('nearestRanks', () => {
+  it('사용률이 높은 구간이 앞 순위이고 값이 없으면 뒤로 간다(상단 바에서 남길 구간)', () => {
+    expect(nearestRanks([10, 90, undefined, 90])).toEqual([2, 0, 3, 1])
   })
 })

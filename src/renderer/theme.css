@@ -49,7 +49,7 @@
   --radio: #6a9ee0;
   --err: #e8776f;
 
-  /* 제공자 고유색(아이콘·생성 버튼·사용량 구분). Claude Code=주황, Codex=보라 */
+  /* 제공자 고유색(아이콘·생성 버튼·사용량 구분). Claude Code=주황, Codex=보라, Antigravity=청록 */
   --claude: #e0956e;
   --claude-bg: #b4552f;
   --claude-bg-hover: #c4633d;
@@ -60,6 +60,11 @@
   --codex-bg: #5a60c8;
   --codex-bg-hover: #6a70d6;
   --codex-tint: rgba(169, 168, 245, 0.15);
+  --agent-antigravity: rgba(72, 200, 178, 0.08);
+  --antigravity: #4cc9b0;
+  --antigravity-bg: #1f8a78;
+  --antigravity-bg-hover: #279a87;
+  --antigravity-tint: rgba(76, 201, 176, 0.15);
   --err-tint: rgba(232, 119, 111, 0.14);
   --ok: #8fb89c;
   --ok-tint: rgba(143, 184, 156, 0.14);
@@ -155,6 +160,11 @@
   --codex-bg: #4a56c9;
   --codex-bg-hover: #3b46b0;
   --codex-tint: rgba(74, 86, 201, 0.1);
+  --agent-antigravity: rgba(20, 160, 140, 0.10);
+  --antigravity: #0f8a77;
+  --antigravity-bg: #0f8a77;
+  --antigravity-bg-hover: #0b7464;
+  --antigravity-tint: rgba(15, 138, 119, 0.1);
   --err-tint: rgba(207, 58, 51, 0.1);
   --ok: #2e7d46;
   --ok-tint: rgba(46, 125, 70, 0.14);

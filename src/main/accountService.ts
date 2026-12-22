@@ -22,8 +22,8 @@ export interface PendingLogin {
 }
 
 /**
- * 계정 목록·활성 계정·한도 상태를 관리한다. provider별로 저장 위치가 따로라(Claude: accounts, Codex: codexAccounts) 두 서비스는 서로 영향을 주지 않는다.
- * Codex는 CodexAccountService가 로그인·상태·사용량 조회만 바꾼다.
+ * 계정 목록·활성 계정·한도 상태를 관리한다. provider별로 저장 위치가 따로라(Claude: accounts, Codex: codexAccounts, Antigravity: antigravityAccounts) 서비스끼리 서로 영향을 주지 않는다.
+ * Codex·Antigravity는 하위 서비스가 로그인·상태·사용량 조회만 바꾼다.
  */
 export class AccountService {
   private pending: PendingLogin | undefined
@@ -37,21 +37,27 @@ export class AccountService {
   ) {}
 
   list(): Account[] {
-    return this.provider === 'codex' ? (this.store.data.codexAccounts ??= []) : this.store.data.accounts
+    const d = this.store.data
+    return this.provider === 'codex' ? (d.codexAccounts ??= []) : this.provider === 'antigravity' ? (d.antigravityAccounts ??= []) : d.accounts
   }
 
   private setList(accounts: Account[]): void {
-    if (this.provider === 'codex') this.store.data.codexAccounts = accounts
-    else this.store.data.accounts = accounts
+    const d = this.store.data
+    if (this.provider === 'codex') d.codexAccounts = accounts
+    else if (this.provider === 'antigravity') d.antigravityAccounts = accounts
+    else d.accounts = accounts
   }
 
   private get activeId(): string | undefined {
-    return this.provider === 'codex' ? this.store.data.activeCodexAccountId : this.store.data.activeAccountId
+    const d = this.store.data
+    return this.provider === 'codex' ? d.activeCodexAccountId : this.provider === 'antigravity' ? d.activeAntigravityAccountId : d.activeAccountId
   }
 
   private set activeId(id: string | undefined) {
-    if (this.provider === 'codex') this.store.data.activeCodexAccountId = id
-    else this.store.data.activeAccountId = id
+    const d = this.store.data
+    if (this.provider === 'codex') d.activeCodexAccountId = id
+    else if (this.provider === 'antigravity') d.activeAntigravityAccountId = id
+    else d.activeAccountId = id
   }
 
   get(id: string): Account | undefined {

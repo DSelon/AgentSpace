@@ -1,0 +1,122 @@
+import type { CommandInfo } from '../shared/types'
+import type { AgentEvent } from './sdkMessages'
+import { compactInput } from './toolDetail'
+
+type Obj = Record<string, unknown>
+
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+/** ACP ToolCall(또는 승인 요청의 toolCall)을 앱의 도구 표시 이름·요약·입력으로. Claude 도구 이름을 써서 아이콘·diff·파일 표시를 함께 쓴다 */
+export function acpToolOf(tool: Obj): { name: string; summary: string; input: Record<string, unknown> } {
+  const raw = isObj(tool.rawInput) ? tool.rawInput : {}
+  const title = str(tool.title)
+  const locations = Array.isArray(tool.locations) ? tool.locations.filter(isObj) : []
+  const content = Array.isArray(tool.content) ? tool.content.filter(isObj) : []
+  const diff = content.find((c) => c.type === 'diff')
+  const path = str(diff?.path) || str(locations[0]?.path) || str(raw.file_path) || str(raw.path) || str(raw.AbsolutePath) || str(raw.TargetFile)
+  switch (str(tool.kind)) {
+    case 'execute': {
+      const command = str(raw.command) || str(raw.CommandLine) || title
+      return { name: 'Bash', summary: command, input: { command, ...(title && title !== command ? { description: title } : {}) } }
+    }
+    case 'edit': {
+      if (diff && typeof diff.newText === 'string') {
+        const created = diff.oldText === null || diff.oldText === undefined
+        return created
+          ? { name: 'Write', summary: path, input: { file_path: path, content: diff.newText } }
+          : { name: 'Edit', summary: path, input: { file_path: path, old_string: str(diff.oldText), new_string: diff.newText } }
+      }
+      return { name: 'Edit', summary: path || title, input: { file_path: path } }
+    }
+    case 'read':
+      return { name: 'Read', summary: path || title, input: { file_path: path } }
+    case 'delete':
+      return { name: 'Delete', summary: path || title, input: { path } }
+    case 'move':
+      return { name: 'Move', summary: title || path, input: compactInput(raw) as Record<string, unknown> }
+    case 'search':
+      return { name: 'Search', summary: str(raw.pattern) || str(raw.query) || title, input: compactInput(raw) as Record<string, unknown> }
+    case 'fetch':
+      return { name: 'WebFetch', summary: str(raw.url) || title, input: { url: str(raw.url) || title } }
+    default:
+      return { name: title || 'tool', summary: JSON.stringify(raw).slice(0, 160), input: compactInput(raw) as Record<string, unknown> }
+  }
+}
+
+/** ACP AvailableCommand 목록을 슬래시 메뉴 항목으로 */
+export function acpCommands(list: unknown): CommandInfo[] {
+  if (!Array.isArray(list)) return []
+  return list.filter(isObj).flatMap((c) => {
+    const name = str(c.name).replace(/^\//, '')
+    if (!name) return []
+    const input = isObj(c.input) ? c.input : undefined
+    return [{ name, description: str(c.description).split('\n')[0], argumentHint: str(input?.hint) }]
+  })
+}
+
+/**
+ * ACP session/update 알림을 앱 이벤트로 바꾼다. 응답 텍스트는 조각(delta)으로 내보내고, 도구 호출이 오거나 턴이 끝나면 모아서 하나의 text로 확정한다.
+ */
+export class AcpNormalizer {
+  private buffer = ''
+  /** 이미 시작 이벤트를 낸 도구 호출 id(완료 갱신이 시작보다 먼저 오는 일을 막는다) */
+  private tools = new Set<string>()
+
+  /** 쌓인 응답 텍스트를 text 이벤트로 확정한다 */
+  flush(): AgentEvent[] {
+    const text = this.buffer
+    this.buffer = ''
+    return text.trim() ? [{ kind: 'text', text }] : []
+  }
+
+  /** 턴이 끝났을 때: 남은 텍스트를 확정하고 도구 목록을 비운다 */
+  endTurn(): AgentEvent[] {
+    const out = this.flush()
+    this.tools.clear()
+    return out
+  }
+
+  /** session/update의 update 객체 하나 */
+  handle(update: unknown): AgentEvent[] {
+    if (!isObj(update)) return []
+    switch (update.sessionUpdate) {
+      case 'agent_message_chunk': {
+        const c = update.content
+        const text = isObj(c) && c.type === 'text' ? str(c.text) : ''
+        if (!text) return []
+        this.buffer += text
+        return [{ kind: 'delta', text }]
+      }
+      case 'tool_call': {
+        const id = str(update.toolCallId)
+        if (!id) return []
+        const out = this.flush()
+        const t = acpToolOf(update)
+        this.tools.add(id)
+        out.push({ kind: 'tool', name: t.name, summary: t.summary, input: t.input, id })
+        const done = this.finished(id, update.status)
+        if (done) out.push(done)
+        return out
+      }
+      case 'tool_call_update': {
+        const id = str(update.toolCallId)
+        const done = id && this.tools.has(id) ? this.finished(id, update.status) : undefined
+        return done ? [done] : []
+      }
+      case 'usage_update': {
+        const used = update.used
+        const size = update.size
+        return typeof used === 'number' && used > 0 ? [{ kind: 'context', tokens: used, ...(typeof size === 'number' && size > 0 ? { max: size } : {}) }] : []
+      }
+      default:
+        return [] // 추론(agent_thought_chunk), 계획(plan), 재생 중 사용자 메시지, 모드·명령 갱신은 세션이 따로 다룬다
+    }
+  }
+
+  private finished(id: string, status: unknown): AgentEvent | undefined {
+    if (status !== 'completed' && status !== 'failed') return undefined
+    this.tools.delete(id)
+    return { kind: 'toolResult', id, ok: status === 'completed' }
+  }
+}

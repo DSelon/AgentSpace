@@ -14,16 +14,19 @@ import { nextResetAt } from '../core/resets'
 import { planTranscript } from '../core/transcript'
 import { isLimited, normalizeResetsAtMs } from '../core/limits'
 import { normalizeSdkMessage } from '../core/sdkMessages'
-import { PROVIDER_LABEL, AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, MODEL_CHOICES, defaultPermissionOf, permissionModesOf, type ClaudeModelInfo, type CodexModelInfo, type CommandInfo, type Provider, type Account, type Actor, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent } from '../shared/types'
+import { PROVIDER_LABEL, AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, MODEL_CHOICES, defaultPermissionOf, permissionModesOf, type AntigravityModelInfo, type ClaudeModelInfo, type CodexModelInfo, type CommandInfo, type Provider, type Account, type Actor, type AgentMeta, type Attachment, type AgentPatch, type AgentStatus, type ApprovalDecision, type ChatItem, type QuestionAnswer, type PushEvent } from '../shared/types'
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
 import { promptSender } from '../core/promptSender'
 import { AwaitingTracker, buildToolHooks } from './toolHooks'
 import { ApprovalQueue } from './approvals'
 import { QuestionQueue } from './questions'
-import { hasCodexSession, hasSession, transferCodexSession, transferSession } from './sessionTransfer'
+import { hasAgySession, hasCodexSession, hasSession, transferAgySession, transferCodexSession, transferSession } from './sessionTransfer'
 import { codexRejectedResetsAt } from '../core/codexUsage'
+import { agyRejectedResetsAt } from '../core/antigravityUsage'
 import { CodexQuery } from './codex/session'
+import { AntigravityQuery } from './antigravity/session'
+import type { AntigravityAccountService } from './antigravity/accountService'
 import { savedImagePath } from './imageGeneration'
 import { CLAUDE_BRIDGE_TOOL, CLAUDE_LIST_TOOL, McpHub, claudeBridgeServer, type RelayResult } from './bridge'
 import { applyOrder } from '../core/agentOrder'
@@ -43,20 +46,22 @@ interface Outgoing {
   attachments: Attachment[]
 }
 
-/** 두 제공자(Claude Query, CodexQuery)의 세션이 함께 가진 부분. 출력 스트림을 읽고 중단·종료·설정 변경을 한다 */
+/** 세 제공자(Claude Query, CodexQuery, AntigravityQuery)의 세션이 함께 가진 부분. 출력 스트림을 읽고 중단·종료·설정 변경을 한다 */
 interface SessionQuery extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>
   close(): void
   getContextUsage(opts?: { detail: 'summary' }): Promise<{ percentage?: number; maxTokens?: number }>
 }
 
-/** 에이전트 1개당 상시 실행되는 프로세스(Claude: claude 프로세스의 스트리밍 입력 query, Codex: codex app-server 연결) */
+/** 에이전트 1개당 상시 실행되는 프로세스(Claude: claude 프로세스의 스트리밍 입력 query, Codex: codex app-server 연결, Antigravity: agy acp 연결) */
 interface Session {
   provider: Provider
   account: Account
   q: SessionQuery
   /** Codex 세션이면 같은 객체(q)를 Codex 전용 메서드로 다룬다 */
   codex?: CodexQuery
+  /** Antigravity 세션이면 같은 객체(q)를 Antigravity 전용 메서드로 다룬다 */
+  agy?: AntigravityQuery
   input: InputStream<SDKUserMessage>
   proc: { child?: ChildProcess; pid?: number }
   /** 한 턴(사용자 메시지 1개 → result)이 진행 중 */
@@ -116,6 +121,10 @@ export class AgentManager {
 
   /** Codex가 제공하는 모델 목록(model/list). 비어 있으면 서버 기본값만 쓴다 */
   private codexModels: CodexModelInfo[] = []
+  /** Antigravity가 제공하는 모델 목록(agy models). 비어 있으면 서버 기본값만 쓴다 */
+  private antigravityModels: AntigravityModelInfo[] = []
+  /** 계정별 마지막 Antigravity 사용량 조회 시각(턴마다 조회하되 너무 자주는 안 한다) */
+  private agyUsageAt = new Map<string, number>()
   private claudeModels: ClaudeModelInfo[] = []
   private claudeModelsLoading = false
 
@@ -129,7 +138,11 @@ export class AgentManager {
     /** codex app-server 연결을 연다(테스트는 가짜 서버로 바꾼다) */
     private connectCodex: (env: NodeJS.ProcessEnv, cwd: string) => CodexRpc = (env, cwd) => new CodexRpc(spawnCodexTransport(env, cwd)),
     /** Codex 에이전트에 에이전트 간 메시지 도구(MCP)의 주소를 주는 로컬 서버(테스트는 가짜로 바꾼다) */
-    private hub: Pick<McpHub, 'urlFor' | 'forget' | 'close'> = new McpHub((from, to, message) => this.relay(from, to, message), (from) => this.listAgents(from))
+    private hub: Pick<McpHub, 'urlFor' | 'forget' | 'close'> = new McpHub((from, to, message) => this.relay(from, to, message), (from) => this.listAgents(from)),
+    /** Antigravity 계정. 없으면 Antigravity 에이전트는 시작하지 않는다 */
+    private antigravityAccounts?: AccountService,
+    /** agy acp 연결을 연다(테스트는 가짜 서버로 바꾼다) */
+    private connectAgy: (account: Account, cwd: string) => CodexRpc = (account, cwd) => (this.antigravityAccounts as AntigravityAccountService).connect(account, cwd)
   ) {
     this.subs = new SubagentTracker(notify, (id) => { const a = this.store.findAgent(id)?.agent; return a ? this.providerOf(a) : 'claude' })
   }
@@ -160,18 +173,26 @@ export class AgentManager {
     this.notify.snapshot()
   }
 
+  setAntigravityModels(models: AntigravityModelInfo[]): void {
+    this.antigravityModels = models
+    this.notify.snapshot()
+  }
+
   private providerOf(agent: AgentRecord): Provider {
     return agent.provider ?? 'claude'
   }
 
-  /** 제공자별 계정 서비스(Claude와 Codex는 목록·활성 계정·한도 상태가 따로다) */
+  /** 제공자별 계정 서비스(제공자마다 목록·활성 계정·한도 상태가 따로다) */
   private accountsOf(provider: Provider): AccountService | undefined {
-    return provider === 'codex' ? this.codexAccounts : this.accounts
+    return provider === 'codex' ? this.codexAccounts : provider === 'antigravity' ? this.antigravityAccounts : this.accounts
   }
 
   /** 모델을 고른 적이 없을 때 선택되어 있는 모델과 추론 강도 */
   private defaultsOf(agent: AgentRecord): { model: string; effort: string } {
-    if (this.providerOf(agent) === 'claude') return { model: DEFAULT_MODEL, effort: DEFAULT_EFFORT }
+    const provider = this.providerOf(agent)
+    if (provider === 'claude') return { model: DEFAULT_MODEL, effort: DEFAULT_EFFORT }
+    // Antigravity: 기본 모델을 따로 알려 주지 않아, 실행에서 확인한 모델(없으면 목록의 첫 모델)을 선택된 것으로 보인다. 추론 강도는 고르지 않는다
+    if (provider === 'antigravity') return { model: agent.model ?? this.antigravityModels[0]?.id ?? '', effort: '' }
     const m = this.codexModels.find((x) => x.id === agent.modelSetting) ?? this.codexModels.find((x) => x.isDefault) ?? this.codexModels[0]
     return { model: m?.id ?? '', effort: m?.defaultEffort ?? '' }
   }
@@ -284,6 +305,7 @@ export class AgentManager {
     const account = this.accountsOf(provider)?.active()
     if (!account || !account.loggedIn || !fs.existsSync(project)) return false
     if (provider === 'codex') return this.startCodexSession(loc, account)
+    if (provider === 'antigravity') return this.startAgySession(loc, account)
     this.prepareSession(loc, account)
     agent.lastAccountId = account.id
 
@@ -418,6 +440,10 @@ export class AgentManager {
     if (provider === 'claude') {
       check(patch.model, MODEL_CHOICES, '모델')
       check(patch.effort, EFFORT_LEVELS, '추론 강도')
+    } else if (provider === 'antigravity') {
+      // agy가 알려 준 모델만 받는다(목록을 아직 못 받았으면 값을 검증하지 않는다). 추론 강도는 고르지 않는다
+      if (this.antigravityModels.length > 0) check(patch.model, this.antigravityModels.map((m) => m.id), '모델')
+      if (typeof patch.effort === 'string') throw new Error('지원하지 않는 추론 강도입니다.')
     } else {
       // Codex가 알려 준 모델·추론 강도만 받는다(목록을 아직 못 받았으면 값을 검증하지 않는다)
       if (this.codexModels.length > 0) {
@@ -443,6 +469,10 @@ export class AgentManager {
       if (patch.model !== undefined) void s.codex.setModel(loc.agent.modelSetting)
       if (patch.effort !== undefined) void s.codex.setEffort(loc.agent.effortSetting)
       if (patch.permission !== undefined) void s.codex.setPermissionMode(loc.agent.permissionSetting ?? defaultPermissionOf('codex'))
+    } else if (s?.agy) {
+      // Antigravity는 연결된 세션에 바로 알린다(모델은 다음 응답부터)
+      if (patch.model !== undefined) void s.agy.setModel(loc.agent.modelSetting)
+      if (patch.permission !== undefined) void s.agy.setPermissionMode(loc.agent.permissionSetting ?? defaultPermissionOf('antigravity'))
     } else if (s) {
       // 상시 프로세스에는 바로 적용한다(진행 중인 턴이 있으면 다음 응답부터)
       const q = s.q as Query
@@ -500,7 +530,7 @@ export class AgentManager {
    */
   sweepResets(): void {
     const now = Date.now()
-    const services = [this.accounts, this.codexAccounts].filter((s): s is AccountService => !!s)
+    const services = [this.accounts, this.codexAccounts, this.antigravityAccounts].filter((s): s is AccountService => !!s)
     let any = false
     for (const svc of services) {
       const released = svc.clearExpired(now, (a) => void svc.fetchUsage(a.id).then(() => this.notify.snapshot()))
@@ -531,6 +561,7 @@ export class AgentManager {
       return
     }
     if (this.providerOf(loc.agent) === 'codex' && attachments.length === 0 && this.codexCommand(loc, prompt, busy)) return
+    if (this.providerOf(loc.agent) === 'antigravity' && attachments.length === 0 && this.agyCommand(loc, prompt)) return
     const isImage = (a: Attachment): boolean => !!a.thumb
     const files = attachments.filter((a) => !isImage(a)).map((a) => a.name)
     const shown = attachments.filter(isImage)
@@ -576,6 +607,27 @@ export class AgentManager {
       return true
     }
     return false
+  }
+
+  /** Antigravity 슬래시 명령 중 앱이 직접 처리하는 것(/model). 처리했으면 true. 그 밖의 /명령(agy 스킬 등)은 본문 그대로 보낸다 */
+  private agyCommand(loc: Located, prompt: string): boolean {
+    const cmd = parseSlash(prompt)
+    if (cmd?.name !== 'model') return false
+    if (cmd.arg) {
+      this.update(loc.agent.id, { model: cmd.arg })
+      this.item(loc, 'system', `모델을 ${this.antigravityModels.find((m) => m.id === cmd.arg)?.name ?? cmd.arg}(으)로 바꿨습니다. 다음 응답부터 적용됩니다.`)
+    } else {
+      const list = this.antigravityModels.map((m) => m.id).join(', ')
+      this.item(loc, 'system', `모델 id를 함께 입력하세요(/model <모델 id>). 사용 가능: ${list || '목록을 아직 받지 못했습니다'}`)
+    }
+    return true
+  }
+
+  /** Antigravity 에이전트의 슬래시 메뉴: 앱이 처리하는 /model + agy가 알려 준 명령(스킬 등). 세션이 없으면 /model만 */
+  agyCommands(agentId: string): CommandInfo[] {
+    const model: CommandInfo = { name: 'model', description: '다음 응답부터 쓸 모델을 바꿉니다', argumentHint: '<모델 id>' }
+    const own = this.sessions.get(agentId)?.agy?.listCommands() ?? []
+    return [{ name: 'clear', description: '대화 내역을 비우고 새 대화를 시작합니다', argumentHint: '' }, model, ...own.filter((c) => c.name !== 'model' && c.name !== 'clear')]
   }
 
   /** Codex 에이전트의 슬래시 메뉴: 앱이 처리하는 명령 + 그 작업 폴더에서 쓸 수 있는 스킬(세션이 없으면 명령만) */
@@ -725,6 +777,10 @@ export class AgentManager {
       s.codex.startTurn(out.text, out.attachments)
       return
     }
+    if (s.agy) {
+      s.agy.startTurn(out.text, out.attachments)
+      return
+    }
     let content: string | ReturnType<typeof buildContent>['content'] = out.text
     if (out.attachments.length > 0) {
       const built = buildContent(out.text, out.attachments)
@@ -777,12 +833,13 @@ export class AgentManager {
   private async pump(loc: Located, s: Session, awaiting: AwaitingTracker): Promise<void> {
     const { agent } = loc
     const { account, q } = s
+    const accounts = this.accountsOf(s.provider)!
     let limit: { resetsAt?: number } | undefined
     let lastRejectedResetsAt: number | undefined
     try {
       for await (const raw of q) {
         if (s.closing) break
-        for (const ev of s.codex ? [raw as AgentEvent] : normalizeSdkMessage(raw)) {
+        for (const ev of s.codex || s.agy ? [raw as AgentEvent] : normalizeSdkMessage(raw)) {
           switch (ev.kind) {
             case 'init':
               this.setSession(agent, ev.sessionId)
@@ -818,7 +875,7 @@ export class AgentManager {
               else this.subs.subItem(ev.sub, kind, text, tool, input)
               if (ev.kind === 'tool' && ev.name === 'Agent' && ev.id) this.subs.onAgentCall(agent, ev.id, ev.sub, ev.input)
               if (ev.kind === 'tool' && ev.name === 'SendMessage' && ev.id) this.subs.onSendMessage(agent, ev.id, ev.sub, ev.input)
-              if (s.codex && ev.kind === 'tool') this.codexToolStart(loc, ev)
+              if ((s.codex || s.agy) && ev.kind === 'tool') this.codexToolStart(loc, ev)
               break
             }
             case 'peer':
@@ -829,7 +886,7 @@ export class AgentManager {
               break
             case 'toolResult':
               awaiting.remove(ev.id)
-              if (s.codex) this.codexToolEnd(ev.id, ev.ok !== false)
+              if (s.codex || s.agy) this.codexToolEnd(ev.id, ev.ok !== false)
               if (ev.ok === false) this.subs.onToolFailed(ev.id)
               break
             case 'usageInfo':
@@ -875,6 +932,14 @@ export class AgentManager {
               break
             case 'result':
               if (ev.sessionId) this.setSession(agent, ev.sessionId)
+              if (s.agy) {
+                // 한도 오류가 문구로 알려지지 않은 실패도 사용량 조회로 한도인지 가린다(한도면 실패 안내를 남기지 않는다)
+                const failed = !ev.ok && !limit && !s.interrupted
+                const checked = this.agyAfterTurn(accounts, account.id, failed)
+                // 성공한 턴은 조회(최대 30초)를 기다리지 않는다. 실패한 턴만 한도 판정을 기다린다
+                const resetsAt = failed ? await checked : undefined
+                if (resetsAt !== undefined) limit = { resetsAt }
+              }
               if (!ev.ok && !limit && !s.interrupted) this.item(loc, 'system', `실행 실패: ${ev.text || '알 수 없는 오류'}`)
               try {
                 // 프로세스가 살아 있는 지금 조회한다. 실패하면 근사값을 그대로 둔다.
@@ -929,8 +994,8 @@ export class AgentManager {
   private async onLimit(loc: Located, s: Session, resetsAt: number | undefined): Promise<void> {
     const { account } = s
     const accounts = this.accountsOf(s.provider)!
-    // Codex: 이벤트에 초기화 시각이 없으면 한도 조회로 알아낸다(없으면 기본 대기)
-    if (resetsAt === undefined && s.provider === 'codex') resetsAt = await this.codexResetsAt(accounts, account.id)
+    // Codex·Antigravity: 이벤트에 초기화 시각이 없으면 한도 조회로 알아낸다(없으면 기본 대기)
+    if (resetsAt === undefined && s.provider !== 'claude') resetsAt = await this.limitResetsAt(s.provider, accounts, account.id)
     const until = accounts.markLimited(account.id, resetsAt, Date.now())
     this.store.addLog(loc.project, {
       kind: 'limit_reached',
@@ -1048,12 +1113,20 @@ export class AgentManager {
     void this.dispatch(loc, out)
   }
 
-  // ---------- Codex ----------
+  // ---------- Codex·Antigravity ----------
 
   /** Codex 계정 폴더에 thread 기록(rollout)이 있도록 준비한다(Claude의 prepareSession과 같은 규칙) */
   private prepareCodexSession(loc: Located, account: Account): void {
+    this.prepareStoredSession(loc, account, this.codexAccounts, hasCodexSession, transferCodexSession)
+  }
+
+  /** Antigravity 계정 폴더에 대화 기록이 있도록 준비한다 */
+  private prepareAgySession(loc: Located, account: Account): void {
+    this.prepareStoredSession(loc, account, this.antigravityAccounts, hasAgySession, transferAgySession)
+  }
+
+  private prepareStoredSession(loc: Located, account: Account, accounts: AccountService | undefined, has: (id: string, home: string) => boolean, transfer: (id: string, from: string, to: string) => boolean): void {
     const threadId = loc.agent.sessionId
-    const accounts = this.codexAccounts
     if (!threadId || !accounts) return
     const plan = planTranscript({
       targetId: account.id,
@@ -1061,12 +1134,12 @@ export class AgentManager {
       accountIds: accounts.list().map((a) => a.id),
       has: (id) => {
         const a = accounts.get(id)
-        return !!a && hasCodexSession(threadId, a.configDir)
+        return !!a && has(threadId, a.configDir)
       }
     })
     if (plan.type === 'copy') {
       const from = accounts.get(plan.fromId)
-      if (from && transferCodexSession(threadId, from.configDir, account.configDir)) return
+      if (from && transfer(threadId, from.configDir, account.configDir)) return
     }
     if (plan.type === 'missing' || plan.type === 'copy') {
       this.item(loc, 'system', '이전 대화 기록을 이 계정으로 옮기지 못해 대화 문맥이 이어지지 않을 수 있습니다.')
@@ -1105,6 +1178,39 @@ export class AgentManager {
     return true
   }
 
+  /** agy acp 연결을 열고 세션을 시작(또는 이어서)한다 */
+  private startAgySession(loc: Located, account: Account): boolean {
+    const { agent, project } = loc
+    if (!this.antigravityAccounts) return false
+    this.prepareAgySession(loc, account)
+    agent.lastAccountId = account.id
+    const rpc = this.connectAgy(account, project)
+    const q = new AntigravityQuery(
+      rpc,
+      { cwd: project, resumeSessionId: agent.sessionId, model: agent.modelSetting, permission: agent.permissionSetting, mcpUrl: () => this.hub.urlFor(agent.id) },
+      { approval: (tool, input, o) => this.approvals.request(agent.id, tool, input, o) }
+    )
+    const awaiting = new AwaitingTracker((waiting) => this.setAwaiting(agent.id, waiting))
+    const session: Session = { provider: 'antigravity', account, q, agy: q, input: new InputStream<SDKUserMessage>(), proc: { pid: rpc.pid }, busy: false, interrupted: false, closing: false, dirs: new Set() }
+    this.sessions.set(agent.id, session)
+    this.store.save()
+    // 출력 스트림은 세션이 열린 뒤에 읽는다(이벤트는 그동안 쌓인다). 시작 실패(agy 없음 등)가 '프로세스 종료' 처리보다 먼저 오류로 표시되게 한다
+    void q.start(CLIENT_VERSION).then(
+      () => void this.pump(loc, session, awaiting),
+      (e: Error) => {
+        if (this.sessions.get(agent.id) !== session) return
+        session.closing = true
+        this.sessions.delete(agent.id)
+        const text = `Antigravity를 시작하지 못했습니다: ${e.message}`
+        const last = loc.agent.items.at(-1) // 앱을 켤 때마다 같은 오류가 쌓이지 않게 한다
+        if (last?.kind !== 'system' || last.text !== text) this.item(loc, 'system', text)
+        this.setStatus(agent.id, 'error')
+        this.closeCodex(session)
+      }
+    )
+    return true
+  }
+
   private closeCodex(s: Session): void {
     try {
       s.q.close()
@@ -1114,12 +1220,25 @@ export class AgentManager {
     killTree(s.proc.pid)
   }
 
-  /** 한도에 도달한 Codex 계정의 초기화 시각(ms). 한도 조회로 가장 늦게 풀리는 가득 찬 구간을 찾고, 모르면 undefined */
-  private async codexResetsAt(accounts: AccountService, id: string): Promise<number | undefined> {
+  /** 한도에 도달한 Codex·Antigravity 계정의 초기화 시각(ms). 한도 조회로 가장 늦게 풀리는 가득 찬 구간을 찾고, 모르면 undefined */
+  private async limitResetsAt(provider: Provider, accounts: AccountService, id: string): Promise<number | undefined> {
     await accounts.fetchUsage(id).catch(() => undefined)
     const usage = accounts.get(id)?.usage
     const now = Date.now()
-    return codexRejectedResetsAt(usage, now)
+    return provider === 'antigravity' ? agyRejectedResetsAt(usage, now) : codexRejectedResetsAt(usage, now)
+  }
+
+  /**
+   * Antigravity는 사용량을 알려 주는 알림이 없어 턴이 끝날 때 조회한다(60초에 한 번까지).
+   * 턴이 실패했으면 한도 오류가 문구로 알려지지 않은 경우를 위해 반드시 조회해, 가득 찬 구간이 있으면 한도로 보고 초기화 시각을 돌려준다.
+   */
+  private async agyAfterTurn(accounts: AccountService, id: string, failed: boolean): Promise<number | undefined> {
+    const now = Date.now()
+    if (!failed && now - (this.agyUsageAt.get(id) ?? 0) < 60_000) return undefined
+    this.agyUsageAt.set(id, now)
+    await accounts.fetchUsage(id).catch(() => undefined)
+    this.notify.snapshot()
+    return failed ? agyRejectedResetsAt(accounts.get(id)?.usage, Date.now()) : undefined
   }
 
   /** Codex 도구 항목 하나의 시작을 파일 추적기에 알린다. 파일 변경(apply_patch)은 파일마다 쓰기 도구처럼 알린다 */

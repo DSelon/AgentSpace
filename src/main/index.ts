@@ -6,9 +6,11 @@ import { orderStrings } from '../core/agentOrder'
 import { coalesce } from '../core/coalesce'
 import { resolveInside } from '../core/paths'
 import { nextUsageReset } from '../core/limits'
-import { API_METHODS, EVENT_CHANNEL, type CodexModelInfo, type InvokeApi, type Provider, type PushEvent, type Snapshot } from '../shared/types'
+import { API_METHODS, EVENT_CHANNEL, PROVIDERS, type AntigravityModelInfo, type CodexModelInfo, type InvokeApi, type Provider, type PushEvent, type Snapshot } from '../shared/types'
 import { AccountService } from './accountService'
 import { AgentManager } from './agentManager'
+import { AntigravityAccountService } from './antigravity/accountService'
+import { AGY_MISSING_MESSAGE, isAgyInstalled } from './antigravity/agyPath'
 import { CodexAccountService } from './codex/accountService'
 import { CommandService } from './commandService'
 import { FileService } from './fileService'
@@ -26,11 +28,13 @@ const store = new Store(path.join(app.getPath('userData'), 'agentspace.json'))
 const accounts = new AccountService(store, path.join(app.getPath('userData'), 'accounts'))
 // Codex 계정은 Claude 계정과 폴더·목록·활성 계정·한도 상태가 완전히 따로다
 const codexAccounts = new CodexAccountService(store, path.join(app.getPath('userData'), 'codex-accounts'), { openUrl: (url) => void shell.openExternal(url) })
+// Antigravity 계정도 폴더·목록·활성 계정·한도 상태가 따로다(계정 폴더가 agy의 홈이 된다)
+const antigravityAccounts = new AntigravityAccountService(store, path.join(app.getPath('userData'), 'antigravity-accounts'))
 
 /** 제공자의 계정 서비스 */
-const serviceOf = (provider: Provider | undefined): AccountService => (provider === 'codex' ? codexAccounts : accounts)
+const serviceOf = (provider: Provider | undefined): AccountService => (provider === 'codex' ? codexAccounts : provider === 'antigravity' ? antigravityAccounts : accounts)
 /** 계정 id가 속한 제공자(없으면 undefined) */
-const providerOfAccount = (id: string): Provider | undefined => (accounts.get(id) ? 'claude' : codexAccounts.get(id) ? 'codex' : undefined)
+const providerOfAccount = (id: string): Provider | undefined => PROVIDERS.find((p) => serviceOf(p).get(id))
 
 function push(e: PushEvent): void {
   if (win && !win.isDestroyed()) win.webContents.send(EVENT_CHANNEL, e)
@@ -52,6 +56,11 @@ function buildSnapshot(): Snapshot {
     codexAccounts: store.data.codexAccounts ?? [],
     activeCodexAccountId: store.data.activeCodexAccountId,
     addingCodexAccount: codexAccounts.adding,
+    antigravityAccounts: store.data.antigravityAccounts ?? [],
+    activeAntigravityAccountId: store.data.activeAntigravityAccountId,
+    addingAntigravityAccount: antigravityAccounts.adding,
+    antigravityModels,
+    agyInstalled: isAgyInstalled(),
     codexModels,
     claudeModels: agents.claudeModelList(),
     projects: store.data.projects,
@@ -74,8 +83,9 @@ const files: FileService = new FileService(store, {
   trashItem: (abs) => shell.trashItem(abs)
 })
 const commands = new CommandService()
-const agents: AgentManager = new AgentManager(store, accounts, files, { snapshot: pushSnapshot, push }, codexAccounts)
+const agents: AgentManager = new AgentManager(store, accounts, files, { snapshot: pushSnapshot, push }, codexAccounts, undefined, undefined, antigravityAccounts)
 let codexModels: CodexModelInfo[] = []
+let antigravityModels: AntigravityModelInfo[] = []
 
 /** Codex가 제공하는 모델 목록을 읽어 반영한다(실패하면 이전 목록 유지) */
 async function refreshCodexModels(): Promise<void> {
@@ -83,6 +93,14 @@ async function refreshCodexModels(): Promise<void> {
   if (list.length === 0) return
   codexModels = list
   agents.setCodexModels(list)
+}
+
+/** Antigravity가 제공하는 모델 목록을 읽어 반영한다(실패하면 이전 목록 유지) */
+async function refreshAntigravityModels(): Promise<void> {
+  const list = await antigravityAccounts.listModels()
+  if (list.length === 0) return
+  antigravityModels = list
+  agents.setAntigravityModels(list)
 }
 
 async function activateProject(project: string | undefined): Promise<void> {
@@ -97,7 +115,7 @@ async function activateProject(project: string | undefined): Promise<void> {
 
 const usageResetTimers: Partial<Record<Provider, NodeJS.Timeout>> = {}
 
-/** 실행 없이 사용량을 조회해 반영한다(Claude: SDK usage 조회, Codex: account/rateLimits/read). 앱 시작, 계정 추가/전환/새로고침, 주기적으로, 사용 중인 계정의 구간 초기화 시각이 지나면 호출. */
+/** 실행 없이 사용량을 조회해 반영한다(Claude: SDK usage 조회, Codex: account/rateLimits/read, Antigravity: agy usage --json). 앱 시작, 계정 추가/전환/새로고침, 주기적으로, 사용 중인 계정의 구간 초기화 시각이 지나면 호출. */
 async function refreshUsage(id: string | undefined): Promise<void> {
   if (!id) return
   const provider = providerOfAccount(id)
@@ -159,12 +177,14 @@ const impl: InvokeApi = {
   },
 
   async addAccount(provider) {
+    if (provider === 'antigravity' && !isAgyInstalled()) return AGY_MISSING_MESSAGE
     const svc = serviceOf(provider)
     const hadActive = !!svc.active()
     const error = await svc.addByLogin(pushSnapshot)
     if (error === undefined && !hadActive) void agents.startAll() // 첫 계정이 활성화됐으니 에이전트 프로세스 시작
     if (error === undefined) void refreshUsage(svc.list().at(-1)?.id)
     if (error === undefined && provider === 'codex') void refreshCodexModels()
+    if (error === undefined && provider === 'antigravity') void refreshAntigravityModels()
     return error
   },
 
@@ -198,6 +218,7 @@ const impl: InvokeApi = {
       if (project) store.addLog(project, { kind: 'account_switch', text: `계정 전환: ${accountLabel(from)} → ${accountLabel(to)}`, agentName: '사용자' })
     }
     if (from?.id !== to?.id) agents.restartAll(provider) // 그 제공자의 에이전트만 새로 시작(작업 중이면 중단)
+    if (provider === 'antigravity') void refreshAntigravityModels()
     pushSnapshot()
   },
 
@@ -208,11 +229,14 @@ const impl: InvokeApi = {
     const before = svc.active()?.id
     svc.remove(id)
     if (before !== svc.active()?.id) agents.restartAll(provider)
+    if (provider === 'antigravity') void refreshAntigravityModels()
     pushSnapshot()
   },
 
   async createAgent(name, provider) {
-    return agents.create(requireProject(), name, provider === 'codex' ? 'codex' : 'claude')
+    const chosen: Provider = provider && PROVIDERS.includes(provider) ? provider : 'claude'
+    if (chosen === 'antigravity' && !isAgyInstalled()) throw new Error(AGY_MISSING_MESSAGE)
+    return agents.create(requireProject(), name, chosen)
   },
 
   async renameAgent(id, name) {
@@ -244,7 +268,9 @@ const impl: InvokeApi = {
   },
 
   async listCommands(agentId) {
-    if (agentId && store.findAgent(agentId)?.agent.provider === 'codex') return agents.codexCommands(agentId)
+    const provider = agentId ? store.findAgent(agentId)?.agent.provider : undefined
+    if (agentId && provider === 'codex') return agents.codexCommands(agentId)
+    if (agentId && provider === 'antigravity') return agents.agyCommands(agentId)
     const active = accounts.active()
     return commands.list(requireProject(), active ? accounts.envFor(active) : { ...process.env })
   },
@@ -381,7 +407,7 @@ void app.whenReady().then(async () => {
   const current = store.data.currentProject
   if (current && fs.existsSync(current)) await files.startWatch(current)
   void (async () => {
-    for (const svc of [accounts, codexAccounts]) {
+    for (const svc of [accounts, codexAccounts, antigravityAccounts]) {
       for (const a of [...svc.list()]) {
         await svc.refreshStatus(a.id)
         pushSnapshot()
@@ -390,10 +416,12 @@ void app.whenReady().then(async () => {
     }
   })()
   void refreshCodexModels()
+  void refreshAntigravityModels()
   setInterval(() => {
     // 사용 중인 계정만 주기 갱신(제공자별)
     void refreshUsage(accounts.active()?.id)
     void refreshUsage(codexAccounts.active()?.id)
+    void refreshUsage(antigravityAccounts.active()?.id)
   }, USAGE_POLL_MS)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -403,6 +431,7 @@ void app.whenReady().then(async () => {
 app.on('before-quit', () => {
   accounts.cancelLogin()
   codexAccounts.cancelLogin()
+  antigravityAccounts.cancelLogin()
   agents.shutdown()
   files.stopWatch()
   void mediaServer?.then((m) => m.close())

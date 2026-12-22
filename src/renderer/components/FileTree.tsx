@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import type { Actor, AgentMeta, FileMark, FileNode, Provider } from '../../shared/types'
 import { actorKey, actorLabel, EXTERNAL_ACTOR } from '../../core/actor'
+import { stripIpcError } from '../../core/ipcError'
 import { promptSender } from '../../core/promptSender'
 import { formatAgo, formatWhen } from '../format'
 import { lastMarkRows, latestMarkUnder } from '../treeMarks'
@@ -44,8 +45,7 @@ interface Clip {
 
 const parentOf = (rel: string): string => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '')
 const underPath = (r: string, rel: string): boolean => r === rel || r.startsWith(rel + '/')
-/** IPC 오류 앞에 붙는 'Error invoking remote method ...' 접두를 뗀다 */
-const errText = (e: unknown): string => (e as Error).message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '')
+const errText = (e: unknown): string => stripIpcError((e as Error).message)
 /** 다른 선택 항목의 하위에 있는 항목은 뺀다(상위만 처리하면 하위도 함께 처리되므로) */
 const topLevel = (rels: string[]): string[] => rels.filter((r) => !rels.some((o) => o !== r && underPath(r, o)))
 /** 한 행에 겹쳐 보여줄 초상화 최대 개수 */

@@ -1,11 +1,11 @@
 // main / preload / renderer가 함께 쓰는 타입. 런타임 코드는 두지 않는다(상수 제외).
 
 /** 에이전트를 실행하는 제공자. 계정 목록·활성 계정·한도 상태가 제공자별로 따로 있다(자동 전환/재개 설정은 공통) */
-export type Provider = 'claude' | 'codex'
+export type Provider = 'claude' | 'codex' | 'antigravity'
 
-export const PROVIDERS: readonly Provider[] = ['claude', 'codex']
+export const PROVIDERS: readonly Provider[] = ['claude', 'codex', 'antigravity']
 
-export const PROVIDER_LABEL: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex' }
+export const PROVIDER_LABEL: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }
 
 export interface Settings {
   /** 한도 도달 시 등록 순서대로 같은 제공자의 다른 계정으로 자동 전환(모든 제공자 공통) */
@@ -44,7 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /**
  * 사용량 구간 키. 요금제마다 구간 종류·개수가 달라 고정하지 않는다.
- * Claude: SDK의 rate_limits 키·rateLimitType(five_hour, seven_day, seven_day_opus, overage 등), Codex: 5시간·주간은 five_hour·seven_day, 그 밖은 버킷|길이
+ * Claude: SDK의 rate_limits 키·rateLimitType(five_hour, seven_day, seven_day_opus, overage 등), Codex: 5시간·주간은 five_hour·seven_day, 그 밖은 버킷|길이, Antigravity: agy usage의 버킷 id
  */
 export type UsageWindowKey = string
 
@@ -71,7 +71,7 @@ export type UsageInfo = Record<UsageWindowKey, UsageWindow>
 export interface Account {
   id: string
   name: string
-  /** CLAUDE_CONFIG_DIR(Codex는 CODEX_HOME)로 쓰는 계정 전용 폴더(앱 데이터 아래) */
+  /** CLAUDE_CONFIG_DIR(Codex는 CODEX_HOME, Antigravity는 홈 폴더)로 쓰는 계정 전용 폴더(앱 데이터 아래) */
   configDir: string
   email?: string
   loggedIn?: boolean
@@ -161,11 +161,11 @@ export interface AgentMeta {
   contextPercent?: number
   /** 컨텍스트 최대 토큰. 모르면 없음 */
   contextMax?: number
-  /** 선택된 모델(Claude: MODEL_CHOICES 별칭, Codex: model/list의 id). 고른 적이 없으면 제공자 기본값. 다음 실행부터 적용 */
+  /** 선택된 모델(Claude: MODEL_CHOICES 별칭, Codex: model/list의 id, Antigravity: agy models의 id). 고른 적이 없으면 제공자 기본값. 다음 실행부터 적용 */
   modelSetting: string
   /** 선택된 추론 강도(Claude: EFFORT_LEVELS, Codex: 모델이 지원하는 값). 고른 적이 없으면 제공자 기본값. 다음 실행부터 적용 */
   effortSetting: string
-  /** 선택된 권한 모드(Claude: PERMISSION_MODES, Codex: CODEX_PERMISSION_MODES의 id). 고른 적이 없으면 기본값. 실행 중이면 즉시(Codex는 다음 턴부터) 적용 */
+  /** 선택된 권한 모드(Claude: PERMISSION_MODES, Codex: CODEX_PERMISSION_MODES, Antigravity: ANTIGRAVITY_PERMISSION_MODES의 id). 고른 적이 없으면 기본값. 실행 중이면 즉시(Codex는 다음 턴부터) 적용 */
   permissionSetting: string
   /** 사용자 승인을 기다리는 도구 호출 요청(오래된 순) */
   approvals?: ApprovalRequest[]
@@ -241,12 +241,24 @@ export const CODEX_PERMISSION_MODES = [
 ] as const
 export const DEFAULT_CODEX_PERMISSION = 'auto'
 
+/**
+ * Antigravity 권한 모드 선택지. agy의 실행 모드(--mode accept-edits|auto|plan)와 같은 id를 ACP session/set_mode로 보낸다.
+ * 'default'는 모드를 따로 지정하지 않는 기본(도구마다 확인)이다. 승인 무시(--dangerously-skip-permissions)는 두지 않는다.
+ */
+export const ANTIGRAVITY_PERMISSION_MODES = [
+  { id: 'default', label: '수동', desc: '변경하기 전에 항상 확인합니다' },
+  { id: 'accept-edits', label: '편집 자동 수락', desc: '파일 편집을 자동으로 수락합니다' },
+  { id: 'auto', label: '자동', desc: 'Antigravity가 권한 결정을 처리합니다' },
+  { id: 'plan', label: '계획', desc: '변경하기 전에 계획을 세웁니다' }
+] as const
+export const DEFAULT_ANTIGRAVITY_PERMISSION = 'default'
+
 /** 제공자별 권한 모드 선택지와 기본값 */
 export function permissionModesOf(provider: Provider): readonly { id: string; label: string; desc: string }[] {
-  return provider === 'codex' ? CODEX_PERMISSION_MODES : PERMISSION_MODES
+  return provider === 'codex' ? CODEX_PERMISSION_MODES : provider === 'antigravity' ? ANTIGRAVITY_PERMISSION_MODES : PERMISSION_MODES
 }
 export function defaultPermissionOf(provider: Provider): string {
-  return provider === 'codex' ? DEFAULT_CODEX_PERMISSION : DEFAULT_PERMISSION
+  return provider === 'codex' ? DEFAULT_CODEX_PERMISSION : provider === 'antigravity' ? DEFAULT_ANTIGRAVITY_PERMISSION : DEFAULT_PERMISSION
 }
 
 /** Claude supportedModels의 한 행(별칭 → 실제 모델 id). 모델 이름에 버전을 붙이는 데 쓴다 */
@@ -264,6 +276,12 @@ export interface CodexModelInfo {
   efforts: string[]
   defaultEffort: string
   isDefault: boolean
+}
+
+/** Antigravity `agy models`의 한 모델 */
+export interface AntigravityModelInfo {
+  id: string
+  name: string
 }
 
 /** 에이전트 설정 변경. null은 기본값으로 되돌림, 생략한 키는 그대로 */
@@ -335,6 +353,13 @@ export interface Snapshot {
   codexAccounts: Account[]
   activeCodexAccountId?: string
   addingCodexAccount: boolean
+  antigravityAccounts: Account[]
+  activeAntigravityAccountId?: string
+  addingAntigravityAccount: boolean
+  /** Antigravity가 제공하는 모델 목록(아직 못 불러왔으면 빈 목록) */
+  antigravityModels: AntigravityModelInfo[]
+  /** agy 실행 파일이 PATH에 있는지(없으면 Antigravity는 '설치 필요') */
+  agyInstalled: boolean
   /** Codex가 제공하는 모델 목록(아직 못 불러왔으면 빈 목록) */
   codexModels: CodexModelInfo[]
   /** Claude가 알려 준 모델 목록(아직 못 불러왔으면 빈 목록) */
@@ -393,7 +418,7 @@ export interface InvokeApi {
   /** 질문 도구 요청에 응답(null=건너뛰기) */
   answerQuestion(agentId: string, requestId: string, answer: QuestionAnswer): Promise<void>
   sendMessage(id: string, text: string, attachments?: Attachment[]): Promise<void>
-  /** 슬래시 명령 목록. Codex 에이전트(agentId)는 앱이 처리하는 명령과 그 작업 폴더의 스킬, 그 밖에는 현재 프로젝트의 Claude Code 명령 */
+  /** 슬래시 명령 목록. Codex 에이전트(agentId)는 앱이 처리하는 명령과 그 작업 폴더의 스킬, Antigravity 에이전트는 agy가 알려 준 명령, 그 밖에는 현재 프로젝트의 Claude Code 명령 */
   listCommands(agentId?: string): Promise<CommandInfo[]>
   stopAgent(id: string): Promise<void>
   agentItems(id: string): Promise<ChatItem[]>

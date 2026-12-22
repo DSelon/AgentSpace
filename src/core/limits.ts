@@ -68,6 +68,14 @@ export function orderedUsage(usage: UsageInfo | undefined): { key: string; label
     })
 }
 
+/** 구간마다 한도에 가까운 순위(0이 가장 가깝다). 값이 없으면 뒤로, 같으면 원래 순서 */
+export function nearestRanks(values: (number | undefined)[]): number[] {
+  const order = values.map((v, i) => [v ?? -1, i]).sort((a, b) => b[0] - a[0] || a[1] - b[1])
+  const ranks = new Array<number>(values.length)
+  order.forEach(([, i], rank) => (ranks[i] = rank))
+  return ranks
+}
+
 /** Codex의 기본 한도 버킷 id(모델별 보조 버킷과 구분한다) */
 export const DEFAULT_BUCKET = 'codex'
 

@@ -10,7 +10,7 @@ export interface AgentRecord {
   name: string
   /** 실행 제공자. 없으면(예전 저장 파일) claude */
   provider?: Provider
-  /** Claude: 세션 id, Codex: thread id */
+  /** Claude: 세션 id, Codex: thread id, Antigravity: ACP 세션 id */
   sessionId?: string
   /** 이 에이전트가 마지막으로 실행에 쓴 계정(transcript 복사 원본 판단용) */
   lastAccountId?: string
@@ -25,7 +25,7 @@ export interface AgentRecord {
   /** 사용자가 고른 모델 별칭/추론 강도(다음 실행부터 적용) */
   modelSetting?: string
   effortSetting?: string
-  /** 사용자가 고른 권한 모드(PERMISSION_MODES id) */
+  /** 사용자가 고른 권한 모드(제공자별 권한 모드 id) */
   permissionSetting?: string
   items: ChatItem[]
 }
@@ -48,6 +48,9 @@ interface PersistedState {
   /** Codex 계정(Claude 계정과 따로 저장). 예전 저장 파일에는 없음 */
   codexAccounts?: Account[]
   activeCodexAccountId?: string
+  /** Antigravity 계정(예전 저장 파일에는 없음) */
+  antigravityAccounts?: Account[]
+  activeAntigravityAccountId?: string
   projects: string[]
   currentProject?: string
   agents: Record<string, AgentRecord[]>
@@ -80,7 +83,8 @@ export class Store {
         ...parsed,
         settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
         accounts: (parsed.accounts ?? []).map((a) => ({ ...a, usage: migrateUsage(a.usage) })),
-        codexAccounts: (parsed.codexAccounts ?? []).map((a) => ({ ...a, usage: migrateUsage(a.usage) }))
+        codexAccounts: (parsed.codexAccounts ?? []).map((a) => ({ ...a, usage: migrateUsage(a.usage) })),
+        antigravityAccounts: (parsed.antigravityAccounts ?? []).map((a) => ({ ...a, usage: migrateUsage(a.usage) }))
       }
       // 제공자별이던 예전 설정: 공통 값(예전 Claude 값)은 유지하고 codex* 키는 남기지 않는다
       for (const k of ['codexAutoSwitch', 'codexAutoResume', 'codexResumeMessage']) delete (data.settings as unknown as Record<string, unknown>)[k]
