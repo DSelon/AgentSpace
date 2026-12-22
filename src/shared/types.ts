@@ -212,7 +212,7 @@ export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
 /**
  * 에이전트에 모델/추론 강도를 고른 적이 없을 때 선택되어 있는 값.
- * Claude Code 기본: 모델은 'default'(구독/API 계정 모두 Opus 5.5), 추론 강도는 모델 기본값(Opus 5.5·Sonnet 5.5·Fable 5.2·Haiku 5.5 모두 medium).
+ * Claude Code 기본: 모델은 'default'(구독/API 계정 모두 Opus 5.5), 추론 강도는 모델 기본값(Opus 5.6·Sonnet 5.6·Fable 5.2·Haiku 5.5 모두 medium).
  */
 export const DEFAULT_MODEL: (typeof MODEL_CHOICES)[number] = 'opus'
 export const DEFAULT_EFFORT: (typeof EFFORT_LEVELS)[number] = 'medium'
