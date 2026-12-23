@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { logActorOptions, initials, isLatin, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, splitSkill, statusView, subAsAgent, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
+import { logActorOptions, initials, isLatin, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, splitSkill, statusView, formatSize, subAsAgent, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
 import type { ActivityEntry, ActivityKind, AgentMeta, UsageWindow } from '../shared/types'
 
 describe('formatReset', () => {
@@ -194,5 +194,32 @@ describe('splitSkill', () => {
     expect(splitSkill('안녕 /work')).toEqual({ skill: '', rest: '안녕 /work' })
     expect(splitSkill('/usr/bin/node')).toEqual({ skill: '', rest: '/usr/bin/node' })
     expect(splitSkill('/')).toEqual({ skill: '', rest: '/' })
+  })
+})
+
+describe('formatSize', () => {
+  const KB = 1024
+  const MB = KB * 1024
+  const GB = MB * 1024
+  it('1024 미만은 B', () => {
+    expect(formatSize(0)).toBe('0B')
+    expect(formatSize(512)).toBe('512B')
+    expect(formatSize(1023)).toBe('1023B')
+  })
+  it('소수 1자리, .0은 생략', () => {
+    expect(formatSize(KB)).toBe('1KB')
+    expect(formatSize(1536)).toBe('1.5KB')
+    expect(formatSize(KB + 1)).toBe('1KB')
+    expect(formatSize(Math.round(3.4 * MB))).toBe('3.4MB')
+    expect(formatSize(2 * GB)).toBe('2GB')
+  })
+  it('반올림해 1024가 되면 다음 단위', () => {
+    expect(formatSize(MB - 52)).toBe('1023.9KB')
+    expect(formatSize(MB - 51)).toBe('1MB')
+    expect(formatSize(MB - 1)).toBe('1MB')
+    expect(formatSize(GB - 1)).toBe('1GB')
+  })
+  it('GB가 가장 큰 단위', () => {
+    expect(formatSize(2048 * GB)).toBe('2048GB')
   })
 })

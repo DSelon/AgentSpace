@@ -37,6 +37,18 @@ export async function read(project: string, rel: string): Promise<FileReadResult
   }
 }
 
+/** 파일의 디스크 용량(바이트). 프로젝트 밖(심볼릭 링크 포함)이거나 파일이 아니거나 조회에 실패하면 undefined */
+export async function fileSize(project: string, rel: string): Promise<number | undefined> {
+  try {
+    const abs = resolveInside(project, rel)
+    await assertRealInside(project, abs)
+    const stat = await fs.promises.stat(abs)
+    return stat.isFile() ? stat.size : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** 미디어로 보여 줄 파일의 실제 경로. 프로젝트 밖(심볼릭 링크 포함)이거나 파일이 아니면 던진다 */
 export async function mediaPath(project: string, rel: string): Promise<string> {
   const abs = resolveInside(project, rel)

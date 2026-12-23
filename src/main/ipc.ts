@@ -205,6 +205,10 @@ export function registerIpc(ctx: AppContext): () => void {
       return files.read(requireProject(), rel)
     },
 
+    async fileSize(rel) {
+      return files.fileSize(requireProject(), rel)
+    },
+
     async writeFile(rel, content) {
       await files.write(requireProject(), rel, content)
     },

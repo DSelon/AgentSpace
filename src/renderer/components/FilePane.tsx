@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { mediaKind, mediaUrl } from '../../core/media'
 import { normalizeEol, restoreEol } from '../fold'
+import { formatSize } from '../format'
 import { isMarkdownFile } from '../markdown'
 import { toggleTask as toggleTaskAt } from '../mdTasks'
 import { CodeView } from './CodeView'
@@ -40,6 +41,17 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
   useEffect(() => {
     if (media && !mediaBase) void api.mediaBase().then(setMediaBase)
   }, [api, media, mediaBase])
+  // 디스크 용량. 파일이 바뀌면(저장·외부 변경) 다시 조회하고, 늦게 온 이전 응답은 버린다.
+  const [size, setSize] = useState<number>()
+  useEffect(() => {
+    let stale = false
+    void api.fileSize(rel).then((n) => {
+      if (!stale) setSize(n)
+    })
+    return () => {
+      stale = true
+    }
+  }, [api, rel, version])
   // 편집 버퍼는 LF로 맞추고, 저장할 때 원래 줄바꿈(CRLF 등)으로 되돌린다.
   const eol = useRef('\n')
   const dirty = text !== original
@@ -106,11 +118,18 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
       .finally(() => setSaving(false))
   }
 
+  const fileName = (
+    <div className="file-name">
+      <strong title={rel}>{rel}</strong>
+      {size !== undefined && <span className="file-size">{formatSize(size)}</span>}
+    </div>
+  )
+
   if (media) {
     const src = mediaBase ? mediaUrl(mediaBase, rel, version) : undefined
     return (
       <div className="file-pane">
-        <div className="file-head"><strong title={rel}>{rel}</strong></div>
+        <div className="file-head">{fileName}</div>
         {src === undefined ? null : mediaFailed ? (
           <div className="media-view"><div className="media-error"><Icon name="alert" size={24} /><div>이 파일은 재생·표시할 수 없습니다.</div></div></div>
         ) : media === 'image' ? (
@@ -129,7 +148,7 @@ export function FilePane({ rel, version, dark, onDirtyChange, foldDefault, onTog
   return (
     <div className="file-pane">
       <div className="file-head">
-        <strong title={rel}>{rel}</strong>
+        {fileName}
         {isMd && (
           <div className="seg">
             <button className={mode === 'view' ? 'on' : ''} title="보기" aria-label="보기" onClick={() => setMode('view')}><Icon name="eye" /></button>

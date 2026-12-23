@@ -34,6 +34,8 @@ export interface InvokeApi {
   /** 지연 폴더(lazy)의 한 층. 하위 폴더도 lazy */
   fileChildren(rel: string): Promise<FileNode[]>
   readFile(rel: string): Promise<FileReadResult>
+  /** 파일의 디스크 용량(바이트). 프로젝트 밖·파일이 아님·조회 실패면 undefined */
+  fileSize(rel: string): Promise<number | undefined>
   writeFile(rel: string, content: string): Promise<void>
   /** 저장된 열린 탭. 사라진 에이전트·파일은 뺀다. 없으면 undefined */
   getTabs(project: string): Promise<TabState | undefined>
@@ -93,6 +95,7 @@ export const API_METHODS = [
   'fileTree',
   'fileChildren',
   'readFile',
+  'fileSize',
   'writeFile',
   'getTabs',
   'setTabs',

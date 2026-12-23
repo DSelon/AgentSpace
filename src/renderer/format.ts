@@ -36,6 +36,20 @@ export function formatAgo(ts: number, now: number): string {
 }
 
 
+const SIZE_UNITS = ['B', 'KB', 'MB', 'GB']
+
+/** 파일 용량(1024 기준). 소수 1자리(.0은 생략)이며, 반올림해 1024가 되면 다음 단위로 올린다 */
+export function formatSize(bytes: number): string {
+  const round = (n: number): number => Math.round(n * 10) / 10
+  let value = bytes
+  let unit = 0
+  while (unit < SIZE_UNITS.length - 1 && round(value) >= 1024) {
+    value /= 1024
+    unit++
+  }
+  return `${round(value)}${SIZE_UNITS[unit]}`
+}
+
 /** 이름 앞 2글자(코드포인트 기준). 첫 글자는 대문자로(한글 등은 그대로) */
 export function initials(name: string): string {
   const [first = '', second = ''] = Array.from(name.trim())

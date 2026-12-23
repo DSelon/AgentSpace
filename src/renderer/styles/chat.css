@@ -1,7 +1,9 @@
 /* 대화 창: 머리, 말풍선, 도구 호출, 메시지 속 표·이미지·도식 */
 .chat, .file-pane { display: flex; flex-direction: column; height: 100%; }
 .chat-head, .file-head { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--panel); min-height: 44px; }
-.file-head strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.file-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-size { flex: none; font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chat-head strong { font-size: 14px; }
 .chat-head .agent-avatar { width: 26px; height: 26px; } /* 26px: 헤더 최소 높이 44px(파일 헤더와 같음)를 넘지 않게 */
 .chat-head .spacer { flex: 1; }

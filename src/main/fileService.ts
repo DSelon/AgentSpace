@@ -1,7 +1,7 @@
 import type { FileMark } from '../shared/types'
 import { ChangeLog, type FileServiceHooks } from './files/changes'
 import { FileEditor } from './files/edit'
-import { mediaPath, read, readChatImage, readImage, readImageFile, resolveFileLinks } from './files/read'
+import { fileSize, mediaPath, read, readChatImage, readImage, readImageFile, resolveFileLinks } from './files/read'
 import { FileToolTracker } from './files/toolTracker'
 import { children, tree } from './files/tree'
 import { ProjectWatcher } from './files/watch'
@@ -12,6 +12,7 @@ export class FileService {
   readonly tree = tree
   readonly children = children
   readonly read = read
+  readonly fileSize = fileSize
   readonly mediaPath = mediaPath
   readonly readImage = readImage
   readonly readChatImage = readChatImage

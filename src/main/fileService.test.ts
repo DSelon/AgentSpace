@@ -578,3 +578,41 @@ describe('FileService 폴더 변경 감시', () => {
     expect(service.marks(project).newd.workers).toEqual([])
   })
 })
+
+describe('FileService.fileSize', () => {
+  let project: string
+  let outside: string
+  let service: FileService
+
+  beforeEach(() => {
+    project = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-size-'))
+    outside = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-size-out-'))
+    fs.mkdirSync(path.join(project, 'src'))
+    fs.writeFileSync(path.join(project, 'src', 'a.txt'), '한글') // UTF-8 6바이트
+    fs.writeFileSync(path.join(project, 'empty.bin'), '')
+    fs.writeFileSync(path.join(outside, 'o.txt'), 'O')
+    service = new FileService({ data: { marks: {} }, addLog: vi.fn() } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+  })
+  afterEach(() => {
+    fs.rmSync(project, { recursive: true, force: true })
+    fs.rmSync(outside, { recursive: true, force: true })
+  })
+
+  it('파일의 디스크 바이트 수를 돌려준다', async () => {
+    expect(await service.fileSize(project, 'src/a.txt')).toBe(6)
+    expect(await service.fileSize(project, 'empty.bin')).toBe(0)
+  })
+
+  it('폴더·없는 파일은 undefined', async () => {
+    expect(await service.fileSize(project, 'src')).toBeUndefined()
+    expect(await service.fileSize(project, '')).toBeUndefined()
+    expect(await service.fileSize(project, 'none.txt')).toBeUndefined()
+  })
+
+  it('프로젝트 밖(상대·절대 경로, 링크)은 undefined', async () => {
+    expect(await service.fileSize(project, `../${path.basename(outside)}/o.txt`)).toBeUndefined()
+    expect(await service.fileSize(project, path.join(outside, 'o.txt'))).toBeUndefined()
+    fs.symlinkSync(outside, path.join(project, 'link'), 'junction')
+    expect(await service.fileSize(project, 'link/o.txt')).toBeUndefined()
+  })
+})
