@@ -269,6 +269,21 @@ export class SubagentTracker {
     if (sub && change(sub)) this.notify.snapshot()
   }
 
+  /**
+   * 뒤늦게 알게 된 서브의 이름·상위를 비어 있는 곳에만 채운다(상태는 바꾸지 않아 끝난 서브가 되살아나지 않는다).
+   * 새 턴이 지운 서브면 보관한 사본에 채워, 나중에 재개될 때 이름이 보이게 한다
+   */
+  nameSubagent(agentId: string, subId: string, name: { description: string; type?: string; parentId?: string }): void {
+    const fill = (s: SubagentMeta): boolean => {
+      const next = { description: s.description || name.description, type: s.type || name.type, parentId: s.parentId ?? name.parentId }
+      if (next.description === s.description && next.type === s.type && next.parentId === s.parentId) return false
+      Object.assign(s, next)
+      return true
+    }
+    this.setSubagent(agentId, subId, fill)
+    for (const r of this.retired.values()) if (r.agentId === agentId && r.meta.id === subId) fill(r.meta)
+  }
+
   setSubEffort(agentId: string, subId: string, level: string): void {
     this.setSubagent(agentId, subId, (s) => (s.effort === level ? false : ((s.effort = level), true)))
   }

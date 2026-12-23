@@ -23,6 +23,8 @@ interface Conv {
   running: boolean
   description: string
   type?: string
+  /** 이름 기록(subagents/<id>.json)을 읽었음. 역할이 없으면 이름이 비어 있을 수 있어 이름 유무로 판단하지 않는다 */
+  named?: boolean
   /** 이미 처리한 기록 줄 수 */
   lines: number
   /** 마지막으로 읽은 기록 크기(그대로면 다시 읽지 않는다) */
@@ -114,17 +116,22 @@ export class AgySubagents {
         const child = file.slice(0, -'.json'.length)
         const known = this.convs.get(child)
         if (!queue.includes(child)) queue.push(child)
-        if (known?.description) continue
+        if (known?.named) continue
         const meta = readJson(path.join(this.dir(id), 'subagents', file))
         if (!meta) continue
         const d = isObj(meta.subagentDescriptor) ? meta.subagentDescriptor : {}
         const type = str(d.typeName)
         const c: Conv = known ?? { running: false, description: '', lines: 0 }
         c.parent = id === this.root ? undefined : id
-        c.description = str(d.role) || type
+        // self(자기 복제)는 이름이 되지 않는다
         if (type && type !== 'self') c.type = type
+        c.description = str(d.role) || c.type || ''
+        c.named = true
         this.convs.set(child, c)
-        if (!old && !known) this.start(child, c)
+        if (old) continue
+        if (!known) this.start(child, c)
+        // 도구 호출이 먼저 와서 이름 없이 알린 서브: 이제 읽은 이름·상위를 채운다
+        else this.emit({ kind: 'subName', sub: child, description: c.description, ...(c.type ? { type: c.type } : {}), ...(c.parent ? { parentId: c.parent } : {}) })
       }
       for (const m of this.newMessages(id)) {
         if (old) continue

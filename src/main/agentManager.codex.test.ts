@@ -210,6 +210,79 @@ describe('Codex 서브에이전트 모델·추론 강도', () => {
   })
 })
 
+describe('Codex 서브에이전트 이름', () => {
+  it('v1 생성 알림에는 이름이 없어 thread/read의 역할·별명을 채우고, 중첩 서브의 지시는 상위 서브 이름으로 보인다', async () => {
+    const { mgr, project, servers } = setup()
+    const id = mgr.create(project, '상위', 'codex')
+    mgr.send(id, 'x')
+    await vi.waitFor(() => expect(servers[0].requests('turn/start')).toHaveLength(1))
+    await flush()
+    const names: Record<string, { agentNickname: string; agentRole: string | null }> = { 'sub-a': { agentNickname: 'Maxwell', agentRole: null }, 'sub-b': { agentNickname: 'Raman', agentRole: 'explorer' } }
+    // 실제 codex는 생성 직후에는 기록 파일이 비어 읽기가 실패한다
+    const tried = new Set<string>()
+    servers[0].handlers['thread/read'] = (p) => {
+      const sub = (p as { threadId: string }).threadId
+      if (tried.has(sub)) return { thread: names[sub] }
+      tried.add(sub)
+      throw new Error('rollout is empty')
+    }
+    const spawn = (receiver: string, prompt: string) => ({ type: 'collabAgentToolCall', id: `c-${receiver}`, tool: 'spawnAgent', status: 'completed', receiverThreadIds: [receiver], prompt, agentsStates: {} })
+    servers[0].notify('item/completed', { threadId: 'thread-1', item: spawn('sub-a', 'A') })
+    await vi.waitFor(() => expect(mgr.subagentName(id, 'sub-a')).toBe('Maxwell'))
+    servers[0].notify('item/completed', { threadId: 'sub-a', item: spawn('sub-b', 'B') })
+    await vi.waitFor(() => expect(mgr.metas(project)[0].subagents[1]?.type).toBe('explorer'))
+    expect(mgr.metas(project)[0].subagents).toMatchObject([{ id: 'sub-a', description: 'Maxwell' }, { id: 'sub-b', description: 'Raman', parentId: 'sub-a' }])
+    expect([mgr.subagentName(id, 'sub-a'), mgr.subagentName(id, 'sub-b')]).toEqual(['Maxwell', 'explorer'])
+    expect(mgr.items('sub-b').map((i) => [i.kind, i.text, i.from])).toEqual([['peer', 'B', 'Maxwell']])
+  })
+
+  it('끝난 뒤에 도착한 이름은 채우기만 하고 다시 작업 중으로 만들지 않는다', async () => {
+    const { mgr, project, servers } = setup()
+    const id = mgr.create(project, '', 'codex')
+    mgr.send(id, 'x')
+    await vi.waitFor(() => expect(servers[0].requests('turn/start')).toHaveLength(1))
+    await flush()
+    servers[0].handlers['thread/read'] = () => ({ thread: { agentNickname: 'Lagrange', agentRole: 'worker' } })
+    const activity = (kind: string) => ({ type: 'subAgentActivity', id: 'a', kind, agentThreadId: 'sub-a', agentPath: '/root/alpha_task' })
+    servers[0].notify('item/completed', { threadId: 'thread-1', item: activity('started') })
+    servers[0].notify('item/completed', { threadId: 'thread-1', item: activity('completed') })
+    await vi.waitFor(() => expect(mgr.metas(project)[0].subagents[0]?.type).toBe('worker'))
+    expect(mgr.metas(project)[0].subagents[0]).toMatchObject({ description: 'alpha_task', status: 'completed' })
+  })
+
+  it('새 턴이 지운 서브는 이름이 늦게 와도 되살아나지 않고, 진짜로 재개되면 그 이름으로 보인다', async () => {
+    const { mgr, project, servers } = setup()
+    const id = mgr.create(project, '', 'codex')
+    mgr.send(id, 'x')
+    await vi.waitFor(() => expect(servers[0].requests('turn/start')).toHaveLength(1))
+    await flush()
+    let ready = false
+    servers[0].handlers['thread/read'] = () => {
+      if (!ready) throw new Error('rollout is empty')
+      return { thread: { agentNickname: 'Maxwell', agentRole: 'explorer' } }
+    }
+    const collab = (tool: string, more: object) => ({ type: 'collabAgentToolCall', id: `c-${tool}`, tool, status: 'completed', receiverThreadIds: ['sub-a'], agentsStates: {}, ...more })
+    servers[0].notify('item/completed', { threadId: 'thread-1', item: collab('spawnAgent', { prompt: 'A' }) })
+    servers[0].notify('item/completed', { threadId: 'thread-1', item: collab('wait', { agentsStates: { 'sub-a': { status: 'completed' } } }) })
+    servers[0].notify('turn/completed', { threadId: 'thread-1', turn: { id: 'turn-1', status: 'completed' } })
+    await vi.waitFor(() => expect(mgr.metas(project)[0].status).toBe('idle'))
+    mgr.send(id, '다음')
+    await vi.waitFor(() => expect(servers[0].requests('turn/start')).toHaveLength(2))
+    expect(mgr.metas(project)[0].subagents).toEqual([])
+
+    ready = true
+    const failed = servers[0].requests('thread/read').length
+    await vi.waitFor(() => expect(servers[0].requests('thread/read').length).toBeGreaterThan(failed), { timeout: 3000 })
+    await flush()
+    expect(mgr.metas(project)[0].subagents).toEqual([])
+
+    servers[0].notify('item/completed', { threadId: 'sub-a', item: { type: 'agentMessage', id: 'm', text: '이어서' } })
+    await vi.waitFor(() => expect(mgr.metas(project)[0].subagents).toHaveLength(1))
+    expect(mgr.metas(project)[0].subagents[0]).toMatchObject({ id: 'sub-a', description: 'Maxwell', type: 'explorer', status: 'running' })
+    mgr.shutdown()
+  })
+})
+
 describe('Codex 모델·추론 강도·권한 선택', () => {
   it('Codex가 알려 준 모델 목록으로 기본값을 정하고, 목록에 없는 모델·지원하지 않는 강도는 거부한다', () => {
     const { mgr, project } = setup()

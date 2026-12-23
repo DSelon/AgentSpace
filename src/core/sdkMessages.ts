@@ -19,6 +19,8 @@ export type AgentEvent =
   /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer'). sub: 서브에이전트 안에서 받은 것이면 그것을 띄운 도구 호출 id */
   | { kind: 'peer'; from: string; text: string; sub?: string; fromTool?: string }
   | { kind: 'subModel'; sub: string; model: string; effort?: string }
+  /** 목록에 먼저 등록한 서브의 이름이 뒤늦게 옴. 비어 있는 값만 채우고 상태는 바꾸지 않는다 */
+  | { kind: 'subName'; sub: string; description: string; type?: string; parentId?: string }
   /** 서브 안 메시지의 agent_id(그 서브의 task_id, 재개해도 같다)와 그 메시지의 parent_tool_use_id(sub). 같은 메시지의 다른 이벤트보다 먼저 낸다 */
   | { kind: 'subLink'; sub: string; agentId: string }
   | { kind: 'assistantError'; error: string }

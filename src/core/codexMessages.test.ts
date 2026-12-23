@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CodexNormalizer, isLimitError } from './codexMessages'
+import { CodexNormalizer, codexSubName, isLimitError } from './codexMessages'
 
 const main = (): CodexNormalizer => {
   const n = new CodexNormalizer()
@@ -153,6 +153,35 @@ describe('CodexNormalizer 서브에이전트 모델·추론 강도', () => {
     expect(n.handle('thread/settings/updated', { threadId: 's1', threadSettings: { model: 'gpt-5.5', effort: null } })).toEqual([])
     expect(n.handle('model/rerouted', { threadId: 's1', turnId: 't', fromModel: 'gpt-5.5', toModel: 'gpt-5.6-terra', reason: 'x' })).toEqual([{ kind: 'subModel', sub: 's1', model: 'gpt-5.6-terra', effort: 'low' }])
     expect(n.handle('model/rerouted', { threadId: 'main', turnId: 't', fromModel: 'a', toModel: 'b', reason: 'x' })).toEqual([])
+  })
+})
+
+describe('Codex 서브에이전트 이름', () => {
+  it('역할은 종류(기본 역할 default는 뺀다), 별명은 설명', () => {
+    expect(codexSubName({ agentNickname: 'Raman', agentRole: 'explorer' })).toEqual({ description: 'Raman', type: 'explorer' })
+    expect(codexSubName({ agentNickname: 'Maxwell', agentRole: null })).toEqual({ description: 'Maxwell' })
+    expect(codexSubName({ agentNickname: 'Maxwell', agentRole: 'default' })).toEqual({ description: 'Maxwell' })
+    expect(codexSubName(undefined)).toEqual({ description: '' })
+  })
+
+  it('v2의 agentPath는 마지막 작업 이름만 쓴다(중첩 포함)', () => {
+    const n = main()
+    const item = (id: string, agentPath: string) => ({ type: 'subAgentActivity', id: 'a', kind: 'started', agentThreadId: id, agentPath })
+    expect(n.handle('item/completed', { threadId: 'main', item: item('s1', '/root/alpha_task') })[0]).toMatchObject({ description: 'alpha_task' })
+    expect(n.handle('item/completed', { threadId: 's1', item: item('s2', '/root/alpha_task/gamma_task') })[0]).toMatchObject({ description: 'gamma_task', parentId: 's1' })
+  })
+
+  it('이미 아는 서브의 thread/started는 이름을 버리지 않고 낸다', () => {
+    const n = main()
+    n.handle('item/completed', { threadId: 'main', item: { type: 'collabAgentToolCall', id: 'c', tool: 'spawnAgent', status: 'completed', receiverThreadIds: ['s1'], prompt: '일', agentsStates: {} } })
+    expect(n.handle('thread/started', { thread: { id: 's1', parentThreadId: 'main', agentNickname: 'Raman', agentRole: 'explorer' } })).toContainEqual({ kind: 'subName', sub: 's1', description: 'Raman', type: 'explorer' })
+  })
+
+  it('서브가 서브를 띄운 지시의 보낸 쪽은 상위 서브다', () => {
+    const n = main()
+    const spawn = (receiver: string) => ({ type: 'collabAgentToolCall', id: `c-${receiver}`, tool: 'spawnAgent', status: 'completed', receiverThreadIds: [receiver], prompt: '일', agentsStates: {} })
+    expect(n.handle('item/completed', { threadId: 'main', item: spawn('s1') }).find((e) => e.kind === 'peer')).not.toHaveProperty('fromTool')
+    expect(n.handle('item/completed', { threadId: 's1', item: spawn('s2') })).toContainEqual(expect.objectContaining({ kind: 'peer', sub: 's2', fromTool: 's1' }))
   })
 })
 

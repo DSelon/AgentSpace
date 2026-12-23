@@ -59,6 +59,16 @@ function toolOf(item: Obj): { name: string; summary: string; input: unknown } | 
 }
 
 /**
+ * Thread 정보의 서브에이전트 이름: 종류는 역할(기본 역할 default는 서로 구분되지 않으므로 뺀다), 설명은 별명.
+ * 화면 이름은 Claude와 같이 종류 우선, 없으면 설명이다.
+ */
+export function codexSubName(thread: unknown): { description: string; type?: string } {
+  const t = isObj(thread) ? thread : {}
+  const role = str(t.agentRole)
+  return { description: str(t.agentNickname), ...(role && role !== 'default' ? { type: role } : {}) }
+}
+
+/**
  * Codex app-server 알림을 앱 이벤트로 바꾼다. 서브에이전트(다른 thread)의 이벤트는 sub에 thread id를 붙인다.
  * thread id가 서브에이전트의 id이자 귀속 키다(SubagentTracker의 toolUseId 자리).
  */
@@ -144,15 +154,16 @@ export class CodexNormalizer {
     if (!isObj(t) || typeof t.id !== 'string') return []
     const parent = typeof t.parentThreadId === 'string' ? t.parentThreadId : undefined
     if (!parent) return []
-    if (this.children.has(t.id)) return this.subSetting(t.id, t.model, t.reasoningEffort)
+    const name = codexSubName(t)
+    if (this.children.has(t.id)) return [{ kind: 'subName', sub: t.id, ...name }, ...this.subSetting(t.id, t.model, t.reasoningEffort)]
     this.children.add(t.id)
     return [
       {
         kind: 'subagent',
         phase: 'started',
         id: t.id,
-        description: str(t.agentNickname) || str(t.preview),
-        type: str(t.agentRole) || undefined,
+        description: name.description || str(t.preview),
+        type: name.type,
         toolUseId: t.id,
         parentId: parent === this.mainThreadId ? undefined : parent
       },
@@ -211,7 +222,8 @@ export class CodexNormalizer {
         }
         // 완료 항목의 값은 물려받은 값까지 반영된 실제 값이다(시작 항목은 요청한 값)
         out.push(...this.subSetting(id, item.model, item.reasoningEffort, { added, fromSpawn: true }))
-        if (str(item.prompt)) out.push({ kind: 'peer', from: '', text: str(item.prompt), sub: id })
+        // 서브가 서브를 띄운 지시의 보낸 쪽은 그 상위 서브다
+        if (str(item.prompt)) out.push({ kind: 'peer', from: '', text: str(item.prompt), sub: id, ...(sub ? { fromTool: sub } : {}) })
       }
     }
     const states = isObj(item.agentsStates) ? item.agentsStates : {}
@@ -230,7 +242,8 @@ export class CodexNormalizer {
     const added = !this.children.has(id)
     if (added) {
       this.children.add(id)
-      out.push({ kind: 'subagent', phase: 'started', id, description: str(item.agentPath), toolUseId: id, parentId: sub })
+      // agentPath(/root/a/b)의 마지막 마디가 작업 이름이다
+      out.push({ kind: 'subagent', phase: 'started', id, description: str(item.agentPath).split('/').pop() ?? '', toolUseId: id, parentId: sub })
     }
     out.push(...this.subSetting(id, item.model, item.reasoningEffort, { added }))
     if (item.kind === 'completed') out.push({ kind: 'subagent', phase: 'ended', id, status: 'completed' })

@@ -2,7 +2,7 @@ import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
 import { buildCodexInput, type CodexUserInput } from '../../core/codexInput'
 import { isBuiltinCommand, parseSlash, type CodexSkill } from '../../core/codexCommands'
 import { BRIDGE_SERVER, BRIDGE_TOOL, LIST_TOOL } from '../bridge'
-import { CodexNormalizer } from '../../core/codexMessages'
+import { CodexNormalizer, codexSubName } from '../../core/codexMessages'
 import { InputStream } from '../../core/inputStream'
 import type { AgentEvent } from '../../core/sdkMessages'
 import { CODEX_PERMISSION_MODES, DEFAULT_CODEX_PERMISSION, type Attachment } from '../../shared/types'
@@ -62,6 +62,9 @@ function answersFrom(result: PermissionResult, questions: Obj[]): Obj {
   }
   return { answers: out }
 }
+
+/** 서브 이름 읽기(thread/read)를 다시 시도하는 간격 */
+const NAME_RETRY_MS = [100, 300, 1000, 3000, 10000]
 
 /**
  * Codex app-server 연결 하나(에이전트 1개당 1개). Claude의 Query처럼 비동기로 이벤트를 내보내고(for await),
@@ -246,6 +249,24 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
     this.rpc.close()
   }
 
+  /**
+   * 생성·활동 알림에는 서브의 별명·역할이 없어(codex 0.172는 서브의 thread/started도 보내지 않는다) thread를 읽어 채운다.
+   * 생성 직후에는 기록 파일이 아직 비어 읽기가 실패하므로 간격을 늘려 다시 시도한다
+   */
+  private nameSub(id: string, attempt = 0): void {
+    void this.rpc
+      .request<{ thread?: unknown }>('thread/read', { threadId: id })
+      .then((r) => {
+        const name = codexSubName(r?.thread)
+        if (name.description || name.type) this.events.push({ kind: 'subName', sub: id, ...name })
+      })
+      .catch(() => {
+        const delay = NAME_RETRY_MS[attempt]
+        if (delay === undefined || this.closing) return // 끝내 못 읽어도 대화는 계속한다
+        setTimeout(() => this.nameSub(id, attempt + 1), delay).unref?.()
+      })
+  }
+
   private onNotification(method: string, params: unknown): void {
     if (this.closing) return
     if (method === 'turn/started' && isObj(params) && params.threadId === this.threadId && isObj(params.turn) && typeof params.turn.id === 'string') this.turnId = params.turn.id
@@ -260,7 +281,10 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
         this.events.push({ kind: 'result', ok: true, text: '' })
       } else if (method === 'turn/completed') this.compacting = false // 일반 턴 결과가 끝을 알린다
     }
-    for (const ev of this.normalizer.handle(method, params)) this.events.push(ev)
+    for (const ev of this.normalizer.handle(method, params)) {
+      this.events.push(ev)
+      if (ev.kind === 'subagent' && ev.phase === 'started') this.nameSub(ev.id)
+    }
   }
 
   /** 서버가 보낸 요청: 승인·질문은 사용자에게 올리고, 그 밖은 지원하지 않는다고 답한다 */

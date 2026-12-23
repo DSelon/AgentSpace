@@ -961,6 +961,10 @@ export class AgentManager {
               if (ev.model) this.subs.setSubagent(agent.id, this.subs.subIdOf(ev.sub), (x) => (x.model === ev.model ? false : ((x.model = ev.model), true)))
               if (ev.effort) this.subs.setSubagent(agent.id, this.subs.subIdOf(ev.sub), (x) => (x.effort === ev.effort ? false : ((x.effort = ev.effort), true)))
               break
+            case 'subName':
+              // subIdOf는 새 턴이 지운 서브를 작업 중으로 되살리므로 쓰지 않는다. 이 이벤트를 내는 Codex·agy는 호출 키가 곧 서브 id다
+              this.subs.nameSubagent(agent.id, ev.sub, ev)
+              break
             case 'subagent':
               this.subs.onSubagent(agent.id, ev)
               break

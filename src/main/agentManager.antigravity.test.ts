@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS } from '../shared/types'
 import { AccountService } from './accountService'
 import { AgentManager } from './agentManager'
 import { AntigravityAccountService, type AgyRunResult } from './antigravity/accountService'
+import { AgySubagents } from './antigravity/subagents'
 import { CodexRpc } from './codex/rpc'
 import { Store } from './store'
 import { FakeAcpServer } from './testing/fakeAcp'
@@ -474,9 +475,12 @@ describe('Antigravity 서브에이전트', () => {
       fs.writeFileSync(p, value)
     }
     let seq = 0
+    const record = (parent: string, child: string, role: string): void =>
+      write(parent, `subagents/${child}.json`, JSON.stringify({ conversationId: child, subagentDescriptor: { typeName: 'self', role }, state: 'SUBAGENT_STATE_ALIVE' }))
     return {
+      record,
       spawn: (parent: string, child: string, role: string, prompt: string): void => {
-        write(parent, `subagents/${child}.json`, JSON.stringify({ conversationId: child, subagentDescriptor: { typeName: 'self', role }, state: 'SUBAGENT_STATE_ALIVE' }))
+        record(parent, child, role)
         write(child, `messages/m${++seq}.json`, JSON.stringify({ sender: parent, recipient: child, content: prompt }))
       },
       answer: (conv: string, text: string): void => write(conv, 'logs/transcript.jsonl', JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', content: text }) + '\n'),
@@ -526,6 +530,70 @@ describe('Antigravity 서브에이전트', () => {
     expect(talk(SUB2)).toEqual([['peer', 'TASK_TWO', 'First Helper'], ['assistant', 'SUB2_DONE', undefined]])
     expect(mgr.items(id).some((i) => i.text.includes('SUB1_DONE'))).toBe(false)
     mgr.shutdown()
+  })
+
+  it('도구 호출이 기록보다 먼저 와 이름 없이 알린 서브는 기록을 읽으면 이름·상위를 채운다', async () => {
+    const { mgr, project, servers, dir } = setup()
+    const brain = brainOf(dir)
+    const id = mgr.create(project, '', 'antigravity')
+    await started(servers)
+    servers[0].hold.add('session/prompt')
+    mgr.send(id, '일해')
+    await vi.waitFor(() => expect(servers[0].requests('session/prompt')).toHaveLength(1))
+    servers[0].update(tool(`${SUB1}:a`, 'echo SUB1'))
+    servers[0].update(tool(`${SUB2}:b`, 'echo SUB2'))
+    await flush()
+    expect(mgr.subagentName(id, SUB2)).toBe('서브에이전트')
+
+    brain.spawn('sess-1', SUB1, 'First Helper', 'T1')
+    brain.spawn(SUB1, SUB2, 'Second Helper', 'T2')
+    servers[0].update(tool(`${SUB1}:c`, 'echo AGAIN'))
+    await flush()
+    expect(mgr.metas(project)[0].subagents.map((s) => [s.description, s.parentId, s.status])).toEqual([['First Helper', undefined, 'running'], ['Second Helper', SUB1, 'running']])
+    servers[0].release('session/prompt', { stopReason: 'end_turn' })
+    await vi.waitFor(() => expect(mgr.metas(project)[0].status).toBe('idle'))
+    mgr.shutdown()
+  })
+
+  it.each([['역할이 없는 self', ''], ['역할이 있는 self', 'Helper']])('새 턴이 지운 서브는 이름 기록이 늦게 보여도 되살아나지 않는다(%s)', async (_label, role) => {
+    const { mgr, project, servers, dir } = setup()
+    const brain = brainOf(dir)
+    const id = mgr.create(project, '', 'antigravity')
+    await started(servers)
+    servers[0].hold.add('session/prompt')
+    mgr.send(id, '일해')
+    await vi.waitFor(() => expect(servers[0].requests('session/prompt')).toHaveLength(1))
+    servers[0].update(tool(`${SUB1}:a`, 'echo SUB1'))
+    await flush()
+    servers[0].release('session/prompt', { stopReason: 'end_turn' })
+    await vi.waitFor(() => expect(mgr.metas(project)[0].status).toBe('idle'))
+    mgr.send(id, '다음')
+    await vi.waitFor(() => expect(servers[0].requests('session/prompt')).toHaveLength(2))
+    expect(mgr.metas(project)[0].subagents).toEqual([])
+
+    brain.record('sess-1', SUB1, role)
+    servers[0].update(tool('main-call', 'echo MAIN')) // 기록을 훑게 한다
+    await new Promise((r) => setTimeout(r, 900))
+    expect(mgr.metas(project)[0].subagents).toEqual([])
+
+    servers[0].update(tool(`${SUB1}:b`, 'echo AGAIN'))
+    await flush()
+    expect(mgr.metas(project)[0].subagents).toMatchObject([{ id: SUB1, description: role, status: 'running' }])
+    servers[0].release('session/prompt', { stopReason: 'end_turn' })
+    await vi.waitFor(() => expect(mgr.metas(project)[0].status).toBe('idle'))
+    mgr.shutdown()
+  })
+
+  it('역할이 없는 self 서브의 이름 기록은 한 번만 읽고 한 번만 알린다', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-brain-'))
+    const brain = brainOf(dir)
+    const events: { kind: string }[] = []
+    const subs = new AgySubagents(path.join(dir, 'agy', 'g1', '.gemini', 'antigravity-cli', 'brain'), (e) => events.push(e))
+    subs.begin('sess-1')
+    subs.sawTool(SUB1) // 기록보다 먼저 온 도구 호출
+    brain.record('sess-1', SUB1, '')
+    for (let i = 0; i < 3; i++) subs.scan()
+    expect(events.map((e) => e.kind)).toEqual(['subagent', 'subName'])
   })
 
   it('끝 알림이 없으면 상위 턴이 끝날 때 끝낸다', async () => {
