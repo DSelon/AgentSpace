@@ -14,6 +14,12 @@ import { removeSafeSync } from './safeRemove'
 /** 구독 계정 로그인이 API 키/토큰 환경변수에 가려지지 않도록, 에이전트와 CLI 실행 환경에서 제거할 변수 */
 const AUTH_ENV_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']
 
+/**
+ * 컨텍스트 창(자동 압축 기준) 기본값. Agent SDK 0.3.355부터 1M 모델도 400K에서 압축하도록 바뀌어, 이전(0.3.325)과 같은 1M으로 되돌린다.
+ * 모델의 실제 창이 더 작으면 CLI가 그 창으로 줄인다. 사용자가 환경변수로 정한 값은 그대로 둔다
+ */
+const AUTO_COMPACT_WINDOW = '1000000'
+
 /** 로그인 진행 상태. 취소하면 cancelled가 서고 child를 끝낸다(Codex는 onCancel로 로그인 취소 요청) */
 export interface PendingLogin {
   cancelled: boolean
@@ -72,6 +78,7 @@ export class AccountService {
   envFor(account: Account): Record<string, string | undefined> {
     syncAccountSkills(account.configDir, '.claude', this.userHome)
     const env: Record<string, string | undefined> = { ...process.env, CLAUDE_CONFIG_DIR: account.configDir }
+    env['CLAUDE_CODE_AUTO_COMPACT_WINDOW'] ??= AUTO_COMPACT_WINDOW
     for (const key of AUTH_ENV_VARS) delete env[key]
     return env
   }

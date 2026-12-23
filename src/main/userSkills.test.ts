@@ -3,6 +3,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CodexAccountService } from './codex/accountService'
 import { AccountService } from './accountService'
+import { AntigravityAccountService } from './antigravity/accountService'
 import { syncAccountSkills, syncUserSkills } from './userSkills'
 
 let base: string
@@ -120,6 +121,23 @@ describe('envFor', () => {
     const store = { data: { accounts: [], activeAccountId: undefined }, save: () => undefined }
     new AccountService(store as never, accounts, 'claude', home).envFor({ id: 'a1', name: 'a', configDir: cfg } as never)
     expect(fs.existsSync(acc('graphify', 'SKILL.md'))).toBe(true)
+  })
+
+  it('컨텍스트 창 기본값(1M)은 Claude에만 넣고, 사용자가 정한 환경변수는 그대로 둔다', () => {
+    const store = { data: { accounts: [], activeAccountId: undefined }, save: () => undefined }
+    const account = { id: 'a1', name: 'a', configDir: cfg } as never
+    const claude = new AccountService(store as never, accounts, 'claude', home)
+    const codex = new CodexAccountService(store as never, accounts, { openUrl: () => undefined }, home)
+    const agy = new AntigravityAccountService(store as never, accounts, { realHome: home, resolve: () => undefined })
+    const key = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'
+    vi.stubEnv(key, undefined)
+    try {
+      expect([claude, codex, agy].map((s) => s.envFor(account)[key])).toEqual(['1000000', undefined, undefined])
+      vi.stubEnv(key, '300000')
+      expect(claude.envFor(account)[key]).toBe('300000')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('Codex 계정 envFor는 ~/.codex/skills를 CODEX_HOME/skills에 연결하고 .system은 건드리지 않는다', () => {
