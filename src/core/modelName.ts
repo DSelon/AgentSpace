@@ -18,6 +18,17 @@ export function claudeModelName(id: string | undefined): string | undefined {
 }
 
 /**
+ * Codex 모델 id·표시 이름을 '이름 버전'(Luna 6)으로. 이름이 없으면 'GPT 5.5'.
+ * gpt-6-luna·GPT-6-Luna → Luna 6, GPT-5.3-Codex-Spark → Codex Spark 5.3. 알아볼 수 없으면(o3, gpt-oss-120b 등) undefined.
+ */
+export function codexModelName(id: string | undefined): string | undefined {
+  const m = /^gpt-(\d+(?:\.\d+)*)((?:[- ][a-z]+)*)$/i.exec(id ?? '')
+  if (!m) return undefined
+  const words = m[2].split(/[- ]/).filter(Boolean).map((w) => cap(w.toLowerCase()))
+  return `${words.join(' ') || 'GPT'} ${m[1]}`
+}
+
+/**
  * 모델 선택지(별칭 opus 등)의 표시 이름. SDK가 알려 준 별칭의 실제 모델 id(resolvedModel)에서 버전까지 구하고,
  * 모르면 최근 실행에서 확인한 모델 id(별칭이 들어 있을 때만), 그것도 모르면 별칭만(Opus)
  */

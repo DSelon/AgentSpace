@@ -1,5 +1,6 @@
 import type { UsageInfo, UsageWindow } from '../shared/types'
 import { DEFAULT_BUCKET } from './limits'
+import { codexModelName } from './modelName'
 
 /** Codex 한도 구간(app-server RateLimitWindow). resetsAt은 초 단위(unix) */
 export interface CodexRateWindow {
@@ -47,7 +48,7 @@ const isDefault = (id: string | null | undefined): boolean => !id || id === DEFA
 export function usageFromCodex(limits: CodexRateLimits | null | undefined, now: number): UsageInfo | undefined {
   if (!limits) return undefined
   const bucket = limits.limitId || DEFAULT_BUCKET
-  const prefix = isDefault(limits.limitId) ? '' : `${limits.limitName || limits.limitId} `
+  const prefix = isDefault(limits.limitId) ? '' : `${codexModelName(limits.limitName ?? undefined) ?? (limits.limitName || limits.limitId)} `
   const out: UsageInfo = {}
   ;([['primary', limits.primary], ['secondary', limits.secondary]] as const).forEach(([role, w]) => {
     if (!w || typeof w.usedPercent !== 'number') return

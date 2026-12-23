@@ -18,6 +18,7 @@ import { PROVIDER_LABEL, AVATAR_COLORS, DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LE
 import type { AccountService } from './accountService'
 import type { FileService } from './fileService'
 import { promptSender } from '../core/promptSender'
+import { codexModelName } from '../core/modelName'
 import { AwaitingTracker, buildToolHooks } from './toolHooks'
 import { ApprovalQueue } from './approvals'
 import { QuestionQueue } from './questions'
@@ -633,7 +634,7 @@ export class AgentManager {
     if (cmd?.name === 'model') {
       if (cmd.arg) {
         this.update(loc.agent.id, { model: cmd.arg })
-        this.item(loc, 'system', `모델을 ${this.codexModels.find((m) => m.id === cmd.arg)?.name ?? cmd.arg}(으)로 바꿨습니다. 다음 턴부터 적용됩니다.`)
+        this.item(loc, 'system', `모델을 ${this.codexModels.find((m) => m.id === cmd.arg)?.name ?? codexModelName(cmd.arg) ?? cmd.arg}(으)로 바꿨습니다. 다음 턴부터 적용됩니다.`)
       } else {
         const list = this.codexModels.map((m) => m.id).join(', ')
         this.item(loc, 'system', `모델 id를 함께 입력하세요(/model <모델 id>). 사용 가능: ${list || '목록을 아직 받지 못했습니다'}`)

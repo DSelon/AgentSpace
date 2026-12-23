@@ -3,7 +3,7 @@ import { AVATAR_COLORS, EFFORT_LEVELS, MODEL_CHOICES, PROVIDERS, PROVIDER_LABEL,
 import { actorKey, actorLabel } from '../../core/actor'
 import { applyOrder } from '../../core/agentOrder'
 import { useDragReorder } from '../useDragReorder'
-import { claudeChoiceName, claudeModelName } from '../../core/modelName'
+import { claudeChoiceName, claudeModelName, codexModelName } from '../../core/modelName'
 import { splitAgyModel } from '../../core/antigravityModels'
 import { activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatTime, LOG_KINDS, logActorOptions, logText, hasLaterSibling, modelLabel, pickedSwatch, statusView, subagentName, subagentTree, type LogFilter } from '../format'
 import { LogDialog, useDialogs } from './Dialogs'
@@ -35,7 +35,7 @@ const cap = (s: string): string => s[0].toUpperCase() + s.slice(1)
 function modelName(a: Pick<AgentMeta, 'provider' | 'model'>, snap: Pick<Snapshot, 'codexModels' | 'claudeModels' | 'antigravityModels'>, id: string): string {
   if (a.provider === 'claude') return claudeChoiceName(id, snap.claudeModels, a.model)
   if (a.provider === 'antigravity') return snap.antigravityModels.find((m) => m.id === id)?.name ?? id
-  return snap.codexModels.find((m) => m.id === id)?.name ?? (id || '기본')
+  return snap.codexModels.find((m) => m.id === id)?.name ?? codexModelName(id) ?? (id || '기본')
 }
 
 /** 서브에이전트가 쓰는 모델 칩: 실행에서 확인한 모델 id를 같은 형식으로(아직 모르면 빈 문자열로 칩을 숨긴다) */
@@ -45,7 +45,7 @@ function subModelName(a: Pick<AgentMeta, 'provider'>, snap: Pick<Snapshot, 'code
     const family = splitAgyModel(model, snap.antigravityModels).model
     return snap.antigravityModels.find((m) => m.id === family)?.name ?? family
   }
-  if (a.provider === 'codex') return snap.codexModels.find((m) => m.id === model)?.name ?? model
+  if (a.provider === 'codex') return snap.codexModels.find((m) => m.id === model)?.name ?? codexModelName(model) ?? model
   return claudeModelName(model) ?? modelLabel(model, MODEL_CHOICES)
 }
 

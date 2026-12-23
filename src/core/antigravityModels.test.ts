@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { agySelection, groupAgyModels } from './antigravityModels'
 
 describe('groupAgyModels', () => {
+  it("버전이 앞에 오는 이름은 다른 AI처럼 '이름 버전'으로 바꾼다", () => {
+    const rows = [{ id: 'a', name: 'Gemini 3.1 Pro' }, { id: 'b', name: 'Gemini 3.1 Flash Lite' }, { id: 'c', name: 'Claude Sonnet 4.6' }, { id: 'd', name: 'GPT-OSS 120B' }, { id: 'e', name: 'Gemini 3.1 Pro (Thinking)' }]
+    expect(groupAgyModels(rows).map((m) => m.name)).toEqual(['Pro 3.1', 'Flash Lite 3.1', 'Sonnet 4.6', 'GPT-OSS 120B', 'Pro 3.1 (Thinking)'])
+  })
   it('표시 이름 앞의 Gemini ·Claude 접두어를 떼고, id와 공백 없는 이름은 유지한다', () => {
     const out = groupAgyModels([
       { id: 'gemini-helium-high', name: 'Gemini Helium (High)' },

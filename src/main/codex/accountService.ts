@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { codexModelName } from '../../core/modelName'
 import { usageFromCodexRead } from '../../core/codexUsage'
 import type { Account, CodexModelInfo } from '../../shared/types'
 import { AccountService, type PendingLogin } from '../accountService'
@@ -126,7 +127,8 @@ export class CodexAccountService extends AccountService {
         for (const m of res.data ?? []) {
           if (m.hidden === true || typeof m.id !== 'string') continue
           const efforts = (Array.isArray(m.supportedReasoningEfforts) ? m.supportedReasoningEfforts : []).map((e) => String((e as Obj).reasoningEffort ?? '')).filter(Boolean)
-          out.push({ id: m.id, name: typeof m.displayName === 'string' ? m.displayName : m.id, efforts, defaultEffort: typeof m.defaultReasoningEffort === 'string' ? m.defaultReasoningEffort : (efforts[0] ?? ''), isDefault: m.isDefault === true })
+          const name = typeof m.displayName === 'string' ? m.displayName : m.id
+          out.push({ id: m.id, name: codexModelName(name) ?? name, efforts, defaultEffort: typeof m.defaultReasoningEffort === 'string' ? m.defaultReasoningEffort : (efforts[0] ?? ''), isDefault: m.isDefault === true })
         }
         cursor = res.nextCursor ?? null
       } while (cursor)

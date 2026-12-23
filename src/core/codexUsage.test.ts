@@ -42,7 +42,7 @@ describe('usageFromCodex', () => {
   it('다른 버킷은 이름을 라벨 앞에 붙이고 버킷별 키로 담는다', () => {
     const u = usageFromCodex({ limitId: 'codex_spark', limitName: 'GPT-5.3-Codex-Spark', primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: 5 } }, now)
     expect(Object.keys(u ?? {})).toEqual(['codex_spark|300m'.replace('300m', 'five_hour')])
-    expect(u?.['codex_spark|five_hour']).toMatchObject({ label: 'GPT-5.3-Codex-Spark 5시간', group: 'codex_spark' })
+    expect(u?.['codex_spark|five_hour']).toMatchObject({ label: 'Codex Spark 5.3 5시간', group: 'codex_spark' })
   })
   it('표시할 구간이 없으면 undefined', () => {
     expect(usageFromCodex({ primary: null, secondary: null }, now)).toBeUndefined()

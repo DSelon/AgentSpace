@@ -77,7 +77,7 @@ describe('parseAgyModels', () => {
   })
   it('계열 단위로 묶고 강도는 low부터, 기본 강도는 먼저 나온 것', () => {
     const rows = ['high', 'xhigh', 'medium', 'low'].map((e) => `gemini-4-neon-${e}\tGemini 4 Neon (${e === 'xhigh' ? 'XHigh' : e[0].toUpperCase() + e.slice(1)})`)
-    expect(parseAgyModels(rows.join('\n'))).toEqual([{ id: 'gemini-4-neon', name: '4 Neon', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'high' }])
+    expect(parseAgyModels(rows.join('\n'))).toEqual([{ id: 'gemini-4-neon', name: 'Neon 4', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'high' }])
   })
   it('강도가 아닌 괄호·접미사는 그대로 둔다', () => {
     expect(parseAgyModels('claude-opus-5-5-thinking\tClaude Opus 5.5 (Thinking)\ngemini-pro-orchestrator\tgemini-pro-orchestrator').map((m) => [m.id, m.name, m.efforts])).toEqual([

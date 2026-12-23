@@ -1,5 +1,5 @@
 /** 긴 모델 묶음 이름의 짧은 표기(전체 이름은 툴팁에 남는다) */
-export const shortUsageLabel = (label: string): string => label.replace(/ and /g, '·').replace(/^GPT-[\d.]+-(Codex-)?/, '')
+export const shortUsageLabel = (label: string): string => label.replace(/ and /g, '·').replace(/^Codex (\D+?) \d+(?:\.\d+)* /, '$1 ')
 
 /**
  * 사용량 구간 이름. 칸 폭은 같은 줄 이름들의 가장 긴 낱말(공백으로 나눈 것)에 맞추고(보이지 않는 사본을 겹쳐 둔다),

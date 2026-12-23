@@ -28,7 +28,7 @@ describe('applyFit', () => {
 describe('사용량 구간의 짧은 표기', () => {
   it('긴 모델 묶음 이름은 줄이고 짧은 이름은 그대로 둔다', () => {
     expect(shortUsageLabel('Claude and GPT 주간')).toBe('Claude·GPT 주간')
-    expect(shortUsageLabel('GPT-5.3-Codex-Spark 5시간')).toBe('Spark 5시간')
+    expect(shortUsageLabel('Codex Spark 5.3 5시간')).toBe('Spark 5시간')
     expect(shortUsageLabel('Sonnet 주간')).toBe('Sonnet 주간')
   })
 })

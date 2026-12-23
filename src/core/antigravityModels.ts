@@ -10,8 +10,10 @@ export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh'] as const
 
 const ID_EFFORT = new RegExp(`^(.+)-(${AGY_EFFORTS.join('|')})$`)
 const BRAND_PREFIX = /^(?:Gemini|Claude) (?=\S)/
+/** 버전이 앞에 오는 이름(3.1 Pro)은 다른 AI처럼 '이름 버전'(Pro 3.1)으로 바꾼다. 뒤의 괄호는 끝에 남긴다(Pro 3.1 (Thinking)) */
+const VERSION_FIRST = /^(\d+(?:\.\d+)*) (.+?)( \([^()]+\))?$/
 
-/** `agy models`의 (id, 이름) 목록을 계열 단위로 묶는다. id와 이름의 접미사가 같은 강도일 때만 강도로 본다. 기본 강도는 목록에 먼저 나온 것. 표시 이름 앞의 `Gemini `·`Claude `는 뗀다 */
+/** `agy models`의 (id, 이름) 목록을 계열 단위로 묶는다. id와 이름의 접미사가 같은 강도일 때만 강도로 본다. 기본 강도는 목록에 먼저 나온 것. 표시 이름 앞의 `Gemini `·`Claude `는 떼고 '이름 버전' 순서로 둔다 */
 export function groupAgyModels(rows: { id: string; name: string }[]): AntigravityModelInfo[] {
   const out: AntigravityModelInfo[] = []
   for (const { id, name } of rows) {
@@ -19,7 +21,7 @@ export function groupAgyModels(rows: { id: string; name: string }[]): Antigravit
     const label = /^(.+?)\s*\(([^()]+)\)$/.exec(name)
     const effort = suffix && label && label[2].replace(/\s+/g, '').toLowerCase() === suffix[2] ? suffix[2] : undefined
     const familyId = effort ? suffix![1] : id
-    const shortName = (effort ? label![1] : name).replace(BRAND_PREFIX, '')
+    const shortName = (effort ? label![1] : name).replace(BRAND_PREFIX, '').replace(VERSION_FIRST, '$2 $1$3')
     let family = out.find((m) => m.id === familyId)
     if (!family) out.push((family = { id: familyId, name: shortName, efforts: [], defaultEffort: effort ?? '' }))
     if (effort && !family.efforts.includes(effort)) family.efforts.push(effort)

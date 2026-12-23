@@ -105,7 +105,7 @@ describe('LeftPanel', () => {
       ])
     )
     expect(html).not.toContain('—')
-    expect(html).toContain('>gpt-5.5<')
+    expect(html).toContain('>GPT 5.5<')
     expect(html).toContain('>high<')
     expect(html.match(/class="chip ro/g)).toHaveLength(3) // s2의 모델·강도 + 에이전트 행의 읽기 전용 강도
   })
