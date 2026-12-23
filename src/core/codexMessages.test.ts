@@ -108,6 +108,54 @@ describe('CodexNormalizer', () => {
   })
 })
 
+/** codex 0.172.0 app-server가 실제로 보낸 모양(서브의 thread/started는 오지 않는다). v1은 collabAgentToolCall, v2는 subAgentActivity */
+describe('CodexNormalizer 서브에이전트 모델·추론 강도', () => {
+  const spawn = (status: string, receivers: string[], model: string, effort: string): Record<string, unknown> => ({ type: 'collabAgentToolCall', id: 'c', tool: 'spawnAgent', status, receiverThreadIds: receivers, prompt: '일', model, reasoningEffort: effort, agentsStates: {} })
+  const activity = (kind: string, id: string, model: string | null, effort: string | null): Record<string, unknown> => ({ type: 'subAgentActivity', id: 'a', kind, agentThreadId: id, agentPath: `/root/${id}`, model, reasoningEffort: effort })
+  const models = (evs: unknown[]): unknown[] => (evs as { kind: string }[]).filter((e) => e.kind === 'subModel')
+
+  it('spawnAgent 완료 항목의 값(지정·상속 모두)을 서브가 생기는 즉시 낸다. 시작 항목의 요청 값은 쓰지 않는다', () => {
+    const n = main()
+    expect(n.handle('item/started', { threadId: 'main', item: spawn('inProgress', [], '', 'medium') }).filter((e) => e.kind === 'subModel')).toEqual([])
+    const evs = n.handle('item/completed', { threadId: 'main', item: spawn('completed', ['s1'], 'gpt-5.5', 'medium') })
+    expect(evs.map((e) => e.kind)).toEqual(['toolResult', 'subagent', 'subModel', 'peer'])
+    expect(models(evs)).toEqual([{ kind: 'subModel', sub: 's1', model: 'gpt-5.5', effort: 'medium' }])
+  })
+
+  it('중첩 서브(서브 thread에서 온 spawnAgent)도 값을 낸다', () => {
+    const n = main()
+    n.handle('item/completed', { threadId: 'main', item: spawn('completed', ['s1'], 'gpt-5.5', 'medium') })
+    const evs = n.handle('item/completed', { threadId: 's1', item: spawn('completed', ['s2'], 'gpt-5.5', 'high') })
+    expect(evs).toContainEqual(expect.objectContaining({ kind: 'subagent', id: 's2', parentId: 's1' }))
+    expect(models(evs)).toEqual([{ kind: 'subModel', sub: 's2', model: 'gpt-5.5', effort: 'high' }])
+  })
+
+  it('subAgentActivity의 값을 내고, 값이 빈 완료 활동은 아는 값을 지우지 않는다. 서브가 띄운 서브는 parentId를 잇는다', () => {
+    const n = main()
+    const evs = n.handle('item/completed', { threadId: 'main', item: activity('started', 's1', 'gpt-5.6-luna', 'low') })
+    expect(models(evs)).toEqual([{ kind: 'subModel', sub: 's1', model: 'gpt-5.6-luna', effort: 'low' }])
+    expect(models(n.handle('item/completed', { threadId: 'main', item: activity('completed', 's1', null, null) }))).toEqual([])
+    expect(n.handle('item/completed', { threadId: 's1', item: activity('started', 's2', 'gpt-5.5', 'high') })).toContainEqual(expect.objectContaining({ kind: 'subagent', id: 's2', parentId: 's1' }))
+  })
+
+  it('thread/started의 값을 내고, spawnAgent 항목의 값은 그것을 덮지 않는다', () => {
+    const n = main()
+    const evs = n.handle('thread/started', { thread: { id: 's1', parentThreadId: 'main', model: 'gpt-5.5', reasoningEffort: 'high' } })
+    expect(models(evs)).toEqual([{ kind: 'subModel', sub: 's1', model: 'gpt-5.5', effort: 'high' }])
+    expect(models(n.handle('item/completed', { threadId: 'main', item: spawn('completed', ['s1'], 'gpt-5.6-sol', 'low') }))).toEqual([])
+  })
+
+  it('thread/settings/updated와 model/rerouted로 바뀐 값을 따라간다. null은 지우지 않고, 메인 thread는 제외한다', () => {
+    const n = main()
+    expect(n.handle('thread/settings/updated', { threadId: 's1', threadSettings: { model: 'gpt-5.5', effort: 'low' } })).toEqual([]) // 아직 목록에 없음: 담아 둔다
+    const evs = n.handle('item/completed', { threadId: 'main', item: spawn('completed', ['s1'], 'gpt-5.6-sol', 'medium') })
+    expect(models(evs)).toEqual([{ kind: 'subModel', sub: 's1', model: 'gpt-5.5', effort: 'low' }])
+    expect(n.handle('thread/settings/updated', { threadId: 's1', threadSettings: { model: 'gpt-5.5', effort: null } })).toEqual([])
+    expect(n.handle('model/rerouted', { threadId: 's1', turnId: 't', fromModel: 'gpt-5.5', toModel: 'gpt-5.6-terra', reason: 'x' })).toEqual([{ kind: 'subModel', sub: 's1', model: 'gpt-5.6-terra', effort: 'low' }])
+    expect(n.handle('model/rerouted', { threadId: 'main', turnId: 't', fromModel: 'a', toModel: 'b', reason: 'x' })).toEqual([])
+  })
+})
+
 const WIN_PATH = String.raw`C:\codex\generated_images\a\ig_1.png`
 
 describe('CodexNormalizer imageGeneration', () => {

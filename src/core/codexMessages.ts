@@ -66,6 +66,8 @@ export class CodexNormalizer {
   /** 메인 thread id. thread/start·resume 응답으로 정해진다 */
   mainThreadId: string | undefined
   private children = new Set<string>()
+  /** 서브 thread의 모델·추론 강도. 아직 목록에 없는 thread의 값도 담아 두었다가 등록할 때 낸다 */
+  private settings = new Map<string, { model: string; effort: string }>()
 
   /** threadId가 메인이면 undefined(최상위), 알려진 서브에이전트면 그 id, 모르는 thread면 null(무시) */
   private subOf(threadId: unknown): string | undefined | null {
@@ -98,6 +100,12 @@ export class CodexNormalizer {
         const max = typeof params.tokenUsage.modelContextWindow === 'number' ? params.tokenUsage.modelContextWindow : undefined
         return tokens > 0 ? [{ kind: 'context', tokens, ...(max ? { max } : {}) }] : []
       }
+      case 'thread/settings/updated': {
+        const s = params.threadSettings
+        return isObj(s) ? this.subSetting(params.threadId, s.model, s.effort) : []
+      }
+      case 'model/rerouted':
+        return this.subSetting(params.threadId, params.toModel, undefined)
       case 'account/rateLimits/updated':
         return this.rateLimits(params.rateLimits)
       default:
@@ -116,12 +124,27 @@ export class CodexNormalizer {
     return out
   }
 
+  /**
+   * 서브 thread의 모델·강도를 기록하고, 바뀌었거나 방금 등록한 서브(added)면 subModel 이벤트를 낸다. 빈 값은 아는 값을 지우지 않는다.
+   * spawnAgent 항목의 값(fromSpawn)은 가장 낮은 순위라 이미 아는 값을 바꾸지 않는다.
+   */
+  private subSetting(id: unknown, model: unknown, effort: unknown, { added = false, fromSpawn = false } = {}): AgentEvent[] {
+    if (typeof id !== 'string' || id === this.mainThreadId) return []
+    const old = this.settings.get(id) ?? { model: '', effort: '' }
+    const merge = (known: string, next: unknown): string => (fromSpawn ? known || str(next) : str(next) || known)
+    const cur = { model: merge(old.model, model), effort: merge(old.effort, effort) }
+    this.settings.set(id, cur)
+    const changed = cur.model !== old.model || cur.effort !== old.effort
+    if (!this.children.has(id) || (!changed && !added) || (!cur.model && !cur.effort)) return []
+    return [{ kind: 'subModel', sub: id, model: cur.model, ...(cur.effort ? { effort: cur.effort } : {}) }]
+  }
+
   private threadStarted(params: Obj): AgentEvent[] {
     const t = params.thread
     if (!isObj(t) || typeof t.id !== 'string') return []
     const parent = typeof t.parentThreadId === 'string' ? t.parentThreadId : undefined
     if (!parent) return []
-    if (this.children.has(t.id)) return []
+    if (this.children.has(t.id)) return this.subSetting(t.id, t.model, t.reasoningEffort)
     this.children.add(t.id)
     return [
       {
@@ -132,7 +155,8 @@ export class CodexNormalizer {
         type: str(t.agentRole) || undefined,
         toolUseId: t.id,
         parentId: parent === this.mainThreadId ? undefined : parent
-      }
+      },
+      ...this.subSetting(t.id, t.model, t.reasoningEffort, { added: true })
     ]
   }
 
@@ -158,7 +182,7 @@ export class CodexNormalizer {
       out.push({ kind: 'toolResult', id: item.id, ok: item.status !== 'failed' && item.status !== 'declined' })
     }
     if (item.type === 'collabAgentToolCall') out.push(...this.collab(item, sub))
-    if (item.type === 'subAgentActivity') out.push(...this.activity(item))
+    if (item.type === 'subAgentActivity') out.push(...this.activity(item, sub))
     return out
   }
 
@@ -177,14 +201,17 @@ export class CodexNormalizer {
   private collab(item: Obj, sub: string | undefined): AgentEvent[] {
     const out: AgentEvent[] = []
     const receivers = Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds.filter((x): x is string => typeof x === 'string') : []
-    if (item.tool === 'spawnAgent' && str(item.prompt)) {
+    if (item.tool === 'spawnAgent') {
       for (const id of receivers) {
-        if (!this.children.has(id)) {
-          // thread/started보다 먼저 완료가 와도 서브에이전트가 목록에 생기도록 여기서도 등록한다
+        const added = !this.children.has(id) && !!str(item.prompt)
+        if (added) {
+          // thread/started보다 먼저 완료가 와도(codex 0.172는 서브의 thread/started를 보내지 않는다) 목록에 생기도록 여기서도 등록한다
           this.children.add(id)
           out.push({ kind: 'subagent', phase: 'started', id, description: '', toolUseId: id, parentId: sub })
         }
-        out.push({ kind: 'peer', from: '', text: str(item.prompt), sub: id })
+        // 완료 항목의 값은 물려받은 값까지 반영된 실제 값이다(시작 항목은 요청한 값)
+        out.push(...this.subSetting(id, item.model, item.reasoningEffort, { added, fromSpawn: true }))
+        if (str(item.prompt)) out.push({ kind: 'peer', from: '', text: str(item.prompt), sub: id })
       }
     }
     const states = isObj(item.agentsStates) ? item.agentsStates : {}
@@ -196,14 +223,16 @@ export class CodexNormalizer {
   }
 
   /** 서브에이전트 활동 항목(started/interacted/interrupted/completed) */
-  private activity(item: Obj): AgentEvent[] {
+  private activity(item: Obj, sub: string | undefined): AgentEvent[] {
     const id = str(item.agentThreadId)
     if (!id) return []
     const out: AgentEvent[] = []
-    if (!this.children.has(id)) {
+    const added = !this.children.has(id)
+    if (added) {
       this.children.add(id)
-      out.push({ kind: 'subagent', phase: 'started', id, description: str(item.agentPath), toolUseId: id })
+      out.push({ kind: 'subagent', phase: 'started', id, description: str(item.agentPath), toolUseId: id, parentId: sub })
     }
+    out.push(...this.subSetting(id, item.model, item.reasoningEffort, { added }))
     if (item.kind === 'completed') out.push({ kind: 'subagent', phase: 'ended', id, status: 'completed' })
     else if (item.kind === 'interrupted') out.push({ kind: 'subagent', phase: 'ended', id, status: 'stopped' })
     return out

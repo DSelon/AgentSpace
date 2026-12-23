@@ -191,6 +191,25 @@ describe('Codex 에이전트 생성·메시지', () => {
   })
 })
 
+describe('Codex 서브에이전트 모델·추론 강도', () => {
+  it('서브·중첩 서브의 SubagentMeta에 모델·강도가 담기고, 늦게 온 빈 값이 지우지 않는다', async () => {
+    const { mgr, project, servers } = setup()
+    const id = mgr.create(project, '', 'codex')
+    mgr.send(id, 'x')
+    await vi.waitFor(() => expect(servers[0].requests('turn/start')).toHaveLength(1))
+    await flush()
+    const spawn = (receiver: string, model: string, effort: string) => ({ type: 'collabAgentToolCall', id: `c-${receiver}`, tool: 'spawnAgent', status: 'completed', receiverThreadIds: [receiver], prompt: '일', model, reasoningEffort: effort, agentsStates: {} })
+    servers[0].notify('item/completed', { threadId: 'thread-1', item: spawn('sub-a', 'gpt-5.5', 'medium') })
+    servers[0].notify('item/completed', { threadId: 'sub-a', item: spawn('sub-b', 'gpt-5.6-luna', 'high') })
+    servers[0].notify('item/completed', { threadId: 'thread-1', item: { type: 'subAgentActivity', id: 'a', kind: 'completed', agentThreadId: 'sub-a', agentPath: 'p', model: null, reasoningEffort: null } })
+    await vi.waitFor(() => expect(mgr.metas(project)[0].subagents).toHaveLength(2))
+    expect(mgr.metas(project)[0].subagents).toMatchObject([
+      { id: 'sub-a', model: 'gpt-5.5', effort: 'medium', status: 'completed' },
+      { id: 'sub-b', model: 'gpt-5.6-luna', effort: 'high', parentId: 'sub-a' }
+    ])
+  })
+})
+
 describe('Codex 모델·추론 강도·권한 선택', () => {
   it('Codex가 알려 준 모델 목록으로 기본값을 정하고, 목록에 없는 모델·지원하지 않는 강도는 거부한다', () => {
     const { mgr, project } = setup()

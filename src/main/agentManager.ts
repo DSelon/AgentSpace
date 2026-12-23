@@ -957,7 +957,7 @@ export class AgentManager {
               this.subs.linkAgent(agent.id, ev.sub, ev.agentId)
               break
             case 'subModel':
-              this.subs.setSubagent(agent.id, this.subs.subIdOf(ev.sub), (x) => (x.model === ev.model ? false : ((x.model = ev.model), true)))
+              if (ev.model) this.subs.setSubagent(agent.id, this.subs.subIdOf(ev.sub), (x) => (x.model === ev.model ? false : ((x.model = ev.model), true)))
               if (ev.effort) this.subs.setSubagent(agent.id, this.subs.subIdOf(ev.sub), (x) => (x.effort === ev.effort ? false : ((x.effort = ev.effort), true)))
               break
             case 'subagent':
