@@ -8,7 +8,7 @@ import { AccountService, type PendingLogin } from '../accountService'
 import { CodexRpc, spawnLineTransport, type RpcTransport } from '../codex/rpc'
 import type { Store } from '../store'
 import { syncUserSkills } from '../userSkills'
-import { AGY_MISSING_MESSAGE, resolveAgy } from './agyPath'
+import { AGY_MISSING_MESSAGE, agyEnv, resolveAgy } from './agyPath'
 
 /** 구독(Google) 로그인이 API 키 환경변수에 가려지지 않도록 agy 실행 환경에서 제거할 변수 */
 const AUTH_ENV_VARS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY']
@@ -32,7 +32,7 @@ export interface AgyOptions {
   transport?(args: string[], env: NodeJS.ProcessEnv, cwd: string): RpcTransport
   /** 사용자의 실제 홈(세션이 도구를 실행할 때 쓴다). 테스트에서 바꾼다 */
   realHome?: string
-  /** agy 실행 파일 위치(없으면 undefined = 설치 필요). 기본은 PATH 검색 */
+  /** agy 실행 파일 위치(없으면 undefined = 설치 필요). 기본은 동봉본 → PATH → 공식 설치 위치 */
   resolve?(): string | undefined
 }
 
@@ -85,7 +85,7 @@ export class AntigravityAccountService extends AccountService {
     const env: Record<string, string | undefined> = { ...process.env, USERPROFILE: account.configDir, HOME: this.realHome }
     env['npm_config_userconfig'] ??= path.join(this.realHome, '.npmrc')
     for (const key of AUTH_ENV_VARS) delete env[key]
-    return env
+    return agyEnv(this.exe(), env)
   }
 
   /** 사용자의 전역 스킬(~/.gemini/config/skills)만 계정 폴더에 연결한다. 인증·MCP·플러그인 파일은 연결하지 않는다. 로그인 전 폴더는 만들지 않는다 */

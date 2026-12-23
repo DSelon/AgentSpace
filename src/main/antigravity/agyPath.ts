@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 
 const envValue = (env: NodeJS.ProcessEnv, name: string): string | undefined => {
@@ -14,8 +15,35 @@ const isFile = (file: string): boolean => {
   }
 }
 
-/** PATH에서 agy 실행 파일을 찾고(Windows는 spawn으로 바로 실행할 수 있는 agy.exe만. .cmd·.bat은 EINVAL로 실패한다), 없으면 Windows 공식 설치 위치(%LOCALAPPDATA%\agy\bin\agy.exe)를 확인한다. 없으면 undefined. Antigravity CLI는 npm으로 배포되지 않아 번들하지 않는다 */
-export function findAgy(env: NodeJS.ProcessEnv = process.env): string | undefined {
+/**
+ * 동봉한 agy가 있을 수 있는 곳: 설치 파일은 resources/agy, 소스 실행은 scripts/fetch-agy.mjs가 받아 둔 node_modules/.cache/agy.
+ * 버전·해시는 그 스크립트에 고정돼 있다
+ */
+export function bundledAgyPaths(): string[] {
+  if (process.platform !== 'win32') return []
+  const out = process.resourcesPath ? [path.join(process.resourcesPath, 'agy', 'agy.exe')] : []
+  try {
+    const electron = createRequire(import.meta.url).resolve('electron/package.json')
+    out.push(path.join(path.dirname(electron), '..', '.cache', 'agy', 'agy.exe'))
+  } catch {
+    // 설치된 앱에는 electron 패키지가 없다
+  }
+  return out
+}
+
+/** 동봉한 agy는 버전을 고정해야 하고 사용자의 설치본(%LOCALAPPDATA%\agy)을 건드리면 안 되므로 자체 업데이트를 끈다. 다른 agy는 그대로 둔다 */
+export function agyEnv(exe: string | undefined, env: NodeJS.ProcessEnv, bundled: readonly string[] = bundledAgyPaths()): NodeJS.ProcessEnv {
+  return exe && bundled.includes(exe) ? { ...env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } : env
+}
+
+/**
+ * agy 실행 파일을 동봉본(Claude·Codex와 같은 순서), PATH, 공식 설치 위치 순으로 찾는다. 없으면 undefined.
+ * Windows의 PATH에서는 spawn으로 바로 실행할 수 있는 agy.exe만 찾는다(.cmd·.bat은 EINVAL로 실패한다).
+ * 공식 설치 위치는 Windows의 %LOCALAPPDATA%\agy\bin\agy.exe다
+ */
+export function findAgy(env: NodeJS.ProcessEnv = process.env, bundled: readonly string[] = bundledAgyPaths()): string | undefined {
+  const own = bundled.find(isFile)
+  if (own) return own
   const dirs = (envValue(env, 'PATH') ?? '').split(path.delimiter).filter(Boolean)
   const exts = process.platform === 'win32' ? ['.exe'] : ['']
   for (const dir of dirs) {

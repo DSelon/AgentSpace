@@ -15,8 +15,7 @@ AgentSpace는 Claude Code, Codex, Antigravity 에이전트를 여러 개 띄워 
 - 지원 환경은 Windows x64입니다.
 - 설치 경로를 선택할 수 있습니다.
 - 전체 사용자용으로 설치하므로 관리자 권한이 필요합니다.
-- 설치 파일에 Claude Code와 Codex 실행 파일이 들어 있어, 따로 설치하지 않아도 됩니다.
-- Antigravity는 `agy`를 따로 설치해야 합니다. PATH 설정은 필요 없습니다. 설치되어 있지 않으면 에이전트 생성과 계정 추가 때 "설치 필요"로 알려 줍니다.
+- 설치 파일에 Claude Code, Codex, Antigravity 실행 파일이 들어 있어, 따로 설치하지 않아도 됩니다.
 
 ## 사용법
 
@@ -85,6 +84,7 @@ AgentSpace는 Claude Code, Codex, Antigravity 에이전트를 여러 개 띄워 
 - Node.js 22.12 이상 또는 24.x, npm
 - `claude` CLI는 따로 설치하지 않아도 됩니다. Agent SDK에 포함된 `claude` 바이너리로 계정 로그인(`claude auth login`, 계정별 `CLAUDE_CONFIG_DIR`)과 에이전트 실행을 처리합니다. SDK에 바이너리가 없을 때만 `~/.local/bin`, PATH 순으로 찾습니다.
 - `codex`도 따로 설치하지 않아도 됩니다. `@openai/codex` 의존성이 설치하는 플랫폼 바이너리를 먼저 쓰고, 없을 때만 PATH의 `codex`를 찾습니다. 계정별 폴더는 `CODEX_HOME`으로 지정합니다.
+- `agy`도 따로 설치하지 않아도 됩니다. `npm run dev`·`npm start`·`npm run dist`가 처음 한 번 자동으로 받습니다.
 
 ### 바로 실행
 
