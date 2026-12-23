@@ -9,8 +9,9 @@ import type { AntigravityModelInfo } from '../shared/types'
 export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh'] as const
 
 const ID_EFFORT = new RegExp(`^(.+)-(${AGY_EFFORTS.join('|')})$`)
+const BRAND_PREFIX = /^(?:Gemini|Claude) (?=\S)/
 
-/** `agy models`의 (id, 이름) 목록을 계열 단위로 묶는다. id와 이름의 접미사가 같은 강도일 때만 강도로 본다. 기본 강도는 목록에 먼저 나온 것 */
+/** `agy models`의 (id, 이름) 목록을 계열 단위로 묶는다. id와 이름의 접미사가 같은 강도일 때만 강도로 본다. 기본 강도는 목록에 먼저 나온 것. 표시 이름 앞의 `Gemini `·`Claude `는 뗀다 */
 export function groupAgyModels(rows: { id: string; name: string }[]): AntigravityModelInfo[] {
   const out: AntigravityModelInfo[] = []
   for (const { id, name } of rows) {
@@ -18,8 +19,9 @@ export function groupAgyModels(rows: { id: string; name: string }[]): Antigravit
     const label = /^(.+?)\s*\(([^()]+)\)$/.exec(name)
     const effort = suffix && label && label[2].replace(/\s+/g, '').toLowerCase() === suffix[2] ? suffix[2] : undefined
     const familyId = effort ? suffix![1] : id
+    const shortName = (effort ? label![1] : name).replace(BRAND_PREFIX, '')
     let family = out.find((m) => m.id === familyId)
-    if (!family) out.push((family = { id: familyId, name: effort ? label![1] : name, efforts: [], defaultEffort: effort ?? '' }))
+    if (!family) out.push((family = { id: familyId, name: shortName, efforts: [], defaultEffort: effort ?? '' }))
     if (effort && !family.efforts.includes(effort)) family.efforts.push(effort)
   }
   const rank = (e: string): number => (AGY_EFFORTS as readonly string[]).indexOf(e)
@@ -36,7 +38,7 @@ export function splitAgyModel(id: string, models: readonly AntigravityModelInfo[
 }
 
 /**
- * 화면에 보이고 agy에 적용할 모델·강도. 고른 값 → agy가 실행에서 알려 준 값 순서이며(둘 다 없으면 빈 값),
+ * 화면에 보이고 agy에 적용할 모델·강도. 고른 값 → agy가 실행에서 알려 준 값 → 모델 목록의 첫 모델 순서이며(목록이 비어 있으면 빈 값),
  * 목록의 모델이 지원하지 않는 강도는 그 모델의 기본 강도로 바꾼다(강도가 없는 모델은 빈 문자열).
  */
 export function agySelection(saved: { modelSetting?: string; effortSetting?: string; model?: string; effort?: string }, models: readonly AntigravityModelInfo[]): { model: string; effort: string } {
@@ -47,7 +49,7 @@ export function agySelection(saved: { modelSetting?: string; effortSetting?: str
   }
   const chosen = known(saved.modelSetting)
   const ran = saved.model ? splitAgyModel(saved.model, models) : undefined // agy가 알려 준 값은 목록에 없어도 그대로 보인다
-  const model = chosen?.model ?? ran?.model ?? ''
+  const model = chosen?.model ?? ran?.model ?? models[0]?.id ?? ''
   const info = models.find((m) => m.id === model)
   const effort = saved.effortSetting ?? chosen?.effort ?? (ran?.model === model ? saved.effort || ran.effort : undefined)
   if (!info) return { model, effort: effort ?? '' }

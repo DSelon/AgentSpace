@@ -110,17 +110,17 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* 에이전트 묶음(에이전트+서브에이전트) 사이의 희미한 구분선. 행 사이 여백(2px)에 그려 호버·선택 배경과 겹치지 않는다 */
 .agent:not(.sub) { position: relative; }
 .agent:not(.sub):not(:first-child)::before { content: ''; position: absolute; left: 6px; right: 6px; top: -2px; height: 1px; background: var(--border); opacity: 0.7; pointer-events: none; }
-.agent.claude { background: var(--agent-claude); }
-.agent.codex { background: var(--agent-codex); }
-.agent.antigravity { background: var(--agent-antigravity); }
+.agent.claude { --prov: var(--claude); --prov-tint: var(--claude-tint); --agent-sel: var(--agent-claude-selected); background: var(--agent-claude); }
+.agent.codex { --prov: var(--codex); --prov-tint: var(--codex-tint); --agent-sel: var(--agent-codex-selected); background: var(--agent-codex); }
+.agent.antigravity { --prov: var(--antigravity); --prov-tint: var(--antigravity-tint); --agent-sel: var(--agent-antigravity-selected); background: var(--agent-antigravity); }
 .agent.claude:hover, .agent.codex:hover, .agent.antigravity:hover { background: var(--hover); }
-.agent.selected, .agent.claude.selected, .agent.codex.selected, .agent.antigravity.selected { background: var(--select); border-left-color: var(--accent); }
+.agent.selected, .agent.claude.selected, .agent.codex.selected, .agent.antigravity.selected { background: var(--agent-sel, var(--select)); outline: 2px solid var(--prov, var(--accent)); outline-offset: -2px; }
 .agent { user-select: none; }
 .agent input { user-select: text; }
 .agent.dragging { cursor: grabbing; box-shadow: 0 0 0 1px var(--accent); }
 .agent-list:has(.dragging) .agent { cursor: grabbing; }
 .agent-avatar { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; font-size: 12px; font-weight: 600; border-radius: 50%; flex: none; color: var(--muted); background: var(--panel2); border-color: transparent; }
-.agent.selected .agent-avatar { color: var(--accent); background: var(--accent-tint); }
+.agent.selected .agent-avatar { color: var(--prov, var(--accent)); background: var(--prov-tint, var(--accent-tint)); }
 .ini { line-height: 1; letter-spacing: 0; white-space: nowrap; color: var(--ini-fg, inherit); background: var(--ini-bg, transparent); }
 .agent-avatar .ini, .worker-avatar .ini { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-width: 100%; height: 100%; border-radius: inherit; }
 .worker-avatar .ini { letter-spacing: -0.5px; }
@@ -143,7 +143,7 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .agent-list .agent > .status { grid-area: 1 / 3; }
 .agent-list .agent > .icon-btn { grid-area: 1 / 4; }
 .agent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
-.agent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-left: -5px; font-size: 11px; color: var(--muted); min-width: 0; }
+.agent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-left: -5px; min-height: 19px; font-size: 11px; color: var(--muted); min-width: 0; }
 .chip { padding: 0 5px; gap: 3px; font-size: 11px; line-height: 17px; color: var(--muted); background: transparent; border-color: transparent; border-radius: 4px; min-width: 0; }
 /* 긴 모델 이름은 말줄임하고 추론 강도 칩은 줄이지 않는다(이름 전체는 툴팁·메뉴) */
 .agent-meta .chip { flex: none; white-space: nowrap; }
@@ -156,7 +156,6 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 /* 종속 연결선: 부모 아바타 중심에서 내려와 자식 아바타 왼쪽으로 잇는다(조상 단계마다 세로선) */
 .tg { position: absolute; top: -2px; width: 0; border-left: 1px solid var(--faint); pointer-events: none; }
 .tg.h { top: 50%; bottom: auto; left: 3px; width: 7px; height: 0; border-left: 0; border-top: 1px solid var(--faint); }
-.agent.sub.selected { border-left-color: var(--accent); }
 .agent.sub .agent-avatar { width: 26px; height: 26px; letter-spacing: -0.5px; border: 1px solid transparent; }
 .chip.ro { white-space: nowrap; cursor: inherit; display: inline-flex; align-items: center; border: 1px solid transparent; }
 .agent.sub .sub-gap { flex: none; width: 25px; visibility: hidden; }
@@ -446,11 +445,11 @@ button.danger.solid:hover:not(:disabled) { filter: brightness(1.1); }
 .account-name { flex: 1 1 90px; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .account-name em { color: var(--ok); background: var(--ok-tint); font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 9px; flex: none; }
 .account-name small.warn { color: var(--warn); font-size: 11px; flex: none; }
-.account-usage { display: grid; grid-template-columns: repeat(2, 152px); align-content: center; flex: none; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
+.account-usage { display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: center; flex: 0 1 auto; max-width: 310px; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
 /* 칩은 AI·구간 수와 무관하게 같은 폭·높이. 긴 이름은 이름 칸 안에서 줄바꿈한다(전체 이름은 툴팁) */
 .usage-chip .usage-label { width: 62px; grid-template-columns: minmax(0, 1fr); }
 .usage-chip .usage-label-text { overflow-wrap: anywhere; }
-.usage-chip { display: inline-flex; gap: 3px; align-items: center; box-sizing: border-box; height: 30px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); }
+.usage-chip { display: inline-flex; flex: none; width: 152px; gap: 3px; align-items: center; box-sizing: border-box; height: 30px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); }
 .usage-chip b { width: 32px; text-align: right; }
 .chip-reset { flex: none; display: inline-flex; align-items: center; gap: 2px; width: 40px; justify-content: flex-start; }
 .usage-chip b { color: var(--text); font-size: 12px; }
@@ -608,7 +607,7 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 
 .agent-avatar.pick { cursor: pointer; padding: 0; }
 .agent-avatar.pick:hover:not(:disabled) { background: var(--panel2); border-color: transparent; box-shadow: 0 0 0 2px var(--accent-ring-strong); }
-.agent.selected .agent-avatar.pick:hover:not(:disabled) { background: var(--accent-tint); }
+.agent.selected .agent-avatar.pick:hover:not(:disabled) { background: var(--prov-tint, var(--accent-tint)); }
 .color-pop { width: 256px; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
 .color-sec { display: flex; flex-direction: column; gap: 6px; }
 .color-title { font-size: 11px; color: var(--muted); }

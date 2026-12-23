@@ -242,16 +242,16 @@ describe('Antigravity 모델·추론 강도: 화면에 보이는 값과 agy에 �
   }
   const sent = (s: FakeAcpServer) => s.requests('session/set_model').map((r) => r.params.modelId)
 
-  it('고른 적이 없으면 아무것도 보내지 않고 agy가 알려 준 모델·강도를 보인다', async () => {
+  it('고른 값도 실행한 값도 없으면 목록의 첫 모델과 기본 강도를 보이고 그대로 적용한다', async () => {
     const { mgr, project, servers, store } = setup()
     mgr.setAntigravityModels(MODELS)
     const id = mgr.create(project, '', 'antigravity')
-    expect(shown(mgr, project)).toEqual(['', ''])
+    expect(shown(mgr, project)).toEqual(['gemini-4-neon', 'high'])
     await vi.waitFor(() => expect(servers).toHaveLength(1))
     servers[0].handlers['session/new'] = () => ({ sessionId: 'sess-1', models: { currentModelId: 'gemini-3.1-pro-low', availableModels: [] } })
     await started(servers)
-    await vi.waitFor(() => expect(shown(mgr, project)).toEqual(['gemini-3.1-pro', 'low']))
-    expect(sent(servers[0])).toEqual([])
+    await vi.waitFor(() => expect(sent(servers[0])).toEqual(['gemini-4-neon-high']))
+    expect(shown(mgr, project)).toEqual(['gemini-4-neon', 'high'])
     expect(servers[0].requests('session/set_config_option')).toEqual([])
     expect(store.findAgent(id)?.agent.modelSetting).toBeUndefined()
     mgr.shutdown()
@@ -542,6 +542,35 @@ describe('Antigravity 서브에이전트', () => {
     expect(mgr.metas(project)[0].subagents[0].status).toBe('running')
     servers[0].release('session/prompt', { stopReason: 'end_turn' })
     await vi.waitFor(() => expect(mgr.metas(project)[0].subagents[0].status).toBe('completed'))
+    mgr.shutdown()
+  })
+})
+
+describe('Antigravity 서브에이전트 모델·추론 강도', () => {
+  it('기록 파일의 모델이 서브·중첩 서브의 SubagentMeta에 계열과 강도로 담긴다(강도 없는 모델은 강도 없음)', async () => {
+    const { mgr, project, servers, dir } = setup()
+    const id = mgr.create(project, '', 'antigravity')
+    await started(servers)
+    servers[0].hold.add('session/prompt')
+    mgr.send(id, '일해')
+    await vi.waitFor(() => expect(servers[0].requests('session/prompt')).toHaveLength(1))
+    const write = (conv: string, file: string, value: unknown): void => {
+      const p = path.join(dir, 'agy', 'g1', '.gemini', 'antigravity-cli', 'brain', conv, '.system_generated', file)
+      fs.mkdirSync(path.dirname(p), { recursive: true })
+      fs.writeFileSync(p, JSON.stringify(value) + '\n')
+    }
+    const child = (parent: string, name: string, model: string): void => {
+      write(parent, `subagents/${name}.json`, { subagentDescriptor: { typeName: 'self', role: name } })
+      write(name, 'logs/transcript.jsonl', { type: 'PLANNER_RESPONSE', content: '답', model })
+    }
+    child('sess-1', 's1', 'gemini-4-neon-low')
+    child('s1', 's2', 'claude-opus-5-5-thinking')
+    servers[0].release('session/prompt', { stopReason: 'end_turn' })
+    await vi.waitFor(() => expect(mgr.metas(project)[0].subagents).toHaveLength(2))
+    const [s1, s2] = mgr.metas(project)[0].subagents
+    expect(s1).toMatchObject({ id: 's1', model: 'gemini-4-neon', effort: 'low' })
+    expect(s2).toMatchObject({ id: 's2', model: 'claude-opus-5-5-thinking', parentId: 's1' })
+    expect(s2.effort).toBeUndefined()
     mgr.shutdown()
   })
 })

@@ -1238,8 +1238,8 @@ export class AgentManager {
     this.prepareAgySession(loc, account)
     agent.lastAccountId = account.id
     const rpc = this.connectAgy(account, project)
-    // 고른 적이 없으면 아무것도 보내지 않고 agy의 값(init)을 보인다
-    const sel = agent.modelSetting === undefined && agent.effortSetting === undefined ? { model: '', effort: '' } : agySelection(agent, this.antigravityModels)
+    // 화면에 보인 값(agySelection)을 그대로 적용한다
+    const sel = agySelection(agent, this.antigravityModels)
     const q = new AntigravityQuery(
       rpc,
       { cwd: project, brainDir: path.join(account.configDir, '.gemini', 'antigravity-cli', 'brain'), resumeSessionId: agent.sessionId, model: sel.model, effort: sel.effort, permission: agent.permissionSetting, mcpUrl: () => this.hub.urlFor(agent.id) },

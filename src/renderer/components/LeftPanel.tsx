@@ -31,16 +31,16 @@ const toInput = (ms: number | undefined): string => {
 const KIND_ICON = Object.fromEntries(LOG_KINDS.map((k) => [k.kind, k])) as Record<ActivityKind, (typeof LOG_KINDS)[number]>
 const cap = (s: string): string => s[0].toUpperCase() + s.slice(1)
 
-/** 모델 칩 표시: 둘 다 버전까지. Claude는 별칭의 실제 모델 id에서(Opus 5.5), Codex는 model/list의 표시 이름(모르면 id, 아직 목록이 없으면 '기본') */
+/** 모델 칩 표시: 둘 다 버전까지. Claude는 별칭의 실제 모델 id에서(Opus 5.5), Codex·Antigravity는 목록의 표시 이름(모르면 id. 목록이 없으면 Codex는 '기본', Antigravity는 빈 문자열로 칩을 숨긴다) */
 function modelName(a: Pick<AgentMeta, 'provider' | 'model'>, snap: Pick<Snapshot, 'codexModels' | 'claudeModels' | 'antigravityModels'>, id: string): string {
   if (a.provider === 'claude') return claudeChoiceName(id, snap.claudeModels, a.model)
-  if (a.provider === 'antigravity') return snap.antigravityModels.find((m) => m.id === id)?.name ?? (id || '기본')
+  if (a.provider === 'antigravity') return snap.antigravityModels.find((m) => m.id === id)?.name ?? id
   return snap.codexModels.find((m) => m.id === id)?.name ?? (id || '기본')
 }
 
-/** 서브에이전트가 쓰는 모델 칩: 실행에서 확인한 모델 id를 같은 형식으로 */
+/** 서브에이전트가 쓰는 모델 칩: 실행에서 확인한 모델 id를 같은 형식으로(아직 모르면 빈 문자열로 칩을 숨긴다) */
 function subModelName(a: Pick<AgentMeta, 'provider'>, snap: Pick<Snapshot, 'codexModels' | 'antigravityModels'>, model: string | undefined): string {
-  if (!model) return '—'
+  if (!model) return ''
   if (a.provider === 'antigravity') {
     const family = splitAgyModel(model, snap.antigravityModels).model
     return snap.antigravityModels.find((m) => m.id === family)?.name ?? family
@@ -141,7 +141,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
               onPointerDown={(e) => drag.start(e, a.id)}
               onClick={() => { if (!drag.wasDragged()) onSelect(a.id) }}
             >
-              <button className="agent-avatar pick" data-pop-trigger title="배지 색" aria-label="배지 색" onClick={(e) => open(e, 'color', a.id)}><Initials name={a.name} /></button>
+              <button className="agent-avatar pick" data-pop-trigger title="배지 색" aria-label="배지 색" onClick={(e) => open(e, 'color', a.id)}><Initials name={a.name} colors={{ fg: a.avatarFg, bg: a.avatarBg }} /></button>
               <span className="agent-info">
                 {editingId === a.id ? (
                   <input
@@ -161,15 +161,24 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                   </span>
                 )}
                 <span className="agent-meta">
-                  <button className="chip model" data-pop-trigger title={`모델: ${modelName(a, snap, a.modelSetting)} (다음 실행부터 적용)`} onClick={(e) => open(e, 'model', a.id)}>
-                    <span>{modelName(a, snap, a.modelSetting)}</span><Icon name="down" size={10} />
-                  </button>
+                  {(() => {
+                    const label = modelName(a, snap, a.modelSetting)
+                    return label ? (
+                      <button className="chip model" data-pop-trigger title={`모델: ${label} (다음 실행부터 적용)`} onClick={(e) => open(e, 'model', a.id)}>
+                        <span>{label}</span><Icon name="down" size={10} />
+                      </button>
+                    ) : null
+                  })()}
                   {effortChoices(a, snap).length > 0 ? (
-                    <button className="chip" data-pop-trigger title="추론 강도 (다음 실행부터 적용)" onClick={(e) => open(e, 'effort', a.id)}>
-                      {a.effortSetting || '기본'}<Icon name="down" size={10} />
-                    </button>
+                    (a.effortSetting || a.provider !== 'antigravity') && (
+                      <button className="chip" data-pop-trigger title="추론 강도 (다음 실행부터 적용)" onClick={(e) => open(e, 'effort', a.id)}>
+                        {a.effortSetting || '기본'}<Icon name="down" size={10} />
+                      </button>
+                    )
                   ) : (
-                    <span className="chip ro" title="추론 강도">{a.effortSetting || '기본'}</span>
+                    (a.effortSetting || a.provider !== 'antigravity') && (
+                      <span className="chip ro" title="추론 강도">{a.effortSetting || '기본'}</span>
+                    )
                   )}
                 </span>
               </span>
@@ -186,7 +195,10 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                 <Icon name="trash" size={13} />
               </button>
             </li>
-            {(() => { const rows = subagentTree(a.subagents); return rows.map(({ sub: s, depth }, i) => { const d = Math.min(depth, 4); return (
+            {(() => { const rows = subagentTree(a.subagents); return rows.map(({ sub: s, depth }, i) => { const d = Math.min(depth, 4)
+              const model = subModelName(a, snap, s.model)
+              const effort = s.effort ?? (a.provider === 'antigravity' && s.model ? splitAgyModel(s.model, snap.antigravityModels).effort : undefined)
+              return (
               <li key={s.id} className={`agent sub ${a.provider}${s.id === selectedId ? ' selected' : ''}${a.id === dragId ? ' dragging' : ''}`} style={{ marginLeft: d * 20 + 22 }} title={s.type ? `${s.description} (${s.type})` : s.description} onClick={() => onSelect(s.id)}>
                 {Array.from({ length: d + 1 }, (_, k) => {
                   const own = k === d
@@ -202,8 +214,8 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
                 <span className="agent-info">
                   <span className="agent-name"><ProviderMark provider={a.provider} size={13} />{subagentName(s)}</span>
                   <span className="agent-meta">
-                    <span className="chip ro model" title={`모델: ${subModelName(a, snap, s.model)}`}>{subModelName(a, snap, s.model)}</span>
-                    <span className="chip ro" title="추론 강도">{s.effort ?? (a.provider === 'antigravity' && s.model ? splitAgyModel(s.model, snap.antigravityModels).effort : undefined) ?? '—'}</span>
+                    {model && <span className="chip ro model" title={`모델: ${model}`}>{model}</span>}
+                    {effort && <span className="chip ro" title="추론 강도">{effort}</span>}
                   </span>
                 </span>
                 <span className={`status ${statusView(s.status === 'running' ? 'running' : 'idle').tone}`}>{statusView(s.status === 'running' ? 'running' : 'idle').label}</span>
@@ -315,7 +327,7 @@ export function LeftPanel({ snap, selectedId, onSelect }: Props) {
             )
           })}
           <div className="color-foot">
-            <span className="color-preview"><Initials name={popAgent.name} /></span>
+            <span className="color-preview"><Initials name={popAgent.name} colors={{ fg: popAgent.avatarFg, bg: popAgent.avatarBg }} /></span>
             <button disabled={!popAgent.avatarFg && !popAgent.avatarBg} onClick={() => run(api.updateAgent(popAgent.id, { avatarFg: null, avatarBg: null }))}>기본값</button>
           </div>
         </Popover>
