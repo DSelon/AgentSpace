@@ -2,7 +2,7 @@ import { defaultPermissionOf } from '../../shared/providers'
 import type { AgentRecord } from '../store'
 
 /** Codex·agy에 연결할 때 알리는 앱 버전 */
-export const CLIENT_VERSION = '1.7.0'
+export const CLIENT_VERSION = '1.8.0'
 
 /** 고른 값이 허용 목록에 없으면 던진다(null=기본값으로 되돌림, undefined=그대로는 통과) */
 export function assertAllowed(value: string | null | undefined, allowed: readonly string[], label: string): void {
