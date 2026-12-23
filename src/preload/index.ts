@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { API_METHODS, EVENT_CHANNEL, type Api, type PushEvent } from '../shared/types'
+import { API_METHODS, EVENT_CHANNEL, type Api } from '../shared/api'
+import type { PushEvent } from '../shared/types'
 
 const invoke = Object.fromEntries(
   API_METHODS.map((method) => [method, (...args: unknown[]) => ipcRenderer.invoke(method, ...args)])

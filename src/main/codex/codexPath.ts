@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import { toUnpackedPath } from './claudePath'
+import { toUnpackedPath } from '../claude/claudePath'
 
 /** @openai/codex 플랫폼 패키지의 대상 triple(패키지 안 vendor 폴더 이름) */
 const TRIPLES: Record<string, string> = {

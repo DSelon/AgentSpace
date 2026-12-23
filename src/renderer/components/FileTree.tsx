@@ -1,17 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
-import type { Actor, AgentMeta, FileMark, FileNode, Provider } from '../../shared/types'
-import { actorKey, actorLabel, EXTERNAL_ACTOR } from '../../core/actor'
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
 import { stripIpcError } from '../../core/ipcError'
-import { promptSender } from '../../core/promptSender'
-import { formatAgo, formatWhen } from '../format'
-import { lastMarkRows, latestMarkUnder } from '../treeMarks'
+import type { AgentMeta, FileMark, FileNode } from '../../shared/types'
 import { tabPickChanged, visibleActiveRel } from '../treeActive'
-import { graftLazy, pendingLazy } from '../treeGraft'
+import { lastMarkRows, latestMarkUnder } from '../treeMarks'
 import { useDialogs } from './Dialogs'
 import { Icon, type IconName } from './Icons'
-import { Initials } from './Initials'
 import { Popover } from './Popover'
-import { Tip, type TipLine } from './Tooltip'
+import { LastCell, WorkCell } from './tree/MarkCells'
+import { NameInput } from './tree/NameInput'
+import { useTreeData } from './tree/useTreeData'
 
 interface Props {
   agents: AgentMeta[]
@@ -48,48 +45,10 @@ const underPath = (r: string, rel: string): boolean => r === rel || r.startsWith
 const errText = (e: unknown): string => stripIpcError((e as Error).message)
 /** 다른 선택 항목의 하위에 있는 항목은 뺀다(상위만 처리하면 하위도 함께 처리되므로) */
 const topLevel = (rels: string[]): string[] => rels.filter((r) => !rels.some((o) => o !== r && underPath(r, o)))
-/** 한 행에 겹쳐 보여줄 초상화 최대 개수 */
-const STACK_MAX = 3
 const DIRTY_MSG = '저장하지 않은 변경이 있는 파일이 열려 있습니다. 저장한 뒤 다시 시도하세요.'
 
-/** 트리 안에서 이름을 입력하는 칸. Enter 확정, Esc·바깥 클릭 취소 */
-function NameInput({ initial, isDir, onSubmit, onCancel }: { initial: string; isDir: boolean; onSubmit(name: string): void; onCancel(): void }) {
-  const ref = useRef<HTMLInputElement>(null)
-  const done = useRef(false)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.focus()
-    const dot = isDir ? -1 : initial.lastIndexOf('.')
-    el.setSelectionRange(0, dot > 0 ? dot : initial.length)
-  }, [initial, isDir])
-  const finish = (fn: () => void): void => {
-    if (done.current) return
-    done.current = true
-    fn()
-  }
-  return (
-    <input
-      ref={ref}
-      className="tree-input"
-      defaultValue={initial}
-      spellCheck={false}
-      onClick={(e) => e.stopPropagation()}
-      onContextMenu={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') finish(() => onSubmit(e.currentTarget.value))
-        else if (e.key === 'Escape') finish(onCancel)
-      }}
-      onBlur={() => finish(onCancel)}
-    />
-  )
-}
-
+/** 오른쪽 파일 디렉토리: 선택(Ctrl·Shift), 우클릭 메뉴, 끌어서 이동, 이름 입력. 행의 작업·수정 칸은 tree/MarkCells */
 export function FileTree({ agents, marks, version, now, activeRel, showSelection, tabPickSeq, hasProject, onOpen, hasDirtyUnder, onMoved, onRemoved }: Props) {
-  const [baseTree, setTree] = useState<FileNode[]>([])
-  /** 펼쳐서 읽은 지연 폴더(node_modules·.git 등)의 내용 */
-  const [lazyKids, setLazyKids] = useState<Record<string, FileNode[]>>({})
-  const loadingLazy = useRef(new Set<string>())
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<Menu>()
   const [edit, setEdit] = useState<Edit>()
@@ -103,33 +62,7 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
   const visible: string[] = [] // 보이는 행 순서(렌더 중 채움, Shift 범위 선택용)
   const { notify, ask } = useDialogs()
 
-  useEffect(() => {
-    if (!hasProject) {
-      setTree([])
-      setLazyKids({})
-      return
-    }
-    void window.api.fileTree().then((t) => {
-      setTree(t)
-      // 구조가 바뀌었을 수 있으니 이미 읽은 지연 폴더도 다시 읽는다(그동안은 이전 내용을 보여 준다)
-      for (const rel of Object.keys(lazyRef.current)) void window.api.fileChildren(rel).then((kids) => setLazyKids((prev) => (rel in prev ? { ...prev, [rel]: kids } : prev)))
-    })
-  }, [version, hasProject])
-
-  const lazyRef = useRef(lazyKids)
-  lazyRef.current = lazyKids
-  const tree = useMemo(() => graftLazy(baseTree, lazyKids), [baseTree, lazyKids])
-  // 펼친 지연 폴더는 처음 펼칠 때 내용을 읽는다
-  useEffect(() => {
-    for (const rel of pendingLazy(tree, expanded, lazyKids)) {
-      if (loadingLazy.current.has(rel)) continue
-      loadingLazy.current.add(rel)
-      void window.api
-        .fileChildren(rel)
-        .then((kids) => setLazyKids((prev) => ({ ...prev, [rel]: kids })))
-        .finally(() => loadingLazy.current.delete(rel))
-    }
-  }, [tree, expanded, lazyKids])
+  const tree = useTreeData(hasProject, version, expanded)
 
   useEffect(() => setClearedActive(false), [activeRel])
   const seenTabPick = useRef(tabPickSeq)
@@ -281,60 +214,6 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
   // ---------- 표시 ----------
 
   const lastRows = lastMarkRows(tree, expanded, marks)
-  /** 에이전트 이름의 제공자(서브에이전트는 부모 이름으로 찾는다). 지워진 에이전트는 모른다 */
-  const providerOf = (name: string | undefined): Provider | undefined => agents.find((a) => a.name === name)?.provider
-  // 작업 열: 작업 중(깜빡임) + 마지막 작업 위치(정적). 같은 에이전트는 한 번만 표시
-  const renderWork = (rel: string, workers: Actor[]): { avatars: ReactNode; tip: TipLine[] } => {
-    const lasts = (lastRows.get(rel) ?? []).filter((e) => !workers.some((w) => actorKey(w) === actorKey(e)))
-    const all = [
-      ...workers.map((w) => <span key={actorKey(w)} className="worker-avatar working"><Initials name={w.sub ?? w.agentName} colorOf={w.agentName} /></span>),
-      ...lasts.map((e) => <span key={actorKey(e)} className="worker-avatar last"><Initials name={e.sub ?? e.agentName} colorOf={e.agentName} /></span>)
-    ]
-    // 여럿이면 왼쪽으로 일부 겹쳐 쌓는다(겹침은 CSS .avatar-stack). 최대 STACK_MAX개, 넘으면 마지막 칸을 '+개수'로
-    const shown = all.length > STACK_MAX ? all.slice(0, STACK_MAX - 1) : all
-    const avatars = all.length === 0 ? null : (
-      <span className="avatar-stack">
-        {shown}
-        {all.length > STACK_MAX && <span className="worker-avatar more">+{all.length - STACK_MAX + 1}</span>}
-      </span>
-    )
-    const tip: TipLine[] = [
-      ...workers.map((w) => ({ title: actorLabel(w), provider: providerOf(w.agentName), sub: '작업 중' })),
-      ...lasts.map((e) => ({ title: actorLabel(e), provider: providerOf(e.agentName), sub: `마지막 작업 · ${formatWhen(e.at)}${e.rel === rel ? '' : ` · ${e.rel}`}` }))
-    ]
-    return { avatars, tip }
-  }
-
-  /** 오른쪽 '수정' 칸: 마지막 수정 시각과 수정자(파일·폴더 공통) */
-  const lastCell = (mark: FileMark | undefined): ReactNode => {
-    const hasLast = mark?.lastBy !== undefined && mark.lastAt !== undefined
-    return (
-      <Tip
-        className="tree-right"
-        lines={hasLast ? [{ title: mark.lastBy === EXTERNAL_ACTOR ? '에이전트 밖에서 수정됨' : actorLabel({ agentName: mark.lastBy!, sub: mark.lastSub }), provider: mark.lastBy === EXTERNAL_ACTOR ? undefined : providerOf(mark.lastBy), sub: `수정 · ${formatWhen(mark.lastAt!)}` }] : []}
-      >
-        {hasLast && (
-          <>
-            <span className="ago">{formatAgo(mark.lastAt!, now)}</span>
-            {mark.lastBy === EXTERNAL_ACTOR ? (
-              <span className="worker-avatar solid"><Icon name="user" size={12} /></span>
-            ) : (
-              (() => {
-                // 서브에이전트는 목록(이번 실행)에 아직 있어야 '있음'. 끝나서 지워졌으면 저장된 이름·부모로만 표시(흐리게)
-                const found = agents.some((a) => a.name === mark.lastBy && (mark.lastSub === undefined || a.subagents.some((s) => promptSender(s, '서브에이전트') === mark.lastSub)))
-                return (
-                  <span className={found ? 'worker-avatar solid' : 'worker-avatar solid gone'}>
-                    <Initials name={mark.lastSub ?? mark.lastBy!} colorOf={mark.lastBy} />
-                  </span>
-                )
-              })()
-            )}
-          </>
-        )}
-      </Tip>
-    )
-  }
-
   let rowNo = 0 // 보이는 행 순서(줄무늬용)
   const stripe = (): string => (rowNo++ % 2 ? ' alt' : '')
   const newRow = (parent: string, depth: number): ReactNode =>
@@ -369,32 +248,30 @@ export function FileTree({ agents, marks, version, now, activeRel, showSelection
     if (n.isDir) {
       const open = expanded.has(n.rel)
       const dirMark = marks[n.rel]
-      const dirWork = renderWork(n.rel, dirMark?.workers ?? [])
       return (
         <div key={n.rel}>
           <div className={`tree-row dir${ctx}${dropDir === n.rel ? ' drop' : ''}${stripe()}`} style={indent} {...drag} onDragOver={(e) => dragOver(e, n.rel)} onDrop={(e) => drop(e, n.rel)} onClick={(e) => { if (!select(e, n.rel)) { toggle(n.rel); setClearedActive(true) } }} onContextMenu={(e) => openMenu(e, n)}>
-            <Tip className="tree-left" lines={dirWork.tip}>{dirWork.avatars}</Tip>
+            <WorkCell rel={n.rel} workers={dirMark?.workers ?? []} lasts={lastRows.get(n.rel) ?? []} agents={agents} />
             <span className="tree-name">
               <span className={open ? 'caret open' : 'caret'}><Icon name="chevron" size={11} /></span>
               <Icon name="folder" size={13} />
               {nameCell(n)}
             </span>
-            {lastCell(open ? dirMark : latestMarkUnder(n, marks) ?? dirMark)}
+            <LastCell mark={open ? dirMark : latestMarkUnder(n, marks) ?? dirMark} now={now} agents={agents} />
           </div>
           {open && renderNodes(n.children ?? [], depth + 1, n.rel)}
         </div>
       )
     }
     const mark = marks[n.rel]
-    const fileWork = renderWork(n.rel, mark?.workers ?? [])
     return (
       <div key={n.rel} className={`${n.rel === visibleActiveRel(activeRel, clearedActive) ? 'tree-row active' : 'tree-row'}${ctx}${stripe()}`} style={indent} {...drag} onDragOver={(e) => e.stopPropagation()} onClick={(e) => { if (!select(e, n.rel)) { setClearedActive(false); onOpen(n.rel) } }} onContextMenu={(e) => openMenu(e, n)} title={n.rel}>
-        <Tip className="tree-left" lines={fileWork.tip}>{fileWork.avatars}</Tip>
+        <WorkCell rel={n.rel} workers={mark?.workers ?? []} lasts={lastRows.get(n.rel) ?? []} agents={agents} />
         <span className="tree-name">
           <Icon name="file" size={13} />
           {nameCell(n)}
         </span>
-        {lastCell(mark)}
+        <LastCell mark={mark} now={now} agents={agents} />
       </div>
     )
   }

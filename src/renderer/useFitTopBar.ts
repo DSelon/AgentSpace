@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, type RefObject } from 'react'
 
-/** 단계: 1 초기화 시각, 2 게이지 막대, 3 한도에 가까운 두 구간만, 4 가장 가까운 한 구간만 (styles.css의 data-fit) */
+/** 단계: 1 초기화 시각, 2 게이지 막대, 3 한도에 가까운 두 구간만, 4 가장 가까운 한 구간만 (styles/topbar.css의 data-fit) */
 const MAX_LEVEL = 4
 
 function fits(header: HTMLElement): boolean {

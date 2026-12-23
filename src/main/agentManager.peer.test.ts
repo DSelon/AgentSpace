@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, PROVIDERS, PROVIDER_LABEL, type Provider } from '../shared/types'
+import { PROVIDERS, PROVIDER_LABEL } from '../shared/providers'
+import { DEFAULT_SETTINGS, type Provider } from '../shared/types'
 import type { InputStream } from '../core/inputStream'
 
 /** 가짜 Claude 세션: 받은 입력을 쌓고, finish()로 턴의 result를 낸다 */

@@ -1,0 +1,26 @@
+/* 앱 전체 배치: 좌·중·우(상·중·하) 영역, 크기 조절 손잡이, 가운데 창의 겹친 탭 내용 */
+.app { display: flex; flex-direction: column; height: 100%; }
+.body { flex: 1; display: grid; min-height: 0; position: relative; }
+.body.vertical { grid-template-columns: minmax(0, 1fr); }
+.resizer { position: absolute; z-index: 5; touch-action: none; }
+body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-select: none; }
+body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-select: none; }
+.resizer.col { top: 0; bottom: 0; width: 6px; cursor: col-resize; }
+.resizer.row { left: 0; right: 0; height: 6px; padding: 0; cursor: row-resize; } /* 일반 .row(flex·padding)와 클래스가 겹쳐 핸들이 10px로 커지던 것을 6px로 고정. 핸들은 App에서 옆 패널 쪽에 둬 가운데 영역의 스크롤바를 덮지 않는다 */
+.resizer::after { content: ''; position: absolute; background: var(--accent); opacity: 0; transition: opacity 0.12s; }
+.resizer.col::after { left: 2px; right: 2px; top: 0; bottom: 0; }
+.resizer.row::after { top: 2px; bottom: 2px; left: 0; right: 0; }
+.resizer:hover::after, .resizer:active::after { opacity: 0.7; }
+.left, .right { background: var(--panel); display: flex; min-height: 0; }
+.left { flex-direction: column; }
+.right { flex-direction: column; }
+.horizontal .left { border-right: 1px solid var(--border); }
+.horizontal .right { border-left: 1px solid var(--border); }
+.vertical .left { flex-direction: row; border-bottom: 1px solid var(--border); }
+.vertical .right { border-top: 1px solid var(--border); }
+.row { display: flex; gap: 6px; padding: 0 12px 10px; }
+.row button { flex: 1; justify-content: center; }
+.center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pane { flex: 1; min-height: 0; background: var(--bg); position: relative; }
+.layer { position: absolute; inset: 0; }
+.layer.off { visibility: hidden; pointer-events: none; }

@@ -76,10 +76,5 @@ export function isAgyInstalled(): boolean {
   return resolveAgy() !== undefined
 }
 
-/** 캐시를 비운다(테스트와 설치 확인 재시도용) */
-export function resetAgyCache(): void {
-  cached = undefined
-}
-
 /** agy가 없을 때 사용자에게 보이는 안내(계정 추가·에이전트 생성에서 같은 문구) */
 export const AGY_MISSING_MESSAGE = '설치 필요: Antigravity CLI(agy)를 설치하세요.'

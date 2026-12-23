@@ -1,0 +1,22 @@
+/* 가운데 위 탭 두 줄(대화, 파일) */
+/* 탭 2줄: 위=열린 에이전트 대화, 아래=열린 파일. 둘 중 마지막으로 고른 줄의 탭이 아래 창에 표시된다. */
+.tabs { display: flex; flex-direction: column; background: var(--panel); border-bottom: 1px solid var(--border); flex: none; }
+.tab-row { display: flex; align-items: stretch; height: 33px; overflow-x: auto; overflow-y: hidden; }
+.tab-row + .tab-row { border-top: 1px solid var(--border-faint); }
+.tab-row::-webkit-scrollbar { height: 4px; }
+.tab-kind { flex: none; width: 34px; display: flex; align-items: center; justify-content: center; color: var(--faint); border-right: 1px solid var(--border-faint); }
+.tab { display: flex; align-items: center; gap: 6px; flex: none; max-width: 220px; padding: 0 6px 0 12px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; border-right: 1px solid var(--border-faint); user-select: none; }
+.tab.dragging { opacity: 0.55; }
+.tab:hover { background: var(--hover); color: var(--text); }
+.tab.current, .tab.current:hover { color: var(--text); background: var(--bg); border-bottom-color: var(--accent); font-weight: 600; }
+.tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab .icon { color: var(--faint); }
+.tab.current .icon { color: var(--accent); }
+.tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
+.tab-status { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.tab-status.rest { background: var(--err); }
+.tab-status.work { background: var(--ok); }
+.tab-status.wait { background: var(--warn); }
+.tab-close { padding: 2px; border-color: transparent; background: transparent; color: var(--faint); border-radius: 4px; }
+.tab-close:hover:not(:disabled) { background: var(--active); border-color: transparent; color: var(--text); }
+.tab-label { min-width: 0; }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8')
+const css = ['layout', 'agents', 'chat', 'composer'].map((f) => readFileSync(new URL(`./styles/${f}.css`, import.meta.url), 'utf8')).join('\n')
 
 describe('위아래 배치 크기 조정 핸들', () => {
   it('.row(flex·아래 여백 10px)와 클래스가 겹쳐도 6px 높이를 유지한다', () => {

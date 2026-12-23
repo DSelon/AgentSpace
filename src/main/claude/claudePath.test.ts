@@ -17,9 +17,9 @@ describe('toUnpackedPath', () => {
 
 describe('SDK query 호출', () => {
   it('query를 쓰는 모든 main 파일이 pathToClaudeCodeExecutable을 넘긴다(패키지 앱에서 asar 경로 실행 실패 방지)', () => {
-    const dir = path.dirname(fileURLToPath(import.meta.url))
-    const users = fs.readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && /\bquery\(/.test(fs.readFileSync(path.join(dir, f), 'utf8')))
-    expect(users.sort()).toEqual(['accountService.ts', 'agentManager.ts', 'commandService.ts'])
+    const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+    const users = fs.readdirSync(dir, { recursive: true }).map((f) => String(f).replaceAll('\\', '/')).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && /\bquery\(/.test(fs.readFileSync(path.join(dir, f), 'utf8')))
+    expect(users.sort()).toEqual(['accountService.ts', 'claude/adapter.ts', 'claude/commandService.ts'])
     for (const f of users) expect(fs.readFileSync(path.join(dir, f), 'utf8'), f).toMatch(/pathToClaudeCodeExecutable:\s*resolveClaudePath\(\)/)
   })
 })

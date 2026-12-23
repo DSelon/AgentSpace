@@ -1,0 +1,8 @@
+/* AI(Claude Code, Codex, Antigravity) 아이콘과 이름 앞 아이콘 간격 */
+.provider-icon.tint.claude { color: var(--claude); }
+.provider-icon.tint.codex { color: var(--codex); }
+.provider-icon.tint.antigravity { color: var(--antigravity); }
+.name-icon { flex: none; margin-right: 5px; vertical-align: -2px; }
+.tab .name-icon { margin-right: 0; }
+.detail-meta .name-icon, .log-agent .name-icon, .filter-opt .name-icon { margin-right: -2px; } /* 부모 flex gap(6px)이 이미 간격을 주므로 이중 간격을 없애고 이름에 4px로 붙인다 */
+.agent-name .name-icon, .tip-line .name-icon { vertical-align: 0; }

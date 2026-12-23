@@ -8,11 +8,10 @@ import { AwaitingTracker } from '../toolHooks'
 /** 메시지는 상시 프로세스 출력으로 차례로 처리되고, 함수 단계는 그 앞 메시지까지 처리된 시점에 실행된다. 스트림이 끝나면 프로세스가 끝난 것이다. */
 export type Step = unknown | (() => void | Promise<void>)
 
-/** 테스트가 닿는 AgentManager 내부. 서브에이전트 관리를 분리해도 AgentManager에 남는 것만 쓴다 */
+/** 테스트가 닿는 세션 관리(SessionRunner) 내부 */
 interface Inner {
   sessions: Map<string, unknown>
-  closeSession(id: string): void
-  setAwaiting(id: string, waiting: boolean): void
+  close(id: string): void
   pump(loc: unknown, s: unknown, awaiting: AwaitingTracker): Promise<void>
 }
 
@@ -59,11 +58,11 @@ export function fakeSession(opts: FakeSessionOptions = {}) {
   const ref: { mgr?: AgentManager } = {}
   const files = opts.files ? opts.files((p) => ref.mgr?.runningNames(p) ?? [], store as unknown as Store, { runningSubagents: (p) => ref.mgr?.runningSubagents(p) ?? [], subagentName: (a, s) => ref.mgr?.subagentName(a, s) }) : { clearAgent: vi.fn() }
   const mgr = (ref.mgr = new AgentManager(store as unknown as Store, { active: () => account } as never, files as never, notify))
-  const inner = mgr as unknown as Inner
+  const inner = mgr['runner'] as unknown as Inner
   /** 사용자 메시지 입력 스트림(beginTurn이 push) */
   const input = { end: vi.fn(), push: vi.fn() }
-  /** 승인·질문 대기 추적기. 실제처럼 setAwaiting에 연결한다. add는 PermissionRequest 훅 대신 테스트가 부른다 */
-  const awaiting = new AwaitingTracker((waiting) => inner.setAwaiting(agent.id, waiting))
+  /** 승인·질문 대기 추적기. 실제처럼 AgentState.setAwaiting에 연결한다. add는 PermissionRequest 훅 대신 테스트가 부른다 */
+  const awaiting = new AwaitingTracker((waiting) => mgr['state'].setAwaiting(agent.id, waiting))
 
   const run = async (steps: Step[]): Promise<void> => {
     async function* feed() {
@@ -93,7 +92,7 @@ export function fakeSession(opts: FakeSessionOptions = {}) {
     awaiting,
     run,
     pushed,
-    closeSession: (id: string) => inner.closeSession(id),
+    closeSession: (id: string) => inner.close(id),
     /** 상시 프로세스(세션)가 남아 있는지 */
     alive: () => inner.sessions.has(agent.id)
   }

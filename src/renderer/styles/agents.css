@@ -1,0 +1,82 @@
+/* 왼쪽 에이전트 목록: 생성 버튼, 행, 서브에이전트 연결선, 모델·강도 칩, 배지 색 팝업 */
+/* 에이전트 목록이 핵심(남는 공간 전부), 활동 로그는 작게 */
+.agents { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.agent-list, .log-list, .account-list { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
+.agent-list { padding: 0 8px 8px; }
+.agent { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; margin-bottom: 2px; border-radius: var(--radius); cursor: pointer; border-left: 3px solid transparent; }
+.agent:hover { background: var(--hover); }
+/* 에이전트 묶음(에이전트+서브에이전트) 사이의 희미한 구분선. 행 사이 여백(2px)에 그려 호버·선택 배경과 겹치지 않는다 */
+.agent:not(.sub) { position: relative; }
+.agent:not(.sub):not(:first-child)::before { content: ''; position: absolute; left: 6px; right: 6px; top: -2px; height: 1px; background: var(--border); opacity: 0.7; pointer-events: none; }
+.agent.claude { --prov: var(--claude); --prov-tint: var(--claude-tint); --agent-sel: var(--agent-claude-selected); background: var(--agent-claude); }
+.agent.codex { --prov: var(--codex); --prov-tint: var(--codex-tint); --agent-sel: var(--agent-codex-selected); background: var(--agent-codex); }
+.agent.antigravity { --prov: var(--antigravity); --prov-tint: var(--antigravity-tint); --agent-sel: var(--agent-antigravity-selected); background: var(--agent-antigravity); }
+.agent.claude:hover, .agent.codex:hover, .agent.antigravity:hover { background: var(--hover); }
+.agent.selected, .agent.claude.selected, .agent.codex.selected, .agent.antigravity.selected { background: var(--agent-sel, var(--select)); outline: 2px solid var(--prov, var(--accent)); outline-offset: -2px; }
+.agent { user-select: none; }
+.agent input { user-select: text; }
+.agent.dragging { cursor: grabbing; box-shadow: 0 0 0 1px var(--accent); }
+.agent-list:has(.dragging) .agent { cursor: grabbing; }
+.agent.selected .agent-avatar { color: var(--prov, var(--accent)); background: var(--prov-tint, var(--accent-tint)); }
+/* 1행: 이름·상태·삭제, 2행: 모델·강도 칩(상태·삭제 아래까지 써서 좁은 패널에서도 모델 이름이 잘리지 않는다) */
+.agent-list .agent { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; row-gap: 1px; }
+.agent-list .agent > .agent-avatar { grid-area: 1 / 1 / 3 / 2; }
+.agent-info { display: contents; }
+.agent-info > .agent-name, .agent-info > input { grid-area: 1 / 2; min-width: 0; }
+.agent-info > .agent-meta { grid-area: 2 / 2 / 3 / -1; }
+.agent-list .agent > .status { grid-area: 1 / 3; }
+.agent-list .agent > .icon-btn { grid-area: 1 / 4; }
+.agent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
+.agent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-left: -5px; min-height: 19px; font-size: 11px; color: var(--muted); min-width: 0; }
+.chip { padding: 0 5px; gap: 3px; font-size: 11px; line-height: 17px; color: var(--muted); background: transparent; border-color: transparent; border-radius: 4px; min-width: 0; }
+/* 긴 모델 이름은 말줄임하고 추론 강도 칩은 줄이지 않는다(이름 전체는 툴팁·메뉴) */
+.agent-meta .chip { flex: none; white-space: nowrap; }
+.agent-meta .chip.model { flex: 0 1 auto; max-width: 100%; white-space: normal; overflow-wrap: break-word; text-align: left; }
+.chip:hover:not(:disabled) { background: var(--active); border-color: transparent; color: var(--text); }
+.chip .icon { opacity: 0.6; }
+.agent input { flex: 1; min-width: 0; padding: 3px 6px; }
+.agent .icon-btn, .project-opt .icon-btn { opacity: 0; }
+.agent.sub { position: relative; column-gap: 6px; border-left-color: transparent; }
+/* 종속 연결선: 부모 아바타 중심에서 내려와 자식 아바타 왼쪽으로 잇는다(조상 단계마다 세로선) */
+.tg { position: absolute; top: -2px; width: 0; border-left: 1px solid var(--faint); pointer-events: none; }
+.tg.h { top: 50%; bottom: auto; left: 3px; width: 7px; height: 0; border-left: 0; border-top: 1px solid var(--faint); }
+.agent.sub .agent-avatar { width: 26px; height: 26px; letter-spacing: -0.5px; border: 1px solid transparent; }
+.chip.ro { white-space: nowrap; cursor: inherit; display: inline-flex; align-items: center; border: 1px solid transparent; }
+.agent.sub .sub-gap { flex: none; width: 25px; visibility: hidden; }
+.agent:hover .icon-btn, .agent.selected .icon-btn, .project-opt:hover .icon-btn, .project-opt.on .icon-btn { opacity: 1; }
+/* 에이전트 생성 버튼 3개: Claude Code, Codex, Antigravity */
+.create-row { gap: 4px; container-type: inline-size; }
+.create-row button.create { position: relative; flex: 1 1 0; justify-content: center; gap: 4px; padding-left: 2px; padding-right: 2px; min-width: 0; white-space: nowrap; font-size: 12px; font-weight: 600; } /* 3개가 좁은 좌측 패널에 함께 들어간다 */
+.create-row button.create.claude { background: var(--claude-bg); border-color: var(--claude-bg); }
+.create-row button.create.claude:hover:not(:disabled) { background: var(--claude-bg-hover); border-color: var(--claude-bg-hover); }
+.create-row button.create.codex { background: var(--codex-bg); border-color: var(--codex-bg); }
+.create-row button.create.codex:hover:not(:disabled) { background: var(--codex-bg-hover); border-color: var(--codex-bg-hover); }
+.create-row button.create.antigravity { background: var(--antigravity-bg); border-color: var(--antigravity-bg); }
+.create-row button.create.antigravity:hover:not(:disabled) { background: var(--antigravity-bg-hover); border-color: var(--antigravity-bg-hover); }
+.create-row button.create:disabled { opacity: 0.5; }
+/* agy가 없으면 Antigravity 생성 버튼에 경고 표시를 붙이고 색을 낮춘다(눌러도 설치 필요 안내가 뜬다) */
+.create-row button.create.needs-install { opacity: 0.75; }
+.create-row button.create .install-flag { position: absolute; top: 0; right: 0; width: 10px; height: 10px; color: var(--warn); background: var(--panel); border-radius: 50%; } /* 버튼 폭을 차지하지 않게 모서리에 얹는다 */
+/* 좁으면 세 버튼 모두 아이콘만(이름은 title·aria-label) */
+@container (max-width: 284px) {
+  .create-label { display: none; }
+}
+.agent-avatar.pick { cursor: pointer; padding: 0; }
+.agent-avatar.pick:hover:not(:disabled) { background: var(--panel2); border-color: transparent; box-shadow: 0 0 0 2px var(--accent-ring-strong); }
+.agent.selected .agent-avatar.pick:hover:not(:disabled) { background: var(--prov-tint, var(--accent-tint)); }
+.color-pop { width: 256px; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.color-sec { display: flex; flex-direction: column; gap: 6px; }
+.color-title { font-size: 11px; color: var(--muted); }
+.color-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
+/* 기본 견본: 그 줄의 기본색(목록 기본 배지와 같은 색). 맨 앞에 두고 프리셋과 세로선으로 나눈다 */
+.swatch.def { position: relative; }
+.swatch.def::after { content: ''; position: absolute; top: 1px; bottom: 1px; right: -5px; width: 1px; background: var(--border-strong); }
+.swatch.fg.def { --sw: var(--muted); }
+.swatch.bg.def { --sw: var(--panel2); }
+.swatch { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 2px solid transparent; justify-content: center; }
+.swatch.fg { background: var(--sw); }
+.swatch.bg { background: var(--sw); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.swatch:hover:not(:disabled) { background: var(--sw); } /* 일반 button:hover 배경이 견본 색을 덮지 않게(테두리만 바뀜) */
+.swatch.on, .swatch.on:hover:not(:disabled) { border-color: var(--text); }
+.color-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.color-preview .ini { width: 30px; min-width: 30px; height: 30px; padding: 0; overflow: hidden; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--ini-fg, var(--muted)); background: var(--ini-bg, var(--panel2)); }

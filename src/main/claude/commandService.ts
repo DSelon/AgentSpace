@@ -1,6 +1,6 @@
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { resolveClaudePath } from './claudePath'
-import type { CommandInfo } from '../shared/types'
+import type { CommandInfo } from '../../shared/types'
 
 const TTL_MS = 60_000
 const TIMEOUT_MS = 20_000

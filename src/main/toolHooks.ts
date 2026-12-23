@@ -17,8 +17,8 @@ interface ToolHookInput {
 
 /**
  * 승인·질문 응답을 기다리는 도구 id 집합. 비어 있지 않으면 대기 중이며, 상태가 바뀔 때만 onChange를 부른다.
- * 승인 요청 UI는 canUseTool(agentManager의 ApprovalQueue)이 맡고 이 추적기는 표시용 보조다. 거부·실패 때 PostToolUseFailure·PermissionDenied가
- * 오지 않을 수 있으므로 agentManager가 스트림의 tool_result(is_error 포함)로도 remove한다. 실행마다 새로 만든다.
+ * 승인 요청 UI는 canUseTool(ApprovalQueue)이 맡고 이 추적기는 표시용 보조다. 거부·실패 때 PostToolUseFailure·PermissionDenied가
+ * 오지 않을 수 있으므로 agents/stream이 출력의 tool_result(is_error 포함)로도 remove한다. 실행마다 새로 만든다.
  */
 export class AwaitingTracker {
   private ids = new Set<string>()
@@ -71,7 +71,7 @@ export function buildToolHooks(
     ],
     PostToolUse: [{ hooks: [hook((i) => { awaiting?.remove(i.tool_use_id); if (i.tool_use_id !== undefined) tracker.onToolEnd(i.tool_use_id, true) })] }],
     PostToolUseFailure: [{ hooks: [hook((i) => { awaiting?.remove(i.tool_use_id); if (i.tool_use_id !== undefined) tracker.onToolEnd(i.tool_use_id, false) })] }],
-    // 대기는 해당 도구의 PostToolUse·PostToolUseFailure·PermissionDenied·tool_result(agentManager)에서만 풀린다(병렬 도구의 PreToolUse로는 풀리지 않음).
+    // 대기는 해당 도구의 PostToolUse·PostToolUseFailure·PermissionDenied·tool_result(agents/stream)에서만 풀린다(병렬 도구의 PreToolUse로는 풀리지 않음).
     // 권한 승인 요청·질문(AskUserQuestion 등) 대기 구간. 결정은 내리지 않고(continue) 표시만 바꾼다.
     PermissionRequest: [{ hooks: [hook((i, id) => awaiting?.add(id ?? i.tool_use_id))] }],
     PermissionDenied: [{ hooks: [hook((i, id) => awaiting?.remove(id ?? i.tool_use_id))] }]

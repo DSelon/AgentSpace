@@ -1,0 +1,53 @@
+/* 공통 요소: 글꼴, 버튼·입력칸, 제목, 빈 화면, 말줄임, 선택 버튼 묶음, 상태 배지, 회전 */
+:root {
+  --radius: 6px;
+  font-family: 'Segoe UI', 'Malgun Gothic', system-ui, sans-serif;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-hover); background-clip: content-box; border: 2px solid transparent; }
+
+button, input, select, textarea { font: inherit; color: inherit; background: var(--panel2); border: 1px solid var(--border); border-radius: var(--radius); padding: 5px 10px; outline: none; }
+input, select, textarea { background: var(--bg); }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
+button { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; transition: background 0.12s, border-color 0.12s, color 0.12s; }
+button:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
+button:active:not(:disabled) { background: var(--active); }
+button:focus-visible { box-shadow: 0 0 0 2px var(--accent-ring-strong); }
+button:disabled { opacity: 0.4; cursor: default; }
+button.primary { background: var(--accent-bg); border-color: var(--accent-bg); color: var(--on-accent); }
+button.primary:hover:not(:disabled) { background: var(--accent-bg-hover); border-color: var(--accent-bg-hover); }
+button.danger { color: var(--err); }
+button.danger:hover:not(:disabled) { background: var(--err-tint); border-color: var(--err); color: var(--err); }
+button.icon-btn { padding: 5px; justify-content: center; }
+button.icon-btn.ghost { background: transparent; border-color: transparent; color: var(--muted); padding: 4px; }
+button.icon-btn.ghost:hover:not(:disabled) { background: var(--err-tint); color: var(--err); border-color: transparent; }
+.icon { flex: none; }
+input::placeholder, textarea::placeholder { color: var(--faint); }
+
+h3 { margin: 0; padding: 12px 14px 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.count { background: var(--panel2); border-radius: 8px; padding: 0 6px; font-size: 11px; letter-spacing: 0; }
+.muted { color: var(--muted); }
+.loading, .empty { display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; height: 100%; color: var(--muted); padding: 16px; text-align: center; font-size: 14px; }
+.empty .icon { color: var(--faint); }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* 보기 전환(미리보기/편집), 설정의 선택 버튼 묶음 */
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; flex: none; }
+.seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 4px 10px; }
+.seg.fixed { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 240px; }
+.seg.fixed button { justify-content: center; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button.on, .seg button.on:hover:not(:disabled) { background: var(--select); color: var(--accent); }
+.status { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
+.status.rest { color: var(--err); background: var(--err-tint); }
+.status.work { color: var(--ok); background: var(--ok-tint); }
+.status.wait { color: var(--warn); background: var(--warn-tint); }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+select option { background: var(--panel); color: var(--text); }

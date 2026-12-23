@@ -1,5 +1,5 @@
 import { actorKey } from '../core/actor'
-import { AVATAR_COLORS, type Account, type Actor, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentStatus, type SubagentMeta, type UsageWindow } from '../shared/types'
+import { AVATAR_COLORS, type Actor, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentStatus, type SubagentMeta, type UsageWindow } from '../shared/types'
 import type { IconName } from './components/Icons'
 import { accountLabel } from '../core/accountLabel'
 

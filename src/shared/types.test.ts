@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PERMISSION, PERMISSION_MODES } from './types'
+import { DEFAULT_PERMISSION, PERMISSION_MODES } from './providers'
 
 describe('PERMISSION_MODES', () => {
   it('4개 항목이 자동/수동/편집 자동 수락/계획 순서이고 권한 무시는 없다', () => {
@@ -15,7 +15,7 @@ describe('PERMISSION_MODES', () => {
 
 describe('제공자별 권한 모드', () => {
   it('Codex 권한 모드는 위험 전체 접근·승인 없음을 두지 않고 기본값이 목록에 있다', async () => {
-    const { CODEX_PERMISSION_MODES, DEFAULT_CODEX_PERMISSION, defaultPermissionOf, permissionModesOf } = await import('./types')
+    const { CODEX_PERMISSION_MODES, DEFAULT_CODEX_PERMISSION, defaultPermissionOf, permissionModesOf } = await import('./providers')
     expect(CODEX_PERMISSION_MODES.map((m) => m.id)).toEqual(['auto', 'default', 'readOnly'])
     expect(CODEX_PERMISSION_MODES.some((m) => String(m.sandbox) === 'danger-full-access' || String(m.approval) === 'never')).toBe(false)
     expect(permissionModesOf('codex').some((m) => m.id === DEFAULT_CODEX_PERMISSION)).toBe(true)

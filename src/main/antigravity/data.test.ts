@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ANTIGRAVITY_PERMISSION_MODES, DEFAULT_ANTIGRAVITY_PERMISSION, PROVIDERS, defaultPermissionOf, permissionModesOf } from '../../shared/types'
+import { ANTIGRAVITY_PERMISSION_MODES, DEFAULT_ANTIGRAVITY_PERMISSION, PROVIDERS, defaultPermissionOf, permissionModesOf } from '../../shared/providers'
 import { hasAgySession, transferAgySession } from '../sessionTransfer'
 import { Store } from '../store'
 

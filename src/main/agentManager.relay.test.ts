@@ -120,11 +120,11 @@ describe('에이전트 간 메시지(send_to_agent) 중계', () => {
     await started(servers(mgr), 2)
     store.runtime.set(b, { status: 'waiting_limit' })
     const resume = { text: '사용자가 보냈던 메시지', attachments: [] }
-    mgr['unsent'].set(b, resume)
+    mgr['runner'].unsent.set(b, resume)
     const res = mgr.relay(a, 'B', '한도 중에 온 메시지')
     expect(res.ok).toBe(true)
-    expect(mgr['unsent'].get(b)).toBe(resume)
-    expect(mgr['queue'].get(b)?.map((o) => o.text)).toEqual([expect.stringContaining('한도 중에 온 메시지')])
+    expect(mgr['runner'].unsent.get(b)).toBe(resume)
+    expect(mgr['runner'].queue.get(b)?.map((o) => o.text)).toEqual([expect.stringContaining('한도 중에 온 메시지')])
     await flush()
     expect(turns(servers(mgr)[1])).toHaveLength(0)
     expect(mgr.items(b).some((i) => i.kind === 'peer')).toBe(true) // 대화 창에는 바로 보인다

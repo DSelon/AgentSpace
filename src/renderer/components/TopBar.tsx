@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { PROVIDER_LABEL, type Account, type Provider, type Snapshot } from '../../shared/types'
+import { PROVIDER_LABEL } from '../../shared/providers'
+import type { Account, Provider, Snapshot } from '../../shared/types'
 import { orderStrings } from '../../core/agentOrder'
 import { nearestRanks, orderedUsage } from '../../core/limits'
 import { useDragReorder } from '../useDragReorder'

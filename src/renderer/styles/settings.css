@@ -1,0 +1,39 @@
+/* 설정·계정 창 */
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px; }
+.setting > span { display: flex; align-items: center; gap: 8px; }
+.setting > span .icon { color: var(--muted); }
+/* 켜고 끄는 항목: 실제 checkbox를 스위치 모양으로(키보드 조작 유지) */
+.switch { appearance: none; position: relative; width: 34px; height: 20px; margin: 0; flex: none; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--panel2); cursor: pointer; transition: background 0.12s, border-color 0.12s; }
+.switch::before { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform 0.12s, background 0.12s; }
+.switch:checked { background: var(--accent-bg); border-color: var(--accent-bg); }
+.switch:checked::before { background: var(--on-accent); transform: translateX(14px); }
+.switch:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-ring-strong); }
+.setting.stacked { flex-direction: column; align-items: stretch; gap: 8px; }
+.setting.stacked textarea { height: 76px; resize: vertical; font-size: 13px; }
+.account-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.account-order { width: 22px; height: 22px; border-radius: 50%; background: var(--panel2); color: var(--muted); display: flex; align-items: center; justify-content: center; font-size: 11px; flex: none; }
+.account-name { flex: 1 1 90px; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.account-name em { color: var(--ok); background: var(--ok-tint); font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 9px; flex: none; }
+.account-name small.warn { color: var(--warn); font-size: 11px; flex: none; }
+.account-usage { display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: center; flex: 0 1 auto; max-width: 310px; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
+/* 칩은 AI·구간 수와 무관하게 같은 폭·높이. 긴 이름은 이름 칸 안에서 줄바꿈한다(전체 이름은 툴팁) */
+.usage-chip .usage-label { width: 62px; grid-template-columns: minmax(0, 1fr); }
+.usage-chip .usage-label-text { overflow-wrap: anywhere; }
+.usage-chip { display: inline-flex; flex: none; width: 152px; gap: 3px; align-items: center; box-sizing: border-box; height: 30px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-tint); }
+.usage-chip b { width: 32px; text-align: right; }
+.chip-reset { flex: none; display: inline-flex; align-items: center; gap: 2px; width: 40px; justify-content: flex-start; }
+.usage-chip b { color: var(--text); font-size: 12px; }
+.usage-chip.mid b { color: var(--warn); }
+.usage-chip.high b { color: var(--err); }
+.drag-handle { user-select: none; display: flex; align-items: center; justify-content: center; width: 20px; height: 26px; color: var(--faint); cursor: grab; touch-action: none; border-radius: 4px; flex: none; }
+.drag-handle:hover { color: var(--text); background: var(--hover); }
+.account-list li.dragging { background: var(--select); border-radius: var(--radius); }
+.account-list li.dragging .drag-handle { cursor: grabbing; color: var(--accent); }
+.add-row { display: flex; align-items: center; gap: 6px; }
+.account-list button { padding: 4px 8px; font-size: 12px; }
+.notice { color: var(--warn); margin: 0; }
+.install-need { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--warn); border-radius: 999px; background: var(--warn-tint); color: var(--warn); font-size: 12px; font-weight: 600; }
+/* 계정 팝업: 제공자 영역(소제목+아이콘) 두 개를 구분선과 여백으로 나눈다 */
+.acct-sec { display: flex; flex-direction: column; gap: 10px; }
+.acct-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; }
+.acct-divider { border: 0; border-top: 1px solid var(--border-strong); margin: 10px 0 6px; width: 100%; }

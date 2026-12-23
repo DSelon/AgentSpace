@@ -5,7 +5,8 @@ import { BRIDGE_SERVER, BRIDGE_TOOL, LIST_TOOL } from '../bridge'
 import { CodexNormalizer, codexSubName } from '../../core/codexMessages'
 import { InputStream } from '../../core/inputStream'
 import type { AgentEvent } from '../../core/sdkMessages'
-import { CODEX_PERMISSION_MODES, DEFAULT_CODEX_PERMISSION, type Attachment } from '../../shared/types'
+import { CODEX_PERMISSION_MODES, DEFAULT_CODEX_PERMISSION } from '../../shared/providers'
+import type { Attachment } from '../../shared/types'
 import type { CodexRpc } from './rpc'
 
 /** 승인·질문을 사용자에게 올리는 쪽(AgentManager의 대기열). 결과는 Claude와 같은 PermissionResult로 받는다 */

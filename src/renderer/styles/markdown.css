@@ -1,0 +1,67 @@
+/* 마크다운 미리보기와 도식(mermaid) */
+/* 마크다운 미리보기: 참조 스크린샷(Claude 데스크톱 앱, 같은 파일)에서 측정한 크기·여백·색 */
+.md-scroll { flex: 1; overflow: auto; background: var(--md-bg); }
+.md { max-width: 760px; margin: 0 auto; padding: 37px 22px 72px 23px; font-family: 'Malgun Gothic', sans-serif; line-height: 1.5; font-size: 14px; color: var(--md-text); overflow-wrap: anywhere; }
+.md .md-frontmatter { display: grid; grid-template-columns: 102px minmax(0, 1fr); row-gap: 7px; align-items: baseline; margin: 0 48px 26px 0; padding-bottom: 13px; border-bottom: 1px solid var(--md-line); }
+.md .md-frontmatter dt { padding-right: 8px; font-size: 12px; color: var(--md-label); }
+.md .md-frontmatter dd { margin: 0; white-space: pre-line; }
+.md .md-frontmatter dd code { margin-right: 6px; display: inline-block; border: 1px solid var(--md-line); line-height: 1.4; white-space: normal; }
+.md > :first-child { margin-top: 0; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { display: block; padding: 0; color: var(--md-text); line-height: 1.35; margin: 1.9em 0 0.6em; font-weight: 600; }
+.md h1 { font-size: 26px; margin: 0 0 14px; font-weight: 400; }
+.md h2 { font-size: 20px; margin: 36px 0 10px; font-weight: 400; }
+.md h1 + h2 { margin-top: 0; }
+.md h3 { font-size: 1.16em; }
+.md h4 { font-size: 1em; }
+.md h5, .md h6 { font-size: 0.92em; color: var(--muted); }
+.md p, .md ul, .md ol, .md blockquote, .md pre, .md .md-table, .md details { margin: 0 0 1.1em; }
+.md ul, .md ol { padding-left: 1.5em; }
+.md li { margin: 0.3em 0; padding-left: 0.2em; }
+.md li::marker { color: var(--faint); }
+.md li > ul, .md li > ol { margin: 0.3em 0 0; }
+.md li:has(> input[type='checkbox']) { list-style: none; margin-left: -1.4em; }
+.md input[type='checkbox'] { appearance: none; box-sizing: border-box; margin: 0 0.5em 0 0; padding: 0; width: 16px; height: 16px; vertical-align: -3px; border: 1.5px solid var(--border-strong); border-radius: 4px; background: var(--panel) center / 12px no-repeat; }
+.md input[type='checkbox']:checked { background-color: var(--panel2); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.2 6.3l2.6 2.6 5-5.6' fill='none' stroke='%23999' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.md input[type='checkbox']:not(:disabled) { cursor: pointer; }
+.md input[type='checkbox']:not(:disabled):hover { border-color: var(--muted); }
+.md strong { font-weight: 650; }
+.md a { color: var(--md-link); text-decoration: underline; text-decoration-color: var(--md-link-line); text-underline-offset: 3px; cursor: pointer; }
+.md a:hover { text-decoration-color: var(--md-link); }
+.md blockquote { padding: 0.1em 0 0.1em 1.1em; border-left: 3px solid var(--border-strong); color: var(--muted); }
+.md blockquote > :last-child { margin-bottom: 0; }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: 2.2em 0; }
+.md code { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 0.9em; background: var(--md-code-bg); padding: 2px 5px; border-radius: 4px; }
+.md pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; overflow: auto; line-height: 1.6; }
+.md pre code { background: transparent; border: 0; padding: 0; font-size: 13px; color: var(--hl-text); }
+.md .md-table { overflow-x: auto; }
+.md table { border-collapse: separate; border-spacing: 0; width: 100%; border: 1px solid var(--md-line); border-radius: 8px; }
+.md th, .md td { padding: 7px 14px 7px 12px; vertical-align: top; min-width: 8em; overflow-wrap: anywhere; border-bottom: 1px solid var(--md-line); }
+.md tr:last-child td { border-bottom: 0; }
+.md th { padding-top: 5px; padding-bottom: 5px; background: var(--md-th-bg); font-weight: 600; border-bottom: 2px solid var(--md-th-line); }
+.md th:not([align]) { text-align: left; }
+.md :is(th, td):first-child { word-break: keep-all; }
+.md .md-table-key :is(th, td):first-child { min-width: 0; white-space: nowrap; }
+.md th:first-child { border-top-left-radius: 7px; }
+.md th:last-child { border-top-right-radius: 7px; }
+.md img { max-width: 100%; border-radius: 10px; }
+.md .img-blocked { display: flex; width: fit-content; margin: 4px 0; align-items: center; gap: 6px; color: var(--faint); border: 1px dashed var(--border); border-radius: 8px; padding: 2px 8px; font-size: 12px; }
+.md .mermaid-card { margin: 0 0 1.4em; }
+.md .mermaid-tools { display: flex; justify-content: flex-end; gap: 4px; margin-bottom: 4px; }
+.md .mermaid-tools button { padding: 3px; border-color: transparent; background: transparent; color: var(--muted); display: inline-flex; }
+.md .mermaid-tools button:hover { background: var(--hover); color: var(--text); }
+.md .mermaid-block { display: flex; justify-content: center; background: var(--panel); border: 1px solid var(--border-faint); border-radius: 16px; padding: 24px 20px; overflow: auto; }
+.md .mermaid-block svg { max-width: 100%; height: auto; }
+:is(.md .mermaid-block, .mermaid-zoom) .cluster rect { filter: none !important; fill: none !important; stroke: var(--border-strong) !important; stroke-width: 1px !important; }
+:is(.md .mermaid-block, .mermaid-zoom) .node rect, :is(.md .mermaid-block, .mermaid-zoom) .node polygon, :is(.md .mermaid-block, .mermaid-zoom) .node path { stroke-width: 1px !important; filter: none !important; }
+:is(.md .mermaid-block, .mermaid-zoom) .flowchart-link { stroke: var(--faint) !important; stroke-width: 1px !important; }
+:is(.md .mermaid-block, .mermaid-zoom) marker path { fill: var(--faint) !important; stroke: var(--faint) !important; transform: scale(0.65); transform-box: fill-box; transform-origin: center; }
+:is(.md .mermaid-block, .mermaid-zoom) .edgeLabel rect { fill: var(--md-edge-label) !important; opacity: 1 !important; }
+.md .mermaid-code { display: none; margin: 0; }
+.md .mermaid-card.show-code .mermaid-block { display: none; }
+.md .mermaid-card.show-code .mermaid-code { display: block; }
+.mermaid-zoom { position: relative; width: 92vw; height: 90vh; overflow: hidden; cursor: grab; touch-action: none; background: var(--panel); border: 1px solid var(--border-faint); border-radius: 16px; box-shadow: 0 16px 48px var(--shadow); }
+.mermaid-zoom.dragging { cursor: grabbing; }
+.mermaid-zoom-body { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.mermaid-zoom svg { display: block; width: 100% !important; height: 100% !important; max-width: none !important; user-select: none; }
+.md pre.mermaid-src { color: var(--muted); }
+.md .mermaid-error { color: var(--err); font-size: 12px; margin-bottom: 6px; }

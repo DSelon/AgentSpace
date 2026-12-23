@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import readline from 'node:readline'
-import { resolveCodexEnvPath, resolveCodexPath } from '../codexPath'
+import { resolveCodexEnvPath, resolveCodexPath } from './codexPath'
 
 /** app-server와 줄 단위 JSON을 주고받는 통로. 실제는 자식 프로세스의 stdio, 테스트에서는 가짜 서버 */
 export interface RpcTransport {

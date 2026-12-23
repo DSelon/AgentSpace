@@ -1,0 +1,109 @@
+import type { AgentStatus, ChatItem, Provider, PushEvent } from '../../shared/types'
+import type { AgentRecord, Store } from '../store'
+import type { Located } from './types'
+
+export interface Notify {
+  snapshot(): void
+  push(e: PushEvent): void
+}
+
+/** 대화 한 줄의 종류별 추가 정보 */
+type ItemExtra = Pick<ChatItem, 'tool' | 'files' | 'images' | 'from' | 'input' | 'fromProvider' | 'fullImages'>
+
+/** 에이전트의 저장 기록(이름·모델·컨텍스트·대화)과 실행 상태를 바꾸고, 바뀌었으면 저장·화면 갱신을 알린다 */
+export class AgentState {
+  constructor(
+    readonly store: Store,
+    private notify: Notify
+  ) {}
+
+  locate(agentId: string): Located {
+    const loc = this.store.findAgent(agentId)
+    if (!loc) throw new Error('존재하지 않는 에이전트입니다.')
+    return loc
+  }
+
+  providerOf(agent: AgentRecord): Provider {
+    return agent.provider ?? 'claude'
+  }
+
+  /** 대화 창에 한 줄을 남긴다 */
+  item(loc: Located, kind: ChatItem['kind'], text: string, extra: ItemExtra = {}): void {
+    const { tool, files, images, from, input, fromProvider, fullImages } = extra
+    const item = this.store.addItem(loc.agent, kind, text, tool, files, images, from, input, fromProvider, fullImages)
+    this.notify.push({ type: 'item', agentId: loc.agent.id, item })
+  }
+
+  // ---------- 실행 상태(저장하지 않음) ----------
+
+  status(agentId: string): AgentStatus | undefined {
+    return this.store.runtime.get(agentId)?.status
+  }
+
+  setStatus(agentId: string, status: AgentStatus): void {
+    this.store.runtime.set(agentId, { status })
+    this.notify.snapshot()
+  }
+
+  /** 권한 승인·질문 대기 표시. 실행 중일 때만 반영하며, setStatus가 runtime을 덮어쓰므로 중단·오류·종료 시 자동으로 해제된다. */
+  setAwaiting(agentId: string, awaiting: boolean): void {
+    const rt = this.store.runtime.get(agentId)
+    if (!rt || rt.status !== 'running' || !!rt.awaiting === awaiting) return
+    this.store.runtime.set(agentId, { ...rt, awaiting })
+    this.notify.snapshot()
+  }
+
+  // ---------- 저장 기록 ----------
+
+  setSession(agent: AgentRecord, sessionId: string): void {
+    if (agent.sessionId === sessionId) return
+    agent.sessionId = sessionId
+    this.store.save()
+  }
+
+  setModel(agent: AgentRecord, model: string | undefined): void {
+    if (!model || agent.model === model) return
+    agent.model = model
+    this.saved()
+  }
+
+  setEffort(agent: AgentRecord, effort: string): void {
+    if (agent.effort === effort) return
+    agent.effort = effort
+    this.saved()
+  }
+
+  setContext(agent: AgentRecord, percent: number, max: number | undefined): void {
+    const p = Math.round(percent)
+    const m = typeof max === 'number' && max > 0 ? max : agent.contextMax
+    if (agent.contextPercent === p && agent.contextMax === m) return
+    agent.contextPercent = p
+    agent.contextMax = m
+    this.saved()
+  }
+
+  /** 세션 제목이 바뀌면(/rename) 에이전트 이름도 같게 한다 */
+  setName(agent: AgentRecord, name: string): void {
+    if (agent.name === name) return
+    const project = this.store.findAgent(agent.id)?.project
+    if (project) this.renameRecords(project, agent.name, name)
+    agent.name = name
+    this.saved()
+  }
+
+  /** 이름은 문자열로 저장되므로, 이전 이름과 같은 작업 기록(marks, 로그)의 이름을 새 이름으로 바꾼다 */
+  private renameRecords(project: string, from: string, to: string): void {
+    for (const m of Object.values(this.store.data.marks[project] ?? {})) {
+      if (m.lastBy === from) m.lastBy = to
+      for (const w of m.lastWorks ?? []) if (w.agentName === from) w.agentName = to
+      if (m.lastWork?.agentName === from) m.lastWork.agentName = to
+    }
+    for (const l of this.store.data.logs[project] ?? []) if (l.agentName === from) l.agentName = to
+  }
+
+  /** 저장하고 화면에 알린다 */
+  saved(): void {
+    this.store.save()
+    this.notify.snapshot()
+  }
+}

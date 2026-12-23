@@ -1,0 +1,31 @@
+/* 대화 창 아래 입력: 입력칸, 첨부, 슬래시 메뉴, 실행 중 표시 */
+.composer-box { position: relative; border-top: 1px solid var(--border); background: var(--panel); }
+.composer-box.drop { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-tint); }
+@keyframes think-pulse { 50% { opacity: 0.35; } }
+.spinner { display: flex; align-items: center; gap: 8px; margin: 10px 16px 0; font-size: 12px; color: var(--muted); }
+.spinner-ico { flex: none; color: var(--accent); animation: think-pulse 1.4s ease-in-out infinite; }
+.spinner-verb { flex: none; color: var(--accent); font-weight: 600; }
+.spinner-meta { font-variant-numeric: tabular-nums; }
+.composer { display: flex; align-items: flex-end; gap: 4px; margin: 12px 16px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 24px; background: var(--bg); transition: border-color 0.12s, box-shadow 0.12s; }
+.composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
+.composer-input { position: relative; flex: 1; min-width: 0; display: flex; }
+.composer-mirror { position: absolute; inset: 0; margin: 2px 0; padding: 6px 4px; overflow-x: hidden; overflow-y: auto; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; font: inherit; line-height: 1.4; color: var(--text); }
+.composer textarea { flex: 1; min-width: 0; height: 30px; min-height: 30px; max-height: 160px; overflow-y: auto; resize: none; box-sizing: border-box; line-height: 1.4; border: 0; background: transparent; box-shadow: none; padding: 6px 4px; margin: 2px 0; }
+.composer textarea:focus { border: 0; box-shadow: none; }
+.composer textarea.skilled { color: transparent; caret-color: var(--text); }
+.composer textarea.skilled::selection { background: var(--accent-ring-strong); }
+.composer button.comp-btn { flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); justify-content: center; }
+.composer button.comp-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.composer button.comp-send, .composer button.comp-send:hover:not(:disabled) { background: var(--accent-bg); color: var(--on-accent); }
+.composer button.comp-send:hover:not(:disabled) { background: var(--accent-bg-hover); }
+.composer button.comp-stop { color: var(--text); }
+.attach-strip { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; }
+.file-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; min-width: 0; padding: 2px 4px 2px 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel2); color: var(--text); font-size: 12px; line-height: 20px; }
+.file-chip img { width: 20px; height: 20px; object-fit: cover; border-radius: 4px; flex: none; margin-left: -4px; }
+.file-chip .icon { color: var(--muted); }
+.file-chip button.icon-btn { padding: 2px; }
+.slash-menu { position: absolute; left: 16px; right: 16px; bottom: calc(100% + 4px); z-index: 6; list-style: none; margin: 0; padding: 4px; max-height: 240px; overflow: auto; background: var(--panel); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 8px 24px var(--shadow); }
+.slash-item { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: baseline; column-gap: 10px; padding: 5px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; }
+.slash-item b { color: var(--accent); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slash-item span { color: var(--muted); }
+.slash-item.on { background: var(--select); }

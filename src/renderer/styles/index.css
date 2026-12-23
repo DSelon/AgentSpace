@@ -1,0 +1,18 @@
+/* 화면별 스타일. 같은 우선순위의 규칙은 뒤 파일이 이기므로 순서를 바꾸지 않는다. 색상 값은 theme.css의 토큰만 사용한다. */
+@import './base.css';
+@import './popup.css';
+@import './layout.css';
+@import './topbar.css';
+@import './avatar.css';
+@import './agents.css';
+@import './log.css';
+@import './tabs.css';
+@import './chat.css';
+@import './cards.css';
+@import './composer.css';
+@import './tree.css';
+@import './settings.css';
+@import './editor.css';
+@import './markdown.css';
+@import './media.css';
+@import './provider.css';

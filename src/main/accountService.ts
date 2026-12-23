@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { resolveClaudePath } from './claudePath'
+import { resolveClaudePath } from './claude/claudePath'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { randomUUID } from 'node:crypto'
 import { releaseDue } from '../core/resets'
