@@ -272,7 +272,7 @@ function AccountSection({ provider, accounts: saved, activeId, adding, now, refr
         ) : (
           <>
             <button className="primary" disabled={!installed} onClick={add}><Icon name="plus" />추가</button>
-            {!installed && <span className="install-need" title="agy를 설치하고 PATH에서 실행할 수 있어야 합니다"><Icon name="alert" size={13} />설치 필요</span>}
+            {!installed && <span className="install-need" title="Antigravity CLI(agy)를 설치해야 합니다"><Icon name="alert" size={13} />설치 필요</span>}
           </>
         )}
       </div>

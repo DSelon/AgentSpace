@@ -1,19 +1,34 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-/** PATH에서 agy 실행 파일을 찾는다(Windows는 spawn으로 바로 실행할 수 있는 agy.exe만. .cmd·.bat은 EINVAL로 실패한다). 없으면 undefined. Antigravity CLI는 npm으로 배포되지 않아 번들하지 않는다 */
+const envValue = (env: NodeJS.ProcessEnv, name: string): string | undefined => {
+  const key = Object.keys(env).find((k) => k.toLowerCase() === name.toLowerCase())
+  return key ? env[key] : undefined
+}
+
+const isFile = (file: string): boolean => {
+  try {
+    return fs.statSync(file).isFile()
+  } catch {
+    return false
+  }
+}
+
+/** PATH에서 agy 실행 파일을 찾고(Windows는 spawn으로 바로 실행할 수 있는 agy.exe만. .cmd·.bat은 EINVAL로 실패한다), 없으면 Windows 공식 설치 위치(%LOCALAPPDATA%\agy\bin\agy.exe)를 확인한다. 없으면 undefined. Antigravity CLI는 npm으로 배포되지 않아 번들하지 않는다 */
 export function findAgy(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH'
-  const dirs = (env[key] ?? '').split(path.delimiter).filter(Boolean)
+  const dirs = (envValue(env, 'PATH') ?? '').split(path.delimiter).filter(Boolean)
   const exts = process.platform === 'win32' ? ['.exe'] : ['']
   for (const dir of dirs) {
     for (const ext of exts) {
       const file = path.join(dir.replace(/^"|"$/g, ''), `agy${ext}`)
-      try {
-        if (fs.statSync(file).isFile()) return file
-      } catch {
-        /* 다음 후보 */
-      }
+      if (isFile(file)) return file
+    }
+  }
+  if (process.platform === 'win32') {
+    const localAppData = envValue(env, 'LOCALAPPDATA')
+    if (localAppData) {
+      const file = path.join(localAppData.replace(/^"|"$/g, ''), 'agy', 'bin', 'agy.exe')
+      if (isFile(file)) return file
     }
   }
   return undefined
@@ -39,4 +54,4 @@ export function resetAgyCache(): void {
 }
 
 /** agy가 없을 때 사용자에게 보이는 안내(계정 추가·에이전트 생성에서 같은 문구) */
-export const AGY_MISSING_MESSAGE = '설치 필요: Antigravity CLI(agy)를 설치하고 PATH에 추가하세요.'
+export const AGY_MISSING_MESSAGE = '설치 필요: Antigravity CLI(agy)를 설치하세요.'

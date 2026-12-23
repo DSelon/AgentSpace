@@ -360,7 +360,7 @@ export interface Snapshot {
   addingAntigravityAccount: boolean
   /** Antigravity가 제공하는 모델 목록(아직 못 불러왔으면 빈 목록) */
   antigravityModels: AntigravityModelInfo[]
-  /** agy 실행 파일이 PATH에 있는지(없으면 Antigravity는 '설치 필요') */
+  /** agy 실행 파일이 있는지(없으면 Antigravity는 '설치 필요') */
   agyInstalled: boolean
   /** Codex가 제공하는 모델 목록(아직 못 불러왔으면 빈 목록) */
   codexModels: CodexModelInfo[]
