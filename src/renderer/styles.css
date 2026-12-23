@@ -668,7 +668,7 @@ button.fold-toggle.on { color: var(--accent); background: var(--select); border-
 .install-need { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--warn); border-radius: 999px; background: var(--warn-tint); color: var(--warn); font-size: 12px; font-weight: 600; }
 
 /* 상단 바: 사용량(Claude, Codex, Antigravity 순) */
-.usage-group { flex: none; display: flex; align-items: center; gap: 6px; padding-left: 8px; border-left: 2px solid var(--prov); }
+.usage-group { flex: none; display: flex; align-items: center; gap: 6px; margin-left: 10px; }
 .usage-group.claude { --prov: var(--claude); --prov-tint: var(--claude-tint); }
 .usage-group.codex { --prov: var(--codex); --prov-tint: var(--codex-tint); }
 .usage-group.antigravity { --prov: var(--antigravity); --prov-tint: var(--antigravity-tint); }
