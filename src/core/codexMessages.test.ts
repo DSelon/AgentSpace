@@ -212,3 +212,42 @@ describe('CodexNormalizer imageGeneration', () => {
     expect(evs[0]).toMatchObject({ kind: 'tool', sub: 'sub1' })
   })
 })
+
+describe('codex 0.172 multi-agent v2 알림(실제 출력)', () => {
+  const MAIN = '01a2b10f-95c0-77b1-9426-d0b4c865944d'
+  const ALPHA = '01a2b10f-9c41-7811-9610-fee7e2c9fda9'
+  const setup = (): CodexNormalizer => {
+    const n = new CodexNormalizer()
+    n.mainThreadId = MAIN
+    return n
+  }
+  const item = (threadId: string, it: object) => ({ threadId, item: it })
+  const activity = (threadId: string, kind: string, agentThreadId: string, agentPath: string) =>
+    item(threadId, { type: 'subAgentActivity', id: 'call_1', model: null, reasoningEffort: null, kind, agentThreadId, agentPath })
+
+  it('서브가 메인에게 보낸 send_message(interacted)로 메인을 서브로 만들지 않는다', () => {
+    const n = setup()
+    n.handle('item/completed', activity(MAIN, 'started', ALPHA, '/root/alpha'))
+    expect(n.handle('item/completed', activity(ALPHA, 'interacted', MAIN, '/root'))).toEqual([])
+    expect(n.threadOfPath('/root/alpha')).toBe(ALPHA)
+  })
+
+  it('보낸 쪽이 상위가 아닌 interacted로 처음 알게 된 서브의 상위는 경로로 정한다', () => {
+    const n = setup()
+    n.handle('item/completed', activity(MAIN, 'started', ALPHA, '/root/alpha'))
+    n.handle('item/completed', activity(ALPHA, 'started', 'beta', '/root/alpha/beta'))
+    const fresh = setup()
+    fresh.handle('item/completed', activity(MAIN, 'interacted', ALPHA, '/root/alpha'))
+    expect(fresh.handle('item/completed', activity(MAIN, 'interacted', 'beta', '/root/alpha/beta'))).toMatchObject([{ id: 'beta', parentId: ALPHA }])
+  })
+
+  it('clock.sleep(sleep 항목)을 도구로 보이고, 끝난 서브의 turn/started는 다시 작업 중으로 알린다', () => {
+    const n = setup()
+    const sleep = { type: 'sleep', id: 'call_2', durationMs: 6000 }
+    expect(n.handle('item/started', item(MAIN, sleep))).toEqual([{ kind: 'tool', name: 'Sleep', summary: '6초', input: { durationMs: 6000 }, id: 'call_2' }])
+    expect(n.handle('item/completed', item(MAIN, sleep))).toEqual([{ kind: 'toolResult', id: 'call_2', ok: true }])
+    n.handle('item/completed', activity(MAIN, 'started', ALPHA, '/root/alpha'))
+    expect(n.handle('turn/started', { threadId: ALPHA, turn: { id: 't' } })).toEqual([{ kind: 'subagent', phase: 'started', id: ALPHA, toolUseId: ALPHA, description: '' }])
+    expect(n.handle('turn/started', { threadId: MAIN, turn: { id: 't' } })).toEqual([])
+  })
+})

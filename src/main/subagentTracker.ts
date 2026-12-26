@@ -180,11 +180,11 @@ export class SubagentTracker {
     else this.subagents.delete(agentId)
   }
 
-  /** 서브에이전트 표시 이름(목록과 같은 규칙: type 우선, 없으면 설명). 못 찾으면 '서브에이전트' */
-  subagentLabel(agentId: string, toolUseId: string): string {
+  /** 서브에이전트 표시 이름(목록과 같은 규칙: type 우선, 없으면 설명). 못 찾으면(다시 켠 뒤 아직 안 움직인 서브 등) fallback */
+  subagentLabel(agentId: string, toolUseId: string, fallback = ''): string {
     const id = this.subByTool.get(toolUseId)
-    const meta = id ? (this.subagents.get(agentId) ?? []).find((s) => s.id === id) : undefined
-    return meta ? promptSender(meta, '서브에이전트') : '서브에이전트'
+    const meta = id ? (this.subagents.get(agentId) ?? []).find((s) => s.id === id) : this.retired.get(toolUseId)?.meta
+    return meta ? promptSender(meta, '서브에이전트') : fallback || '서브에이전트'
   }
 
   /** 서브에이전트 대화 한 줄을 만들어 알린다(귀속 못 하는 메시지는 버린다) */

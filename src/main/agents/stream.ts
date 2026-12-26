@@ -136,25 +136,25 @@ export class StreamHandler {
   private onTool(ev: Extract<AgentEvent, { kind: 'tool' }>): void {
     const { agent } = this.loc
     const { state, subs } = this.d
-    if (!ev.sub) this.d.selfTurn(agent.id, this.s)
+    if (!ev.sub && !ev.passive) this.d.selfTurn(agent.id, this.s)
     const saved = savedImagePath({ tool: ev.name, input: ev.input })
     if (saved) this.d.onImage(saved)
     if (!ev.sub) state.item(this.loc, 'tool', ev.summary, { tool: ev.name, input: ev.input })
     else subs.subItem(ev.sub, 'tool', ev.summary, ev.name, ev.input)
     if (ev.name === 'Agent' && ev.id) subs.onAgentCall(agent, ev.id, ev.sub, ev.input)
     if (ev.name === 'SendMessage' && ev.id) subs.onSendMessage(agent, ev.id, ev.sub, ev.input)
-    this.adapter.toolStarted?.(this.loc, ev)
+    if (!ev.passive) this.adapter.toolStarted?.(this.loc, ev)
   }
 
   private onPeer(ev: Extract<AgentEvent, { kind: 'peer' }>): void {
     const { agent } = this.loc
     const { state, subs } = this.d
     if (!ev.sub) {
-      state.item(this.loc, 'peer', ev.text, { from: ev.from, fromProvider: this.adapter.provider })
+      state.item(this.loc, 'peer', ev.text, { from: ev.fromTool ? subs.subagentLabel(agent.id, ev.fromTool, ev.from) : ev.from, fromProvider: this.adapter.provider })
       return
     }
-    if (subs.isEcho(ev.sub, ev.text) || (ev.fromTool && subs.endsWithPeer(ev.sub, ev.text))) return // 이미 보이는 메시지의 사본
-    subs.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.fromTool ? subs.subagentLabel(agent.id, ev.fromTool) : ev.from || agent.name)
+    if (subs.isEcho(ev.sub, ev.text) || (!ev.unique && ev.fromTool && subs.endsWithPeer(ev.sub, ev.text))) return // 이미 보이는 메시지의 사본
+    subs.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.fromTool ? subs.subagentLabel(agent.id, ev.fromTool, ev.from) : ev.from || agent.name)
   }
 
   private async onResult(ev: Extract<AgentEvent, { kind: 'result' }>): Promise<void> {

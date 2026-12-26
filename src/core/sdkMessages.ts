@@ -13,11 +13,13 @@ export type AgentEvent =
   /** 응답의 출력 토큰 수(응답 하나 안에서 누적). start: 새 응답이 시작됨. sub: 서브에이전트 안의 응답이면 그것을 띄운 도구 호출 id */
   | { kind: 'outTokens'; tokens: number; start?: boolean; sub?: string }
   | { kind: 'text'; text: string; sub?: string }
-  | { kind: 'tool'; name: string; summary: string; input?: unknown; sub?: string; id?: string }
+  /** passive: 대화 기록 파일에서 뒤늦게 읽은 호출(표시만). */
+  | { kind: 'tool'; name: string; summary: string; input?: unknown; sub?: string; id?: string; passive?: boolean }
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
   | { kind: 'toolResult'; id: string; /** 도구가 실패·거절됐으면 false(Claude: tool_result.is_error, Codex: 항목 상태) */ ok?: boolean }
   /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer'). sub: 서브에이전트 안에서 받은 것이면 그것을 띄운 도구 호출 id */
-  | { kind: 'peer'; from: string; text: string; sub?: string; fromTool?: string }
+  /** unique: 기록에서 한 번씩 읽은 메시지라 같은 본문이어도 거르지 않는다 */
+  | { kind: 'peer'; from: string; text: string; sub?: string; fromTool?: string; unique?: boolean }
   | { kind: 'subModel'; sub: string; model: string; effort?: string }
   /** 목록에 먼저 등록한 서브의 이름이 뒤늦게 옴. 비어 있는 값만 채우고 상태는 바꾸지 않는다 */
   | { kind: 'subName'; sub: string; description: string; type?: string; parentId?: string }

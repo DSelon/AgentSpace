@@ -51,6 +51,8 @@ function toolOf(item: Obj): { name: string; summary: string; input: unknown } | 
       return { name: 'ImageView', summary: str(item.path), input: { path: str(item.path) } }
     case 'imageGeneration':
       return { name: IMAGE_GENERATION, summary: str(item.revisedPrompt).slice(0, 160) || '생성 중', input: { status: str(item.status) } }
+    case 'sleep':
+      return { name: 'Sleep', summary: `${Number(item.durationMs ?? 0) / 1000}초`, input: { durationMs: item.durationMs } }
     case 'collabAgentToolCall':
       return { name: str(item.tool) || 'collab', summary: str(item.prompt).slice(0, 160), input: compactInput({ prompt: item.prompt, model: item.model }) }
     default:
@@ -76,6 +78,12 @@ export class CodexNormalizer {
   /** 메인 thread id. thread/start·resume 응답으로 정해진다 */
   mainThreadId: string | undefined
   private children = new Set<string>()
+  /** 에이전트 경로(/root/a) -> 서브 thread id */
+  private paths = new Map<string, string>()
+
+  threadOfPath(agentPath: string): string | undefined {
+    return this.paths.get(agentPath)
+  }
   /** 서브 thread의 모델·추론 강도. 아직 목록에 없는 thread의 값도 담아 두었다가 등록할 때 낸다 */
   private settings = new Map<string, { model: string; effort: string }>()
 
@@ -94,6 +102,11 @@ export class CodexNormalizer {
         const sub = this.subOf(params.threadId)
         if (sub === null || !str(params.delta)) return []
         return [sub ? { kind: 'delta', text: str(params.delta), sub } : { kind: 'delta', text: str(params.delta) }]
+      }
+      case 'turn/started': {
+        // 끝난 서브가 메시지를 받아 다시 일한다
+        const id = str(params.threadId)
+        return this.children.has(id) ? [{ kind: 'subagent', phase: 'started', id, toolUseId: id, description: '' }] : []
       }
       case 'item/started':
         return this.itemStarted(params)
@@ -237,13 +250,18 @@ export class CodexNormalizer {
   /** 서브에이전트 활동 항목(started/interacted/interrupted/completed) */
   private activity(item: Obj, sub: string | undefined): AgentEvent[] {
     const id = str(item.agentThreadId)
-    if (!id) return []
+    // interacted(send_message)의 대상은 메인일 수 있다: 서브가 아니다
+    if (!id || id === this.mainThreadId) return []
+    const agentPath = str(item.agentPath)
+    if (agentPath) this.paths.set(agentPath, id)
     const out: AgentEvent[] = []
     const added = !this.children.has(id)
     if (added) {
       this.children.add(id)
+      // 띄운 것(started)이 아니면 보낸 쪽이 상위가 아니다: 경로의 윗마디가 상위다
+      const parentId = item.kind === 'started' || !agentPath ? sub : this.paths.get(agentPath.slice(0, agentPath.lastIndexOf('/')))
       // agentPath(/root/a/b)의 마지막 마디가 작업 이름이다
-      out.push({ kind: 'subagent', phase: 'started', id, description: str(item.agentPath).split('/').pop() ?? '', toolUseId: id, parentId: sub })
+      out.push({ kind: 'subagent', phase: 'started', id, description: agentPath.split('/').pop() ?? '', toolUseId: id, parentId })
     }
     out.push(...this.subSetting(id, item.model, item.reasoningEffort, { added }))
     if (item.kind === 'completed') out.push({ kind: 'subagent', phase: 'ended', id, status: 'completed' })

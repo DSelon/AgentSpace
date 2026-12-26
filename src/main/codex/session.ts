@@ -7,6 +7,7 @@ import { InputStream } from '../../core/inputStream'
 import type { AgentEvent } from '../../core/sdkMessages'
 import { CODEX_PERMISSION_MODES, DEFAULT_CODEX_PERMISSION } from '../../shared/providers'
 import type { Attachment } from '../../shared/types'
+import { CodexRollouts } from './rollout'
 import type { CodexRpc } from './rpc'
 
 /** 승인·질문을 사용자에게 올리는 쪽(AgentManager의 대기열). 결과는 Claude와 같은 PermissionResult로 받는다 */
@@ -64,6 +65,9 @@ function answersFrom(result: PermissionResult, questions: Obj[]): Obj {
   return { answers: out }
 }
 
+/** 알림이 없는 동안 rollout(메시지·도구 기록)을 다시 읽는 간격 */
+const ROLLOUT_SCAN_MS = 700
+
 /** 서브 이름 읽기(thread/read)를 다시 시도하는 간격 */
 const NAME_RETRY_MS = [100, 300, 1000, 3000, 10000]
 
@@ -84,6 +88,8 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
   private permission: string | undefined
   /** 앱이 닫은 것이라 종료 이벤트를 만들지 않는다 */
   private closing = false
+  private rollouts = new CodexRollouts(Date.now(), (ev) => this.events.push(ev), (p) => this.normalizer.threadOfPath(p))
+  private rolloutScan: ReturnType<typeof setInterval> | undefined
 
   constructor(
     private rpc: CodexRpc,
@@ -95,7 +101,10 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
     this.permission = opts.permission
     rpc.onNotification((method, params) => this.onNotification(method, params))
     rpc.onRequest((method, params) => this.onServerRequest(method, params))
-    rpc.onClose(() => this.events.end())
+    rpc.onClose(() => {
+      clearInterval(this.rolloutScan)
+      this.events.end()
+    })
   }
 
   [Symbol.asyncIterator](): AsyncIterator<AgentEvent> {
@@ -126,7 +135,7 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
       ...(mcp ? { mcp_servers: { [BRIDGE_SERVER]: { url: mcp, default_tools_approval_mode: 'approve', tools: { [BRIDGE_TOOL]: { approval_mode: 'approve' }, [LIST_TOOL]: { approval_mode: 'approve' } } } } } : {})
     }
     const base = { cwd: this.opts.cwd, approvalPolicy: mode.approval, sandbox: mode.sandbox, ...(Object.keys(config).length > 0 ? { config } : {}), ...(this.model ? { model: this.model } : {}) }
-    let res: { thread?: { id?: string }; model?: string } | undefined
+    let res: { thread?: { id?: string; path?: string | null }; model?: string } | undefined
     if (this.opts.resumeThreadId) {
       try {
         res = await this.rpc.request('thread/resume', { threadId: this.opts.resumeThreadId, ...base })
@@ -140,6 +149,11 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
     if (!id) throw new Error('Codex thread를 시작하지 못했습니다.')
     this.threadId = id
     this.normalizer.mainThreadId = id
+    if (res?.thread?.path) {
+      this.rollouts.setMain(id, res.thread.path)
+      this.rolloutScan = setInterval(() => this.rollouts.drain(), ROLLOUT_SCAN_MS)
+      this.rolloutScan.unref?.()
+    }
     if (fresh && this.opts.name) void this.rpc.request('thread/name/set', { threadId: id, name: this.opts.name }).catch(() => undefined)
     this.events.push({ kind: 'init', sessionId: id, model: typeof res?.model === 'string' ? res.model : undefined })
   }
@@ -246,6 +260,7 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
 
   close(): void {
     this.closing = true
+    clearInterval(this.rolloutScan)
     this.events.end()
     this.rpc.close()
   }
@@ -282,9 +297,13 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
         this.events.push({ kind: 'result', ok: true, text: '' })
       } else if (method === 'turn/completed') this.compacting = false // 일반 턴 결과가 끝을 알린다
     }
+    this.rollouts.drain() // 이 알림보다 먼저 기록된 메시지·도구를 앞에 둔다
     for (const ev of this.normalizer.handle(method, params)) {
       this.events.push(ev)
-      if (ev.kind === 'subagent' && ev.phase === 'started') this.nameSub(ev.id)
+      if (ev.kind === 'subagent' && ev.phase === 'started') {
+        this.rollouts.track(ev.id)
+        this.nameSub(ev.id)
+      }
     }
   }
 
