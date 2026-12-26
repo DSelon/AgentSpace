@@ -13,8 +13,8 @@ export type AgentEvent =
   /** 응답의 출력 토큰 수(응답 하나 안에서 누적). start: 새 응답이 시작됨. sub: 서브에이전트 안의 응답이면 그것을 띄운 도구 호출 id */
   | { kind: 'outTokens'; tokens: number; start?: boolean; sub?: string }
   | { kind: 'text'; text: string; sub?: string }
-  /** passive: 대화 기록 파일에서 뒤늦게 읽은 호출(표시만). */
-  | { kind: 'tool'; name: string; summary: string; input?: unknown; sub?: string; id?: string; passive?: boolean }
+  /** passive: 대화 기록 파일에서 뒤늦게 읽은 호출(표시만). silent: 기록에서 이미 보인 호출(파일 추적에만 쓴다) */
+  | { kind: 'tool'; name: string; summary: string; input?: unknown; sub?: string; id?: string; passive?: boolean; silent?: boolean }
   /** 셸 도구의 출력(다른 AI CLI 실행의 응답으로 쓴다). background: 백그라운드로 넘긴 작업 id(Claude) */
   | { kind: 'shellOutput'; id: string; text: string; background?: string }
   /** (Claude) 백그라운드 셸 작업이 끝남. outputFile에 그 출력이 있다 */

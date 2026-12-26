@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { acpCommands, acpToolOf, AcpNormalizer } from './acpMessages'
+import { acpCommands, acpToolOf, AcpNormalizer, agyToolOf } from './acpMessages'
 
 describe('acpToolOf', () => {
   it('execute는 Bash, 명령은 rawInput.command 우선·없으면 제목', () => {
@@ -120,5 +120,16 @@ describe('agy 1.6.4 실제 출력', () => {
       { kind: 'shellOutput', id: '3b63f9fa', text: output },
       { kind: 'toolResult', id: '3b63f9fa', ok: false }
     ])
+  })
+
+  it('kind other 도구는 도구 이름과 알아볼 수 있는 요약으로 보인다', () => {
+    expect(acpToolOf({ name: 'invoke_subagent', kind: 'other', title: 'Run invoke_subagent', rawInput: { Prompt: 'TASK-ALPHA do alpha', Role: 'Alpha Keeper', TypeName: 'self' } })).toMatchObject({ name: 'invoke_subagent', summary: 'Alpha Keeper' })
+    expect(acpToolOf({ name: 'send_message', kind: 'other', title: 'Run send_message', rawInput: { Message: 'MSG-MAIN-TO-ALPHA hello', Recipient: '9e82f428-2bec-400c-9266-9728ced71591' } })).toMatchObject({ name: 'send_message', summary: 'MSG-MAIN-TO-ALPHA hello' })
+  })
+
+  it('대화 기록의 tool_calls도 ACP 호출과 같은 모양으로 바꾼다', () => {
+    expect(agyToolOf('run_command', { CommandLine: 'echo BETA-SHELL', WaitMsBeforeAsync: 3000 })).toMatchObject({ name: 'Bash', summary: 'echo BETA-SHELL' })
+    expect(agyToolOf('read_file', { Path: 'C:\\proj\\a.txt' })).toMatchObject({ name: 'Read', summary: 'C:\\proj\\a.txt' })
+    expect(agyToolOf('edit_file', { Path: 'a.txt', Target: 'hello', Replacement: 'bye' })).toEqual({ name: 'Edit', summary: 'a.txt', input: { file_path: 'a.txt', old_string: 'hello', new_string: 'bye' } })
   })
 })

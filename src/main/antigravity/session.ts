@@ -343,7 +343,14 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
       return
     }
     for (const ev of this.normalizer.handle(update)) {
-      if (ev.kind === 'tool' && ev.sub) this.subagents.sawTool(ev.sub)
+      if (ev.kind === 'tool' && ev.sub) {
+        this.subagents.sawTool(ev.sub)
+        const call = isObj(update) ? update : {}
+        if (this.subagents.acpTool(ev.sub, str(call.name), call.rawInput)) {
+          this.events.push({ ...ev, silent: true })
+          continue
+        }
+      }
       this.events.push(ev)
     }
   }

@@ -161,6 +161,7 @@ export class StreamHandler {
   private onTool(ev: Extract<AgentEvent, { kind: 'tool' }>): void {
     const { agent } = this.loc
     const { state, subs } = this.d
+    if (ev.silent) return void this.adapter.toolStarted?.(this.loc, ev)
     if (!ev.sub && !ev.passive) this.d.selfTurn(agent.id, this.s)
     const saved = savedImagePath({ tool: ev.name, input: ev.input })
     if (saved) this.d.onImage(saved)

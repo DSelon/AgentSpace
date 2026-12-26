@@ -538,7 +538,8 @@ describe('Antigravity 서브에이전트', () => {
     const talk = (of: string): [string, string, string | undefined][] => mgr.items(of).filter((i) => i.kind !== 'tool').map((i) => [i.kind, i.text, i.from])
     expect(talk(SUB1)).toEqual([['peer', 'TASK_ONE', '상위'], ['assistant', 'SUB1_DONE', undefined], ['peer', 'SUB2_DONE', 'Second Helper']])
     expect(talk(SUB2)).toEqual([['peer', 'TASK_TWO', 'First Helper'], ['assistant', 'SUB2_DONE', undefined]])
-    expect(mgr.items(id).some((i) => i.text.includes('SUB1_DONE'))).toBe(false)
+    // 최상위 서브의 보고는 Claude처럼 메인 대화에 한 번 보인다
+    expect(mgr.items(id).filter((i) => i.text === 'SUB1_DONE').map((i) => [i.kind, i.from])).toEqual([['peer', 'First Helper']])
     mgr.shutdown()
   })
 

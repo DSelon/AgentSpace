@@ -31,7 +31,7 @@ export function acpToolOf(tool: Obj): { name: string; summary: string; input: Re
   const locations = Array.isArray(tool.locations) ? tool.locations.filter(isObj) : []
   const content = Array.isArray(tool.content) ? tool.content.filter(isObj) : []
   const diff = content.find((c) => c.type === 'diff')
-  const path = str(diff?.path) || str(locations[0]?.path) || str(raw.file_path) || str(raw.path) || str(raw.AbsolutePath) || str(raw.TargetFile)
+  const path = str(diff?.path) || str(locations[0]?.path) || str(raw.file_path) || str(raw.path) || str(raw.Path) || str(raw.AbsolutePath) || str(raw.TargetFile)
   switch (str(tool.kind)) {
     case 'execute': {
       const command = str(raw.command) || str(raw.CommandLine) || title
@@ -56,9 +56,22 @@ export function acpToolOf(tool: Obj): { name: string; summary: string; input: Re
       return { name: 'Search', summary: str(raw.pattern) || str(raw.query) || title, input: compactInput(raw) as Record<string, unknown> }
     case 'fetch':
       return { name: 'WebFetch', summary: str(raw.url) || title, input: { url: str(raw.url) || title } }
-    default:
-      return { name: title || 'tool', summary: JSON.stringify(raw).slice(0, 160), input: compactInput(raw) as Record<string, unknown> }
+    default: {
+      // agy의 toolSummary·toolAction은 인자가 아니다
+      const { toolSummary: _s, toolAction: _a, ...args } = raw
+      const main = str(args.Role) || str(args.Name) || str(args.Prompt) || str(args.Message) || str(args.Recipient) || str(args.Action) || str(args.ServerName)
+      return { name: str(tool.name) || title || 'tool', summary: (main || JSON.stringify(args)).slice(0, 160), input: compactInput(args) as Record<string, unknown> }
+    }
   }
+}
+
+const AGY_KINDS: Record<string, string> = { read_file: 'read', write_file: 'edit', edit_file: 'edit', run_command: 'execute', search_web: 'search' }
+
+/** agy 대화 기록(transcript)의 tool_calls 하나를 ACP 호출과 같은 표시로 */
+export function agyToolOf(name: string, args: Obj): { name: string; summary: string; input: Record<string, unknown> } {
+  const newText = name === 'write_file' ? args.Content : name === 'edit_file' ? args.Replacement : undefined
+  const content = typeof newText === 'string' ? [{ type: 'diff', path: str(args.Path), oldText: name === 'edit_file' ? str(args.Target) : null, newText }] : []
+  return acpToolOf({ name, kind: AGY_KINDS[name] ?? 'other', rawInput: args, content })
 }
 
 /** ACP AvailableCommand 목록을 슬래시 메뉴 항목으로 */

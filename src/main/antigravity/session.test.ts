@@ -374,7 +374,7 @@ describe('AntigravityQuery 서브에이전트: 한 번의 scan에 지시·응답
     await flush()
     await flush()
     q.close()
-    return events.flatMap((e) => (e.kind === 'subagent' ? [`${e.phase}:${e.id}${e.phase === 'ended' && e.report ? `:${e.report}` : ''}`] : e.kind === 'peer' || e.kind === 'text' ? [`${e.kind}:${e.sub}:${e.text}`] : []))
+    return events.flatMap((e) => (e.kind === 'subagent' ? [`${e.phase}:${e.id}`] : e.kind === 'peer' || e.kind === 'text' ? [`${e.kind}:${e.sub}:${e.text}`] : []))
   }
 
   it('지시 → 응답 → 끝 순서이고 끝난 서브를 다시 시작하지 않는다', async () => {
@@ -385,7 +385,7 @@ describe('AntigravityQuery 서브에이전트: 한 번의 scan에 지시·응답
       brain.answer('s1', 'DONE')
       brain.idle('sess-1', 's1', 'DONE', 2)
     })
-    expect(events).toEqual(['started:s1', 'peer:s1:TASK', 'text:s1:DONE', 'ended:s1:DONE'])
+    expect(events).toEqual(['started:s1', 'peer:s1:TASK', 'text:s1:DONE', 'peer:undefined:DONE', 'ended:s1'])
   })
 
   it('중첩 서브도 각자 지시 → 응답 → 끝 순서이고 깊은 쪽부터 끝난다', async () => {
@@ -400,7 +400,7 @@ describe('AntigravityQuery 서브에이전트: 한 번의 scan에 지시·응답
       brain.answer('s1', 'DONE1')
       brain.idle('sess-1', 's1', 'DONE1', 4)
     })
-    expect(events).toEqual(['started:s1', 'started:s2', 'peer:s1:ONE', 'text:s1:DONE1', 'peer:s2:TWO', 'text:s2:DONE2', 'ended:s2:DONE2', 'ended:s1:DONE1'])
+    expect(events).toEqual(['started:s1', 'started:s2', 'peer:s1:ONE', 'text:s1:DONE1', 'peer:s2:TWO', 'text:s2:DONE2', 'peer:s1:DONE2', 'ended:s2', 'peer:undefined:DONE1', 'ended:s1'])
   })
 
   it('같은 서브에 지시가 두 번 오면 파일 이름과 상관없이 보낸 순서로 내고, 마지막 응답으로 한 번만 끝낸다', async () => {
@@ -414,7 +414,7 @@ describe('AntigravityQuery 서브에이전트: 한 번의 scan에 지시·응답
       brain.answer('s1', 'B')
       brain.idle('sess-1', 's1', 'B', 4)
     })
-    expect(events).toEqual(['started:s1', 'peer:s1:FIRST', 'peer:s1:SECOND', 'text:s1:A', 'text:s1:B', 'ended:s1:B'])
+    expect(events).toEqual(['started:s1', 'peer:s1:FIRST', 'peer:s1:SECOND', 'text:s1:A', 'text:s1:B', 'peer:undefined:A', 'peer:undefined:B', 'ended:s1'])
   })
 
   it('이어 연 세션의 지난 기록은 내지 않고, 새 지시만 같은 순서로 낸다', async () => {
@@ -432,6 +432,6 @@ describe('AntigravityQuery 서브에이전트: 한 번의 scan에 지시·응답
       },
       { resumeSessionId: 'old' }
     )
-    expect(events).toEqual(['started:s1', 'peer:s1:NEW', 'text:s1:NEW_DONE', 'ended:s1:NEW_DONE'])
+    expect(events).toEqual(['started:s1', 'peer:s1:NEW', 'text:s1:NEW_DONE', 'peer:undefined:NEW_DONE', 'ended:s1'])
   })
 })
