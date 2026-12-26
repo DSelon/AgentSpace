@@ -127,6 +127,8 @@ describe('normalizeSdkMessage', () => {
     ])
     expect(normalizeSdkMessage({ type: 'user', ...sub, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r1', content: 'x' }] } })).toEqual([
       { kind: 'subLink', sub: 'tuOld', agentId: 'tP' },
+      // 서브의 결과에는 tool_use_result가 없어 글 결과는 셸 출력 후보로도 낸다(CLI를 부른 호출만 쓰인다)
+      { kind: 'shellOutput', id: 'r1', text: 'x' },
       { kind: 'toolResult', id: 'r1' }
     ])
     expect(normalizeSdkMessage({ type: 'assistant', parent_tool_use_id: null, session_id: 's1', message: { content: [{ type: 'text', text: '메인' }] } })).toEqual([{ kind: 'text', text: '메인' }])
@@ -203,7 +205,7 @@ describe('normalizeSdkMessage', () => {
     expect(normalizeSdkMessage(mk(text, 'toolu_parent')).map((e) => e.kind)).toEqual(['toolResult', 'peer'])
     // 최상위(sub 없음)와 일반 결과는 toolResult만
     expect(normalizeSdkMessage(mk([{ type: 'text', text }]))).toEqual([{ kind: 'toolResult', id: 'toolu_child' }])
-    expect(normalizeSdkMessage(mk('ok', 'toolu_parent'))).toEqual([{ kind: 'toolResult', id: 'toolu_child' }])
+    expect(normalizeSdkMessage(mk('ok', 'toolu_parent'))).toEqual([{ kind: 'shellOutput', id: 'toolu_child', text: 'ok' }, { kind: 'toolResult', id: 'toolu_child' }])
   })
 
   it('서브에이전트 안에서 받은 peer 메시지(중첩 SubagentHandback)는 sub를 달아 peer 이벤트', () => {
@@ -223,5 +225,24 @@ describe('summarizeToolInput', () => {
   it('알려진 필드가 없으면 JSON', () => {
     expect(summarizeToolInput('Foo', { a: 1 })).toBe('{"a":1}')
     expect(summarizeToolInput('Foo', null)).toBe('')
+  })
+})
+
+describe('다른 AI CLI를 부른 Bash 결과(실제 Claude Code 출력)', () => {
+  const user = (id: string, content: string, run: unknown, isError = false) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] }, parent_tool_use_id: null, tool_use_result: run })
+
+  it('성공·실패·백그라운드의 출력과 작업 id', () => {
+    expect(normalizeSdkMessage(user('toolu_1', 'agy-STUB-ANSWER', { stdout: 'agy-STUB-ANSWER', stderr: '' }))).toEqual([{ kind: 'shellOutput', id: 'toolu_1', text: 'agy-STUB-ANSWER' }, { kind: 'toolResult', id: 'toolu_1' }])
+    expect(normalizeSdkMessage(user('toolu_2', 'Exit code 3\ncodex-STUB-ERROR', 'Error: Exit code 3\ncodex-STUB-ERROR', true))).toEqual([{ kind: 'shellOutput', id: 'toolu_2', text: 'Exit code 3\ncodex-STUB-ERROR' }, { kind: 'toolResult', id: 'toolu_2', ok: false }])
+    const bg = user('toolu_7', 'Command running in background with ID: ba1o09pof.', { stdout: '', stderr: '', backgroundTaskId: 'ba1o09pof' })
+    expect(normalizeSdkMessage(bg)[0]).toMatchObject({ kind: 'shellOutput', background: 'ba1o09pof' })
+  })
+
+  it('백그라운드 셸 작업의 끝 알림은 출력 파일을 함께 낸다', () => {
+    const msg = { type: 'system', subtype: 'task_notification', task_id: 'ba1o09pof', tool_use_id: 'toolu_7', status: 'completed', output_file: 'C:\\tmp\\tasks\\ba1o09pof.output', summary: 'Background command "claude -p \\"SLOW background job\\" --model haiku" completed (exit code 0)' }
+    expect(normalizeSdkMessage(msg)).toEqual([
+      { kind: 'shellDone', taskId: 'ba1o09pof', status: 'completed', outputFile: 'C:\\tmp\\tasks\\ba1o09pof.output' },
+      { kind: 'subagent', phase: 'ended', id: 'ba1o09pof', status: 'completed' }
+    ])
   })
 })

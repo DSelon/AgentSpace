@@ -131,10 +131,11 @@ export function AgentList({ snap, selectedId, onSelect, pops }: Props) {
               </button>
             </li>
             {(() => { const rows = subagentTree(a.subagents); return rows.map(({ sub: s, depth }, i) => { const d = Math.min(depth, 4)
-              const model = subModelName(a, snap, s.model)
-              const effort = subEffort(a, snap, s)
+              const provider = s.provider ?? a.provider
+              const model = subModelName({ provider }, snap, s.model)
+              const effort = subEffort({ provider }, snap, s)
               return (
-              <li key={s.id} className={`agent sub ${a.provider}${s.id === selectedId ? ' selected' : ''}${a.id === dragId ? ' dragging' : ''}`} style={{ marginLeft: d * 20 + 22 }} title={s.type ? `${s.description} (${s.type})` : s.description} onClick={() => onSelect(s.id)}>
+              <li key={s.id} className={`agent sub ${provider}${s.id === selectedId ? ' selected' : ''}${a.id === dragId ? ' dragging' : ''}`} style={{ marginLeft: d * 20 + 22 }} title={s.type ? `${s.description} (${s.type})` : s.description} onClick={() => onSelect(s.id)}>
                 {Array.from({ length: d + 1 }, (_, k) => {
                   const own = k === d
                   const more = hasLaterSibling(rows, i, k)
@@ -147,7 +148,7 @@ export function AgentList({ snap, selectedId, onSelect, pops }: Props) {
                 })}
                 <span className="agent-avatar"><Initials name={subagentName(s)} colors={{ fg: a.avatarFg, bg: a.avatarBg }} /></span>
                 <span className="agent-info">
-                  <span className="agent-name"><ProviderMark provider={a.provider} size={13} />{subagentName(s)}</span>
+                  <span className="agent-name"><ProviderMark provider={provider} size={13} />{subagentName(s)}</span>
                   <span className="agent-meta">
                     {model && <span className="chip ro model" title={`모델: ${model}`}>{model}</span>}
                     {effort && <span className="chip ro" title="추론 강도">{effort}</span>}

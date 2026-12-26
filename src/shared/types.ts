@@ -125,6 +125,8 @@ export interface SubagentMeta {
   description: string
   /** subagent_type(Explore 등) */
   type?: string
+  /** 상위와 다른 AI를 셸의 CLI로 부른 서브만: 그 AI(아이콘·색·모델 이름 기준) */
+  provider?: Provider
   status: 'running' | 'completed' | 'failed' | 'stopped'
   /** 이 서브에이전트를 띄운 서브에이전트(task_id). 메인이 띄웠으면 없음 */
   parentId?: string

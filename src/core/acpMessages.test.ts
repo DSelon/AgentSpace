@@ -107,3 +107,18 @@ describe('Antigravity 서브에이전트 도구 호출', () => {
     expect(n.endTurn()).toEqual([{ kind: 'text', text: '상위 응답' }])
   })
 })
+
+describe('agy 1.6.4 실제 출력', () => {
+  const command = 'claude -p "FAIL this one"'
+  const start = { sessionUpdate: 'tool_call', toolCallId: '3b63f9fa', name: 'run_command', kind: 'execute', status: 'in_progress', title: command, rawInput: { CommandLine: command, WaitMsBeforeAsync: 8000, toolSummary: 'test' } }
+  const output = 'Command exited with code 1.\n\nCommand output:\nclaude-STUB-ERROR  \r\n'
+
+  it('CLI 호출은 종료 코드가 0이 아니면 completed여도 실패이고 출력을 함께 낸다', () => {
+    const n = new AcpNormalizer()
+    n.handle(start)
+    expect(n.handle({ sessionUpdate: 'tool_call_update', toolCallId: '3b63f9fa', name: 'run_command', status: 'completed', rawOutput: { output, exit_code: 1 } })).toEqual([
+      { kind: 'shellOutput', id: '3b63f9fa', text: output },
+      { kind: 'toolResult', id: '3b63f9fa', ok: false }
+    ])
+  })
+})

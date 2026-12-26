@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent } from '../core/sdkMessages'
+import { cliOutputText, type AgentCliCall } from '../core/agentCli'
 import { promptSender } from '../core/promptSender'
+import { PROVIDER_LABEL } from '../shared/providers'
 import type { ChatItem, Provider, PushEvent, SubagentMeta } from '../shared/types'
 
 const MAX_SUB_ITEMS = 500
@@ -33,6 +35,9 @@ export class SubagentTracker {
   /** 서브에이전트 id -> 도구 호출(SendMessage·Agent)로 이미 말풍선을 만든 메시지 본문. 같은 메시지가 수신 쪽 origin.peer로 또 돌아오면 한 번만 보인다 */
   private echoes = new Map<string, string[]>()
 
+  /** 셸의 CLI로 부른 다른 AI: 도구 호출 id -> 서브. taskId: 백그라운드로 넘긴 작업(끝날 때까지 작업 중) */
+  private clis = new Map<string, { agentId: string; subId: string; taskId?: string }>()
+
   constructor(private notify: { snapshot(): void; push(e: PushEvent): void }, private providerOf: (agentId: string) => Provider = () => 'claude') {}
 
   /** 서브 대화에 넣을 peer가 방금 도구 호출로 만든 말풍선의 되돌아온 사본이면 true(한 번만 소비한다) */
@@ -60,6 +65,50 @@ export class SubagentTracker {
   /** 서브에이전트 대화. 서브에이전트가 아니거나 대화가 없으면 undefined */
   items(subId: string): ChatItem[] | undefined {
     return this.subItems.get(subId)
+  }
+
+  /** 셸 도구가 다른 AI CLI를 비대화로 실행함: 호출한 쪽 아래의 서브로 만들고 지시를 보인다(모르면 명령) */
+  onCliCall(agent: { id: string; name: string }, toolUseId: string, parentTool: string | undefined, call: AgentCliCall, command: string): void {
+    if (this.clis.has(toolUseId)) return
+    const subId = `cli-${toolUseId}`
+    const list = this.subagents.get(agent.id) ?? []
+    const parentId = parentTool ? this.subByTool.get(parentTool) : undefined
+    const parent = parentId ? list.find((s) => s.id === parentId) : undefined
+    list.push({ id: subId, type: PROVIDER_LABEL[call.provider], description: (call.prompt ?? command).slice(0, 80), status: 'running', provider: call.provider, ...(parentId ? { parentId } : {}), ...(call.model ? { model: call.model } : {}) })
+    this.subagents.set(agent.id, list)
+    this.providers.set(subId, this.providerOf(agent.id)) // 말풍선의 보낸 쪽 아이콘은 호출자
+    this.clis.set(toolUseId, { agentId: agent.id, subId })
+    this.addItem(subId, 'peer', call.prompt ?? `지시를 알 수 없어 명령을 표시합니다.\n${command}`, undefined, undefined, promptSender(parent, agent.name))
+    this.notify.snapshot()
+  }
+
+  /** CLI를 부른 셸 도구의 출력. 백그라운드로 넘긴 것이면 작업 id만 기억한다 */
+  cliOutput(toolUseId: string, text: string, background?: string): void {
+    const c = this.clis.get(toolUseId)
+    if (!c) return
+    if (background) c.taskId = background
+    else if (c.taskId) return // 백그라운드로 넘겼다는 안내문이다
+    else if (cliOutputText(text)) this.addItem(c.subId, 'assistant', cliOutputText(text))
+  }
+
+  /** CLI를 부른 셸 도구가 끝남. 백그라운드 실행은 도구가 곧바로 돌아오므로 작업이 끝날 때까지 둔다 */
+  cliResult(toolUseId: string, status: 'completed' | 'failed' | 'stopped'): void {
+    const c = this.clis.get(toolUseId)
+    if (c && (!c.taskId || status !== 'completed')) this.setSubagent(c.agentId, c.subId, (s) => (s.status === status ? false : ((s.status = status), true)))
+  }
+
+  /** 그 백그라운드 작업이 CLI 서브의 것인지(출력 파일은 이때만 읽는다) */
+  isCliTask(taskId: string): boolean {
+    return [...this.clis.values()].some((c) => c.taskId === taskId)
+  }
+
+  /** 백그라운드 셸 작업의 끝과 출력 */
+  shellDone(taskId: string, status: 'completed' | 'failed' | 'stopped', output: string): void {
+    for (const c of this.clis.values()) {
+      if (c.taskId !== taskId) continue
+      if (cliOutputText(output)) this.addItem(c.subId, 'assistant', cliOutputText(output))
+      this.setSubagent(c.agentId, c.subId, (s) => (s.status === status ? false : ((s.status = status), true)))
+    }
   }
 
   /** 도구 호출 id로 띄운 서브에이전트 id(아직 시작되지 않았거나 모르면 undefined) */
@@ -106,6 +155,10 @@ export class SubagentTracker {
   }
 
   onSubagent(agentId: string, ev: Extract<AgentEvent, { kind: 'subagent' }>): void {
+    // 백그라운드 셸 작업(CLI 서브)의 종료 알림은 작업 id로 온다
+    if (ev.phase === 'ended') {
+      for (const c of this.clis.values()) if (c.taskId === ev.id) this.setSubagent(c.agentId, c.subId, (s) => (s.status === ev.status ? false : ((s.status = ev.status), true)))
+    }
     const list = this.subagents.get(agentId) ?? []
     if (ev.phase === 'started') {
       const known = list.find((s) => s.id === ev.id)
@@ -163,6 +216,7 @@ export class SubagentTracker {
       this.providers.delete(id)
       this.echoes.delete(id)
     }
+    for (const [tool, c] of this.clis) if (ids.has(c.subId)) this.clis.delete(tool)
     for (const [tool, id] of this.subByTool) {
       if (!ids.has(id)) continue
       const meta = list.find((s) => s.id === id)
@@ -288,9 +342,14 @@ export class SubagentTracker {
     this.setSubagent(agentId, subId, (s) => (s.effort === level ? false : ((s.effort = level), true)))
   }
 
-  /** 실행이 끝났는데 아직 running인 서브에이전트는 중지로 표시 */
-  stopSubagents(agentId: string): void {
-    const running = (this.subagents.get(agentId) ?? []).filter((s) => s.status === 'running')
+  /** 작업 중단: CLI로 부른 것도 중지 */
+  stopCli(agentId: string): void {
+    for (const s of this.list(agentId)) if (s.provider && s.status === 'running') this.setSubagent(agentId, s.id, (x) => ((x.status = 'stopped'), true))
+  }
+
+  /** 실행이 끝났는데 아직 running인 서브에이전트는 중지로 표시. keepCli: CLI로 부른 것은 셸 결과가 올 때까지 둔다(턴이 끝나도 명령은 돈다) */
+  stopSubagents(agentId: string, keepCli = false): void {
+    const running = (this.subagents.get(agentId) ?? []).filter((s) => s.status === 'running' && !(keepCli && s.provider))
     if (running.length === 0) return
     for (const s of running) s.status = 'stopped'
     this.notify.snapshot()

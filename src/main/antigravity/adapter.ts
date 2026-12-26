@@ -22,6 +22,8 @@ const queryOf = (s: Session): AntigravityQuery => s.q as AntigravityQuery
 /** Antigravity: agy acp에 연결해 세션 하나를 이어 쓴다 */
 export class AntigravityAdapter implements ProviderAdapter {
   readonly provider = 'antigravity'
+  // agy는 Windows에서 PowerShell로 실행한다
+  readonly shell = process.platform === 'win32' ? ('powershell' as const) : ('posix' as const)
   /** Antigravity가 제공하는 모델 목록(agy models). 비어 있으면 서버 기본값만 쓴다 */
   models: AntigravityModelInfo[] = []
   /** 계정별 마지막 사용량 조회 시각 */

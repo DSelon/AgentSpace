@@ -65,7 +65,7 @@ export class SessionRunner {
       endTurn: (loc, s) => this.endTurn(loc, s),
       setBackground: (id, s, subIds) => {
         this.backgroundAgents.set(id, subIds)
-        if (subIds.length === 0 && !s.busy) this.finishWork(id) // 턴이 끝난 뒤 마지막 백그라운드 서브가 끝남: 미뤄 둔 정리
+        if (subIds.length === 0 && !s.busy) this.finishWork(id, true) // 턴이 끝난 뒤 마지막 백그라운드 서브가 끝남: 미뤄 둔 정리
       },
       onImage: d.onImage
     }
@@ -259,7 +259,8 @@ export class SessionRunner {
     const id = loc.agent.id
     s.busy = false
     // 백그라운드 서브가 살아 있으면 그 서브의 작업 중 표시·파일 작업 표시는 목록이 빌 때(또는 프로세스 종료 때) 정리한다
-    if (!this.hasBackground(id)) this.finishWork(id)
+    if (!this.hasBackground(id)) this.finishWork(id, !s.interrupted)
+    else if (s.interrupted) this.d.subs.stopCli(id)
     if (s.interrupted) {
       s.interrupted = false
       this.state.item(loc, 'system', '작업을 중단했습니다.')
@@ -276,9 +277,9 @@ export class SessionRunner {
   }
 
   /** 턴이 끝나 남은 작업 표시 정리: 아직 '작업 중'인 파일 표시를 지우고 running 서브는 중지로 표시 */
-  private finishWork(id: string): void {
+  private finishWork(id: string, keepCli = false): void {
     this.d.files.clearAgent(id)
-    this.d.subs.stopSubagents(id)
+    this.d.subs.stopSubagents(id, keepCli)
   }
 
   /**

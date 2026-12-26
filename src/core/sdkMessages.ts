@@ -15,6 +15,10 @@ export type AgentEvent =
   | { kind: 'text'; text: string; sub?: string }
   /** passive: 대화 기록 파일에서 뒤늦게 읽은 호출(표시만). */
   | { kind: 'tool'; name: string; summary: string; input?: unknown; sub?: string; id?: string; passive?: boolean }
+  /** 셸 도구의 출력(다른 AI CLI 실행의 응답으로 쓴다). background: 백그라운드로 넘긴 작업 id(Claude) */
+  | { kind: 'shellOutput'; id: string; text: string; background?: string }
+  /** (Claude) 백그라운드 셸 작업이 끝남. outputFile에 그 출력이 있다 */
+  | { kind: 'shellDone'; taskId: string; status: 'completed' | 'failed' | 'stopped'; outputFile: string }
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
   | { kind: 'toolResult'; id: string; /** 도구가 실패·거절됐으면 false(Claude: tool_result.is_error, Codex: 항목 상태) */ ok?: boolean }
   /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer'). sub: 서브에이전트 안에서 받은 것이면 그것을 띄운 도구 호출 id */
@@ -153,6 +157,10 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
         if (msg.subtype === 'task_started') {
           const type = typeof msg.subagent_type === 'string' && msg.subagent_type ? msg.subagent_type : undefined
           const isAgent = msg.task_type === 'local_agent' || type !== undefined
+          // 백그라운드 셸: 도구 호출과 작업 id를 잇는다(서브의 tool_result에는 tool_use_result가 없어 여기서만 구조로 온다)
+          if (msg.task_type === 'local_bash' && msg.is_backgrounded === true && typeof msg.tool_use_id === 'string') {
+            out.push({ kind: 'shellOutput', id: msg.tool_use_id, text: '', background: id })
+          }
           if (isAgent && msg.ambient !== true && msg.skip_transcript !== true) {
             out.push({
               kind: 'subagent',
@@ -169,6 +177,9 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
             // 중첩 서브에이전트의 SubagentHandback 보고는 스트림에서 이 알림의 handback_report로만 온다
             const hb = isObj(msg.handback_report) && typeof msg.handback_report.text === 'string' ? msg.handback_report.text.trim() : ''
             const report = msg.handback === 'send' || msg.handback === 'flagged' ? hb : ''
+            if (typeof msg.output_file === 'string' && msg.output_file && String(msg.summary).startsWith('Background command')) {
+              out.push({ kind: 'shellDone', taskId: id, status: msg.status, outputFile: msg.output_file })
+            }
             out.push({ kind: 'subagent', phase: 'ended', id, status: msg.status, ...(report ? { report } : {}) })
           }
         } else if (msg.subtype === 'task_updated' && isObj(msg.patch)) {
@@ -204,6 +215,16 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
       const sub = subOf(msg)
       for (const block of content) {
         if (!isObj(block) || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue
+        // Bash·PowerShell 결과(stdout이 있거나 종료 코드 오류). 백그라운드 실행은 작업 id가 함께 온다.
+        // 서브 안의 결과에는 tool_use_result가 없어 글(Bash 결과의 모양)이면 도구를 가리지 않고 낸다(CLI를 부른 호출만 쓰인다)
+        const run = msg.tool_use_result
+        const shell = isObj(run) && typeof run.stdout === 'string'
+        const subText = !!sub && typeof block.content === 'string' && block.content !== '' && !handbackReport(block.content)
+        const body = shell || subText || block.is_error === true ? resultText(block.content) : ''
+        if (shell || subText || body.startsWith('Exit code')) {
+          const background = isObj(run) && typeof run.backgroundTaskId === 'string' ? run.backgroundTaskId : sub ? /^Command running in background with ID: (\w+)/.exec(body)?.[1] : undefined
+          out.push({ kind: 'shellOutput', id: block.tool_use_id, text: body, ...(background ? { background } : {}) })
+        }
         out.push(block.is_error === true ? { kind: 'toolResult', id: block.tool_use_id, ok: false } : { kind: 'toolResult', id: block.tool_use_id })
         // 서브에이전트 안에서 하위 서브의 보고가 돌아옴: origin 없이 tool_result로 온다
         const report = sub ? handbackReport(resultText(block.content)) : ''

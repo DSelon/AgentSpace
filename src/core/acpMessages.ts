@@ -1,6 +1,7 @@
 import type { CommandInfo } from '../shared/types'
 import type { AgentEvent } from './sdkMessages'
 import { compactInput } from './toolDetail'
+import { callsAgentCli, shellCommandOf } from './agentCli'
 
 type Obj = Record<string, unknown>
 
@@ -78,6 +79,8 @@ export class AcpNormalizer {
   private buffer = ''
   /** 이미 시작 이벤트를 낸 도구 호출 id(완료 갱신이 시작보다 먼저 오는 일을 막는다) */
   private tools = new Set<string>()
+  /** 다른 AI CLI를 부르는 셸 호출 id(끝나면 출력을 함께 낸다) */
+  private clis = new Set<string>()
 
   /** 쌓인 응답 텍스트를 text 이벤트로 확정한다 */
   flush(): AgentEvent[] {
@@ -90,6 +93,7 @@ export class AcpNormalizer {
   endTurn(): AgentEvent[] {
     const out = this.flush()
     this.tools.clear()
+    this.clis.clear()
     return out
   }
 
@@ -111,15 +115,15 @@ export class AcpNormalizer {
         const out = sub ? [] : this.flush() // 서브의 호출은 상위가 쓰는 중인 응답을 끊지 않는다
         const t = acpToolOf(update)
         this.tools.add(id)
+        const command = shellCommandOf(t.name, t.input)
+        if (command && callsAgentCli(command)) this.clis.add(id)
         out.push({ kind: 'tool', name: t.name, summary: t.summary, input: t.input, id, ...(sub ? { sub } : {}) })
-        const done = this.finished(id, update.status)
-        if (done) out.push(done)
+        out.push(...this.finished(id, update))
         return out
       }
       case 'tool_call_update': {
         const id = str(update.toolCallId)
-        const done = id && this.tools.has(id) ? this.finished(id, update.status) : undefined
-        return done ? [done] : []
+        return id && this.tools.has(id) ? this.finished(id, update) : []
       }
       case 'usage_update': {
         const used = update.used
@@ -131,9 +135,14 @@ export class AcpNormalizer {
     }
   }
 
-  private finished(id: string, status: unknown): AgentEvent | undefined {
-    if (status !== 'completed' && status !== 'failed') return undefined
+  private finished(id: string, update: Obj): AgentEvent[] {
+    const status = update.status
+    if (status !== 'completed' && status !== 'failed') return []
     this.tools.delete(id)
-    return { kind: 'toolResult', id, ok: status === 'completed' }
+    if (!this.clis.delete(id)) return [{ kind: 'toolResult', id, ok: status === 'completed' }]
+    // agy는 종료 코드가 0이 아니어도 completed다
+    const raw = isObj(update.rawOutput) ? update.rawOutput : {}
+    const ok = status === 'completed' && (typeof raw.exit_code !== 'number' || raw.exit_code === 0)
+    return [{ kind: 'shellOutput', id, text: str(raw.output) }, { kind: 'toolResult', id, ok }]
   }
 }

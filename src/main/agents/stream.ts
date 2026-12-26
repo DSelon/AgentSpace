@@ -1,3 +1,5 @@
+import * as fs from 'node:fs'
+import { detectAgentCli, shellCommandOf } from '../../core/agentCli'
 import { normalizeResetsAtMs } from '../../core/limits'
 import type { AgentEvent } from '../../core/sdkMessages'
 import { savedImagePath } from '../imageGeneration'
@@ -5,6 +7,22 @@ import type { SubagentTracker } from '../subagentTracker'
 import type { AwaitingTracker } from '../toolHooks'
 import type { AgentState, Notify } from './state'
 import type { Located, ProviderAdapter, Session } from './types'
+
+/** 백그라운드 작업 출력 파일의 끝 max바이트만 읽는다(없으면 빈 문자열) */
+function readTail(file: string, max = 20000): string {
+  try {
+    const fd = fs.openSync(file, 'r')
+    try {
+      const size = fs.fstatSync(fd).size
+      const buf = Buffer.alloc(Math.min(size, max))
+      return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, size - buf.length)).toString('utf-8')
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {
+    return ''
+  }
+}
 
 export interface StreamDeps {
   state: AgentState
@@ -74,6 +92,13 @@ export class StreamHandler {
         this.awaiting.remove(ev.id)
         adapter.toolEnded?.(ev.id, ev.ok !== false)
         if (ev.ok === false) subs.onToolFailed(ev.id)
+        subs.cliResult(ev.id, s.interrupted ? 'stopped' : ev.ok === false ? 'failed' : 'completed')
+        break
+      case 'shellOutput':
+        subs.cliOutput(ev.id, ev.text, ev.background)
+        break
+      case 'shellDone':
+        if (subs.isCliTask(ev.taskId)) subs.shellDone(ev.taskId, ev.status, readTail(ev.outputFile))
         break
       case 'usageInfo':
         adapter.accounts?.setUsage(s.account.id, ev.usage)
@@ -143,7 +168,16 @@ export class StreamHandler {
     else subs.subItem(ev.sub, 'tool', ev.summary, ev.name, ev.input)
     if (ev.name === 'Agent' && ev.id) subs.onAgentCall(agent, ev.id, ev.sub, ev.input)
     if (ev.name === 'SendMessage' && ev.id) subs.onSendMessage(agent, ev.id, ev.sub, ev.input)
+    this.onShell(ev)
     if (!ev.passive) this.adapter.toolStarted?.(this.loc, ev)
+  }
+
+  /** 셸 명령이 다른 AI CLI의 비대화 실행이면 서브로 등록한다 */
+  private onShell(ev: Extract<AgentEvent, { kind: 'tool' }>): void {
+    const command = shellCommandOf(ev.name, ev.input)
+    if (!ev.id || !command) return
+    const call = detectAgentCli(command, ev.name === 'PowerShell' ? 'powershell' : this.adapter.shell)
+    if (call) this.d.subs.onCliCall(this.loc.agent, ev.id, ev.sub, call, command)
   }
 
   private onPeer(ev: Extract<AgentEvent, { kind: 'peer' }>): void {

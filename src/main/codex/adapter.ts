@@ -18,6 +18,8 @@ const queryOf = (s: Session): CodexQuery => s.q as CodexQuery
 /** Codex: codex app-server에 연결해 thread 하나를 이어 쓴다 */
 export class CodexAdapter implements ProviderAdapter {
   readonly provider = 'codex'
+  // 명령은 powershell -Command 등으로 감싸져 와 안쪽 셸은 해석할 때 정해진다
+  readonly shell = 'posix' as const
   /** Codex가 제공하는 모델 목록(model/list). 비어 있으면 서버 기본값만 쓴다 */
   models: CodexModelInfo[] = []
   private tools: StreamTools

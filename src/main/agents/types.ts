@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
+import type { ShellKind } from '../../core/agentCli'
 import type { AgentEvent } from '../../core/sdkMessages'
 import type { Account, AgentPatch, Attachment, Provider } from '../../shared/types'
 import type { AccountService } from '../accountService'
@@ -74,6 +75,8 @@ export interface AgentHost {
  */
 export interface ProviderAdapter {
   readonly provider: Provider
+  /** 셸 도구(Bash)의 명령을 실행하는 셸 */
+  readonly shell: ShellKind
   /** 이 제공자의 계정 서비스. 없으면 이 제공자의 에이전트는 시작하지 않는다 */
   readonly accounts: AccountService | undefined
 

@@ -250,4 +250,14 @@ describe('codex 0.172 multi-agent v2 알림(실제 출력)', () => {
     expect(n.handle('turn/started', { threadId: ALPHA, turn: { id: 't' } })).toEqual([{ kind: 'subagent', phase: 'started', id: ALPHA, toolUseId: ALPHA, description: '' }])
     expect(n.handle('turn/started', { threadId: MAIN, turn: { id: 't' } })).toEqual([])
   })
+
+  it('다른 AI CLI를 부른 명령은 출력도 낸다', () => {
+    const command = '"C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -Command "claude -p \'FAIL this one\' --model haiku"'
+    const run = { type: 'commandExecution', id: 'exec-d7b0b3', command, status: 'failed', exitCode: 1, aggregatedOutput: 'claude-STUB-ERROR  \r\n' }
+    expect(setup().handle('item/completed', item(MAIN, run))).toEqual([
+      { kind: 'shellOutput', id: 'exec-d7b0b3', text: 'claude-STUB-ERROR  \r\n' },
+      { kind: 'toolResult', id: 'exec-d7b0b3', ok: false }
+    ])
+    expect(setup().handle('item/completed', item(MAIN, { ...run, command: 'echo hi' }))).toEqual([{ kind: 'toolResult', id: 'exec-d7b0b3', ok: false }])
+  })
 })

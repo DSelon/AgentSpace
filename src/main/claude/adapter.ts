@@ -25,6 +25,7 @@ interface ClaudeSession extends Session {
 /** Claude Code: Agent SDK의 스트리밍 입력 query로 claude 프로세스 하나를 계속 띄워 둔다 */
 export class ClaudeAdapter implements ProviderAdapter {
   readonly provider = 'claude'
+  readonly shell = 'posix' as const
   /** Claude가 알려 준 모델 목록(별칭 → 실제 모델 id) */
   models: ClaudeModelInfo[] = []
   private modelsLoading = false

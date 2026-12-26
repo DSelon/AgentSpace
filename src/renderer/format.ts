@@ -209,7 +209,7 @@ export function subAsAgent(s: SubagentMeta, parent: AgentMeta): AgentMeta & { pa
     id: s.id,
     parent: parent.id,
     name: subagentName(s),
-    provider: parent.provider,
+    provider: s.provider ?? parent.provider,
     subagents: [],
     status: s.status === 'running' ? 'running' : s.status === 'failed' ? 'error' : 'idle',
     modelSetting: '',

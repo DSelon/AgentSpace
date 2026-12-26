@@ -1,6 +1,7 @@
 import type { AgentEvent } from './sdkMessages'
 import { codexLimitState, usageFromCodex, type CodexRateLimits } from './codexUsage'
 import { compactInput } from './toolDetail'
+import { callsAgentCli } from './agentCli'
 
 type Obj = Record<string, unknown>
 
@@ -203,6 +204,8 @@ export class CodexNormalizer {
     if ((item.type === 'agentMessage' || item.type === 'plan') && str(item.text).trim()) {
       out.push(sub ? { kind: 'text', text: str(item.text), sub } : { kind: 'text', text: str(item.text) })
     } else if (toolOf(item) && typeof item.id === 'string') {
+      const command = item.type === 'commandExecution' ? str(item.command) : ''
+      if (command && str(item.aggregatedOutput) && callsAgentCli(command)) out.push({ kind: 'shellOutput', id: item.id, text: str(item.aggregatedOutput) })
       out.push({ kind: 'toolResult', id: item.id, ok: item.status !== 'failed' && item.status !== 'declined' })
     }
     if (item.type === 'collabAgentToolCall') out.push(...this.collab(item, sub))
