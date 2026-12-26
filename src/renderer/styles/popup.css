@@ -8,6 +8,7 @@
 .modal { width: min(560px, 92vw); max-height: 86vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 16px 48px var(--shadow); }
 .modal.wide { width: min(780px, 94vw); }
 .modal.small { width: min(400px, 92vw); }
+.modal.settings-modal { width: min(504px, 82.8vw); } /* 설정 창: 기본 폭보다 10% 좁게 */
 .dialog-msg { margin: 0; line-height: 1.6; overflow-wrap: anywhere; font-size: 14px; white-space: pre-wrap; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .dialog-actions button { min-width: 72px; justify-content: center; }

@@ -5,7 +5,7 @@ import { Icon } from './Icons'
 const modalStack: object[] = [] // 겹쳐 열린 모달 중 맨 위 것만 Esc로 닫는다
 export const modalOpen = (): boolean => modalStack.length > 0
 
-export function Modal({ title, onClose, wide, small, children }: { title: string; onClose(): void; wide?: boolean; small?: boolean; children: ReactNode }) {
+export function Modal({ title, onClose, wide, small, className, children }: { title: string; onClose(): void; wide?: boolean; small?: boolean; className?: string; children: ReactNode }) {
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   useEffect(() => {
@@ -22,7 +22,7 @@ export function Modal({ title, onClose, wide, small, children }: { title: string
   }, [])
   return (
     <div className="backdrop" onMouseDown={onClose}>
-      <div className={wide ? 'modal wide' : small ? 'modal small' : 'modal'} onMouseDown={(e) => e.stopPropagation()}>
+      <div className={['modal', wide && 'wide', small && 'small', className].filter(Boolean).join(' ')} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <strong>{title}</strong>
           <button className="icon-btn" title="닫기" aria-label="닫기" onClick={onClose}><Icon name="close" /></button>

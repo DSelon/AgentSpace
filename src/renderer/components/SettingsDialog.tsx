@@ -33,7 +33,7 @@ export function SettingsDialog({ settings, onClose }: { settings: Settings; onCl
   const set = (patch: Partial<Settings>): void => void api.setSettings(patch)
 
   return (
-    <Modal title="설정" onClose={onClose}>
+    <Modal title="설정" className="settings-modal" onClose={onClose}>
       <div className="setting">
         <span><Icon name="sun" />테마</span>
         <Segmented items={THEMES} value={settings.theme} onChange={(theme) => set({ theme })} />
