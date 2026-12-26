@@ -61,12 +61,22 @@ describe('Antigravity 에이전트 생성·메시지', () => {
     const id = mgr.create(project, '', 'antigravity')
     await started(servers)
     expect(store.findAgent(id)?.agent.provider).toBe('antigravity')
-    expect(mgr.metas(project)[0]).toMatchObject({ id, provider: 'antigravity', permissionSetting: 'default', effortSetting: '' })
+    expect(mgr.metas(project)[0]).toMatchObject({ id, provider: 'antigravity', permissionSetting: 'auto', effortSetting: '' })
     expect(servers[0].args).toEqual(['acp'])
     expect(servers[0].env['USERPROFILE']).toBe(path.join(dir, 'agy', 'g1'))
     expect(servers[0].env['HOME']).toBe(path.join(dir, 'home'))
     expect(store.findAgent(id)?.agent.sessionId).toBe('sess-1')
     expect(servers[0].requests('session/new')[0].params).toEqual({ cwd: project, mcpServers: [{ type: 'http', name: 'agentspace', url: 'http://127.0.0.1:1/mcp/tok', headers: [] }] })
+    mgr.shutdown()
+  })
+
+  it('권한 모드를 고른 적이 없으면 화면에 보이는 자동을 실제 세션에도 적용하고, 수동으로 바꾸면 agy 기본 모드로 되돌린다', async () => {
+    const { mgr, project, servers } = setup()
+    const id = mgr.create(project, '', 'antigravity')
+    await started(servers)
+    expect(servers[0].requests('session/set_mode').map((r) => r.params)).toEqual([{ sessionId: 'sess-1', modeId: 'auto' }])
+    mgr.update(id, { permission: 'default' })
+    await vi.waitFor(() => expect(servers[0].requests('session/set_mode').at(-1)?.params).toEqual({ sessionId: 'sess-1', modeId: 'default' }))
     mgr.shutdown()
   })
 

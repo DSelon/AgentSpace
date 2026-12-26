@@ -44,7 +44,7 @@ export const DEFAULT_CODEX_PERMISSION = 'auto'
 
 /**
  * Antigravity 권한 모드 선택지. agy의 실행 모드(--mode accept-edits|auto|plan)와 같은 id를 ACP session/set_mode로 보낸다.
- * 'default'는 모드를 따로 지정하지 않는 기본(도구마다 확인)이다. 승인 무시(--dangerously-skip-permissions)는 두지 않는다.
+ * 'default'(수동)는 세션을 열었을 때의 agy 기본 모드(도구마다 확인)를 쓴다. 승인 무시(--dangerously-skip-permissions)는 두지 않는다.
  */
 export const ANTIGRAVITY_PERMISSION_MODES = [
   { id: 'default', label: '수동', desc: '변경하기 전에 항상 확인합니다' },
@@ -52,7 +52,7 @@ export const ANTIGRAVITY_PERMISSION_MODES = [
   { id: 'auto', label: '자동', desc: 'Antigravity가 권한 결정을 처리합니다' },
   { id: 'plan', label: '계획', desc: '변경하기 전에 계획을 세웁니다' }
 ] as const
-export const DEFAULT_ANTIGRAVITY_PERMISSION = 'default'
+export const DEFAULT_ANTIGRAVITY_PERMISSION = 'auto'
 
 /** 제공자별 권한 모드 선택지와 기본값 */
 export function permissionModesOf(provider: Provider): readonly { id: string; label: string; desc: string }[] {

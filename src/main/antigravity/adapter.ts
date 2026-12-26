@@ -43,11 +43,11 @@ export class AntigravityAdapter implements ProviderAdapter {
     prepareTranscript(host.state, loc, account, this.accounts!, { has: hasAgySession, transfer: transferAgySession })
     agent.lastAccountId = account.id
     const rpc = this.connect(account, project)
-    // 화면에 보인 값(selection)을 그대로 적용한다
+    // 화면에 보인 값(selection, 권한 모드는 고른 적이 없으면 기본값)을 그대로 적용한다
     const { model, effort } = this.selection(agent)
     const q = new AntigravityQuery(
       rpc,
-      { cwd: project, brainDir: path.join(account.configDir, '.gemini', 'antigravity-cli', 'brain'), resumeSessionId: agent.sessionId, model, effort, permission: agent.permissionSetting, mcpUrl: () => host.mcpUrl(agent.id) },
+      { cwd: project, brainDir: path.join(account.configDir, '.gemini', 'antigravity-cli', 'brain'), resumeSessionId: agent.sessionId, model, effort, permission: permissionOf(agent), mcpUrl: () => host.mcpUrl(agent.id) },
       { approval: (tool, input, o) => host.approvals.request(agent.id, tool, input, o) }
     )
     return { q, proc: { pid: rpc.pid } }

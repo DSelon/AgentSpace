@@ -21,7 +21,7 @@ describe('Antigravity 저장·권한·세션 이전', () => {
     expect(PROVIDERS).toEqual(['claude', 'codex', 'antigravity'])
     expect(permissionModesOf('antigravity')).toBe(ANTIGRAVITY_PERMISSION_MODES)
     expect(ANTIGRAVITY_PERMISSION_MODES.some((m) => m.id === DEFAULT_ANTIGRAVITY_PERMISSION)).toBe(true)
-    expect(defaultPermissionOf('antigravity')).toBe('default')
+    expect(defaultPermissionOf('antigravity')).toBe('auto')
     expect(ANTIGRAVITY_PERMISSION_MODES.map((m) => String(m.id))).not.toContain('dangerously-skip-permissions')
   })
 
