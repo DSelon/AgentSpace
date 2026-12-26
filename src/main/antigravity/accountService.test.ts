@@ -35,7 +35,7 @@ function setup(run: (args: string[], env: NodeJS.ProcessEnv) => AgyRunResult | P
 const ok = (stdout = ''): AgyRunResult => ({ code: 0, stdout, stderr: '' })
 
 describe('AntigravityAccountService 환경', () => {
-  it('USERPROFILE=계정 폴더, HOME=실제 홈, APPDATA는 실제 값이고 API 키 변수는 제거한다(인증은 USERPROFILE 기준)', () => {
+  it('USERPROFILE=계정 폴더, HOME=실제 홈, APPDATA는 실제 값이고 API 키 변수는 제거한다. 토큰은 계정 폴더의 파일에 둔다', () => {
     process.env['GEMINI_API_KEY'] = 'secret'
     const { svc, root } = setup(() => ok())
     const env = svc.envFor({ configDir: '/acct/a' })
@@ -45,7 +45,28 @@ describe('AntigravityAccountService 환경', () => {
     expect(env['APPDATA']).toBe(process.env['APPDATA'])
     expect(env['LOCALAPPDATA']).toBe(process.env['LOCALAPPDATA'])
     expect(env['GEMINI_API_KEY']).toBeUndefined()
+    expect(env['AGY_CLI_FORCE_FILE_TOKEN_STORAGE']).toBe('true')
     delete process.env['GEMINI_API_KEY']
+  })
+
+  it('로그인·상태·사용량·모델·ACP 세션 모두 파일 토큰 저장을 켠다(빠지면 모든 계정이 자격 증명 관리자 한 항목을 공유한다)', async () => {
+    const servers: FakeAcpServer[] = []
+    const { svc, store, calls, logins } = setup((args) => ok(args[0] === 'usage' ? USAGE : args[0] === 'models' ? 'm1\tModel 1' : 'Signed in as me@example.com (Google OAuth).'), {
+      transport: (args, env) => {
+        const s = new FakeAcpServer(args, env)
+        servers.push(s)
+        return s
+      }
+    })
+    await svc.addByLogin(() => undefined)
+    const id = store.data['activeAntigravityAccountId'] as string
+    await svc.refreshStatus(id)
+    await svc.fetchUsage(id)
+    await svc.listModels()
+    svc.connect(store.data['antigravityAccounts'][0], 'C:\\proj')
+    expect(calls.map((c) => c.args[0])).toEqual(['login', 'login', 'usage', 'models'])
+    const envs = [...logins, ...calls.map((c) => c.env), servers[0]!.env]
+    expect(envs.map((e) => e['AGY_CLI_FORCE_FILE_TOKEN_STORAGE'])).toEqual(Array(6).fill('true'))
   })
 
   it('원래 HOME이 없던 환경에서도 HOME에 실제 홈을 채운다', () => {

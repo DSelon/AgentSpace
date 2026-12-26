@@ -12,6 +12,11 @@ import { AGY_MISSING_MESSAGE, agyEnv, resolveAgy } from './agyPath'
 
 /** 구독(Google) 로그인이 API 키 환경변수에 가려지지 않도록 agy 실행 환경에서 제거할 변수 */
 const AUTH_ENV_VARS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY']
+/**
+ * agy는 토큰을 기본으로 Windows 자격 증명 관리자 한 항목(gemini:antigravity-unified)에 저장해 모든 계정 폴더가 함께 쓴다.
+ * 이 변수가 있으면 <USERPROFILE>/.gemini/antigravity-cli/antigravity-oauth-token 파일만 쓴다(agy 1.6.3·1.6.4로 확인, 공식 도움말에 없는 변수).
+ */
+const FILE_TOKEN_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: 'true' }
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000
 const CMD_TIMEOUT_MS = 30_000
 
@@ -58,8 +63,8 @@ function defaultRun(exe: string | undefined, args: string[], env: NodeJS.Process
 }
 
 /**
- * Antigravity 계정. agy 인증은 USERPROFILE 기준이다(HOME, --gemini-dir와 무관: 실제 agy로 확인). 그래서 로그인·상태·사용량·모델 조회와 ACP 세션 모두
- * 계정마다 둔 폴더를 USERPROFILE로 지정해 계정을 분리한다(데이터는 <폴더>/.gemini/antigravity-cli).
+ * Antigravity 계정. 로그인·상태·사용량·모델 조회와 ACP 세션 모두 envFor로 실행한다: 계정마다 둔 폴더를 USERPROFILE로 지정하고(데이터는
+ * <폴더>/.gemini/antigravity-cli) 토큰도 그 폴더의 파일에 두게 해야 계정이 분리된다. USERPROFILE만 바꾸면 토큰은 공유된다(FILE_TOKEN_ENV).
  * agy가 실행하는 도구가 가짜 홈을 보지 않도록 HOME은 실제 홈으로 두고(Git for Windows는 HOME을 우선한다), USERPROFILE로 홈을 찾는 npm은 사용자 설정(.npmrc)을 직접 가리킨다.
  * 앱은 인증 정보를 읽거나 저장하지 않는다.
  */
@@ -77,12 +82,12 @@ export class AntigravityAccountService extends AccountService {
   }
 
   /**
-   * 계정 전용 환경변수. USERPROFILE=계정 폴더가 계정을 가른다. HOME은 실제 홈(원래 없었어도 채운다), APPDATA·LOCALAPPDATA는 실제 값을 유지한다.
+   * 계정 전용 환경변수. USERPROFILE=계정 폴더와 파일 토큰 저장이 계정을 가른다. HOME은 실제 홈(원래 없었어도 채운다), APPDATA·LOCALAPPDATA는 실제 값을 유지한다.
    * npm_config_userconfig: npm이 USERPROFILE 기준으로 .npmrc를 찾아 사용자 설정을 잃지 않게 실제 홈의 .npmrc를 가리킨다(이미 지정돼 있으면 그대로).
    */
   override envFor(account: Pick<Account, 'configDir'>): Record<string, string | undefined> {
     this.linkSkills(account.configDir)
-    const env: Record<string, string | undefined> = { ...process.env, USERPROFILE: account.configDir, HOME: this.realHome }
+    const env: Record<string, string | undefined> = { ...process.env, ...FILE_TOKEN_ENV, USERPROFILE: account.configDir, HOME: this.realHome }
     env['npm_config_userconfig'] ??= path.join(this.realHome, '.npmrc')
     for (const key of AUTH_ENV_VARS) delete env[key]
     return agyEnv(this.exe(), env)

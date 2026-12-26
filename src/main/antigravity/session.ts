@@ -47,7 +47,7 @@ const MODE_ALIASES: Record<string, string[]> = {
 }
 
 const AUTH_ERROR = /authentication required|auth_required|not signed in|not logged in/i
-const AUTH_MESSAGE = '로그인이 필요합니다. 상단 계정 메뉴에서 이 계정을 다시 로그인하세요.'
+const AUTH_MESSAGE = '로그인이 필요합니다. 계정 창에서 계정을 새로 추가한 뒤 전환하세요. 기존 계정은 전환 전에 제거하지 마세요.'
 
 /**
  * 에이전트 간 메시지 도구(앱 소유)의 호출인지. 실제 agy의 두 형태만 인정한다: 바로 부르는 `mcp_agentspace_send_to_agent`(kind other)와
