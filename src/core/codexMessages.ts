@@ -224,22 +224,33 @@ export class CodexNormalizer {
     return [sub ? { ...card, sub } : card, { kind: 'toolResult', id, ok: !failure }, { kind: 'toolResult', id: `${id}#result`, ok: !failure }]
   }
 
-  /** collab 도구 호출: 새로 띄운 서브에이전트에 지시를 보여 주고, 알려진 상태로 끝난 서브를 닫는다 */
+  /** 처음 보는 서브 thread를 등록하고 시작 이벤트를 낸다(아는 서브면 빈 목록) */
+  private register(id: string, parentId: string | undefined): AgentEvent[] {
+    if (this.children.has(id)) return []
+    this.children.add(id)
+    return [{ kind: 'subagent', phase: 'started', id, description: '', toolUseId: id, parentId }]
+  }
+
+  /** collab 도구 호출: 지시·추가 지시를 받는 서브에이전트에 보여 주고, 알려진 상태로 끝난 서브를 닫는다 */
   private collab(item: Obj, sub: string | undefined): AgentEvent[] {
     const out: AgentEvent[] = []
     const receivers = Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds.filter((x): x is string => typeof x === 'string') : []
     if (item.tool === 'spawnAgent') {
       for (const id of receivers) {
-        const added = !this.children.has(id) && !!str(item.prompt)
-        if (added) {
-          // thread/started보다 먼저 완료가 와도(codex 0.172는 서브의 thread/started를 보내지 않는다) 목록에 생기도록 여기서도 등록한다
-          this.children.add(id)
-          out.push({ kind: 'subagent', phase: 'started', id, description: '', toolUseId: id, parentId: sub })
-        }
+        // thread/started보다 먼저 완료가 와도(codex 0.172는 서브의 thread/started를 보내지 않는다) 목록에 생기도록 여기서도 등록한다
+        const added = str(item.prompt) ? this.register(id, sub) : []
+        out.push(...added)
         // 완료 항목의 값은 물려받은 값까지 반영된 실제 값이다(시작 항목은 요청한 값)
-        out.push(...this.subSetting(id, item.model, item.reasoningEffort, { added, fromSpawn: true }))
+        out.push(...this.subSetting(id, item.model, item.reasoningEffort, { added: added.length > 0, fromSpawn: true }))
         // 서브가 서브를 띄운 지시의 보낸 쪽은 그 상위 서브다
         if (str(item.prompt)) out.push({ kind: 'peer', from: '', text: str(item.prompt), sub: id, ...(sub ? { fromTool: sub } : {}) })
+      }
+    }
+    // multi-agent v1의 추가 지시. 앱을 다시 켠 뒤에는 받는 서브가 목록에 없을 수 있어 여기서도 등록한다
+    if (item.tool === 'sendInput' && item.status !== 'failed' && str(item.prompt)) {
+      for (const id of receivers.filter((r) => r !== this.mainThreadId)) {
+        out.push(...this.register(id, sub))
+        out.push({ kind: 'peer', from: '', text: str(item.prompt), sub: id, unique: true, ...(sub ? { fromTool: sub } : {}) })
       }
     }
     const states = isObj(item.agentsStates) ? item.agentsStates : {}
@@ -267,6 +278,12 @@ export class CodexNormalizer {
       out.push({ kind: 'subagent', phase: 'started', id, description: agentPath.split('/').pop() ?? '', toolUseId: id, parentId })
     }
     out.push(...this.subSetting(id, item.model, item.reasoningEffort, { added }))
+    // exec 안에서 부른 interrupt_agent(항목 id가 exec-)는 기록에 도구 호출이 없다. 직접 호출(call_)의 카드는 rollout에서 나온다
+    const callId = str(item.id)
+    if (item.kind === 'interrupted' && callId.startsWith('exec-')) {
+      const target = agentPath.split('/').pop() ?? ''
+      out.push({ kind: 'tool', name: 'interrupt_agent', summary: target, input: { target }, id: callId, passive: true, ...(sub ? { sub } : {}) }, { kind: 'toolResult', id: callId })
+    }
     if (item.kind === 'completed') out.push({ kind: 'subagent', phase: 'ended', id, status: 'completed' })
     else if (item.kind === 'interrupted') out.push({ kind: 'subagent', phase: 'ended', id, status: 'stopped' })
     return out

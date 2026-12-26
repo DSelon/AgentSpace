@@ -7,6 +7,7 @@ import { InputStream } from '../../core/inputStream'
 import type { AgentEvent } from '../../core/sdkMessages'
 import { CODEX_PERMISSION_MODES, DEFAULT_CODEX_PERMISSION } from '../../shared/providers'
 import type { Attachment } from '../../shared/types'
+import { ROOT_AGENT_HINT, SUBAGENT_HINT } from './multiAgentHint'
 import { CodexRollouts } from './rollout'
 import type { CodexRpc } from './rpc'
 
@@ -130,11 +131,14 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
     const windows = this.opts.windows ?? process.platform === 'win32'
     const mcp = await this.opts.mcpUrl?.().catch(() => undefined) // 도구를 못 열어도 대화는 계속한다
     const config = {
+      // 에이전트 협업 도구를 exec 안에서 부르게 한다. 모델이 직접 부르면 메시지 본문이 암호문으로 남아 화면에 보일 수 없다(codex 0.172)
+      // 기본 안내문은 도구 위치를 반대로 말하므로 함께 바꾼다
+      features: { multi_agent_v2: { non_code_mode_only: false, root_agent_usage_hint_text: ROOT_AGENT_HINT, subagent_usage_hint_text: SUBAGENT_HINT } },
       ...(windows ? WINDOWS_SANDBOX_CONFIG : {}),
       // 앱 소유 도구라 호출 승인을 묻지 않게 한다(승인 요청이 와도 아래 elicitation 처리에서 허용)
       ...(mcp ? { mcp_servers: { [BRIDGE_SERVER]: { url: mcp, default_tools_approval_mode: 'approve', tools: { [BRIDGE_TOOL]: { approval_mode: 'approve' }, [LIST_TOOL]: { approval_mode: 'approve' } } } } } : {})
     }
-    const base = { cwd: this.opts.cwd, approvalPolicy: mode.approval, sandbox: mode.sandbox, ...(Object.keys(config).length > 0 ? { config } : {}), ...(this.model ? { model: this.model } : {}) }
+    const base = { cwd: this.opts.cwd, approvalPolicy: mode.approval, sandbox: mode.sandbox, config, ...(this.model ? { model: this.model } : {}) }
     let res: { thread?: { id?: string; path?: string | null }; model?: string } | undefined
     if (this.opts.resumeThreadId) {
       try {
@@ -305,6 +309,7 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
         this.nameSub(ev.id)
       }
     }
+    this.rollouts.notice(method, params) // 새 서브가 등록된 뒤에 보낸 쪽 카드를 만든다
   }
 
   /** 서버가 보낸 요청: 승인·질문은 사용자에게 올리고, 그 밖은 지원하지 않는다고 답한다 */

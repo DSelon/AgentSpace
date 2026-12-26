@@ -247,6 +247,21 @@ export class SubagentTracker {
     if (id) this.addItem(id, kind, text, tool, input, from, echo)
   }
 
+  /** 기록에서 뒤늦게 만드는 도구 카드: 목록에 있는 서브에만 넣는다(새 턴이 지운 서브를 되살리지 않는다) */
+  subCard(toolUseId: string, callId: string, text: string, tool: string, input: unknown): void {
+    const id = this.subByTool.get(toolUseId)
+    if (id) this.addItem(id, 'tool', text, tool, input, undefined, false, callId)
+  }
+
+  /** subCard로 넣은 카드의 내용을 바꾼다 */
+  updateSubCard(toolUseId: string, callId: string, text: string, tool: string, input: unknown): void {
+    const id = this.subByTool.get(toolUseId)
+    const item = id ? this.subItems.get(id)?.find((i) => i.callId === callId) : undefined
+    if (!id || !item) return
+    Object.assign(item, { text, tool, input })
+    this.notify.push({ type: 'itemUpdate', agentId: id, item: { ...item } })
+  }
+
   /** 서브에이전트 대화에 사용자 말풍선 한 줄(질문에 고른 답) */
   userItem(subId: string, text: string): void {
     this.addItem(subId, 'user', text)
@@ -258,10 +273,10 @@ export class SubagentTracker {
   }
 
   /** 서브에이전트 id의 대화에 한 줄을 넣어 알린다. echo: 받는 쪽 사본이 돌아오면 한 번만 보이도록 본문을 기억한다 */
-  private addItem(id: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string, echo = false): void {
+  private addItem(id: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string, echo = false, callId?: string): void {
     const list = this.subItems.get(id) ?? []
     const fromProvider = kind === 'peer' && from !== undefined ? this.providers.get(id) : undefined
-    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input, from, ...(fromProvider ? { fromProvider } : {}) }
+    const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input, from, ...(fromProvider ? { fromProvider } : {}), ...(callId ? { callId } : {}) }
     if (echo) this.echoes.set(id, [...(this.echoes.get(id) ?? []), text.trim()].slice(-20))
     list.push(item)
     if (list.length > MAX_SUB_ITEMS) list.splice(0, list.length - MAX_SUB_ITEMS)

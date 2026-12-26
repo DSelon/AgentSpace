@@ -85,6 +85,10 @@ export class StreamHandler {
       case 'tool':
         this.onTool(ev)
         break
+      case 'toolUpdate':
+        if (ev.sub) subs.updateSubCard(ev.sub, ev.id, ev.summary, ev.name, ev.input)
+        else state.updateTool(loc, ev.id, ev.summary, ev.name, ev.input)
+        break
       case 'peer':
         this.onPeer(ev)
         break
@@ -165,7 +169,8 @@ export class StreamHandler {
     if (!ev.sub && !ev.passive) this.d.selfTurn(agent.id, this.s)
     const saved = savedImagePath({ tool: ev.name, input: ev.input })
     if (saved) this.d.onImage(saved)
-    if (!ev.sub) state.item(this.loc, 'tool', ev.summary, { tool: ev.name, input: ev.input })
+    if (!ev.sub) state.item(this.loc, 'tool', ev.summary, { tool: ev.name, input: ev.input, ...(ev.passive ? { callId: ev.id } : {}) })
+    else if (ev.passive && ev.id) subs.subCard(ev.sub, ev.id, ev.summary, ev.name, ev.input)
     else subs.subItem(ev.sub, 'tool', ev.summary, ev.name, ev.input)
     if (ev.name === 'Agent' && ev.id) subs.onAgentCall(agent, ev.id, ev.sub, ev.input)
     if (ev.name === 'SendMessage' && ev.id) subs.onSendMessage(agent, ev.id, ev.sub, ev.input)

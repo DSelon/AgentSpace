@@ -83,6 +83,8 @@ export interface ChatItem {
   ts: number
   kind: 'user' | 'assistant' | 'tool' | 'system' | 'peer'
   text: string
+  /** 나중에 내용을 바꿀 수 있는 도구 카드의 호출 id */
+  callId?: string
   /** peer(다른 에이전트가 SendMessage 또는 앱의 send_to_agent로 보낸 메시지)일 때 보낸 에이전트 이름 */
   from?: string
   /** peer가 앱 중계(send_to_agent)로 온 것이면 보낸 에이전트의 제공자(아이콘 표시용) */
@@ -317,6 +319,8 @@ export interface Snapshot {
 export type PushEvent =
   | { type: 'snapshot'; snapshot: Snapshot }
   | { type: 'item'; agentId: string; item: ChatItem }
+  /** 이미 보낸 줄(item.id)의 내용이 바뀜 */
+  | { type: 'itemUpdate'; agentId: string; item: ChatItem }
   | { type: 'delta'; agentId: string; text: string }
   /** 이번 응답의 출력 토큰 수(응답 안에서 누적). start: 새 응답이 시작됨 */
   | { type: 'tokens'; agentId: string; tokens: number; start?: boolean }

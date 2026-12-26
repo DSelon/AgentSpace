@@ -19,6 +19,8 @@ export type AgentEvent =
   | { kind: 'shellOutput'; id: string; text: string; background?: string }
   /** (Claude) 백그라운드 셸 작업이 끝남. outputFile에 그 출력이 있다 */
   | { kind: 'shellDone'; taskId: string; status: 'completed' | 'failed' | 'stopped'; outputFile: string }
+  /** 이미 낸 passive 도구 카드(id)를 뒤늦게 안 내용으로 바꾼다(Codex: 받는 쪽이 읽은 메시지 본문) */
+  | { kind: 'toolUpdate'; id: string; name: string; summary: string; input: unknown; sub?: string }
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
   | { kind: 'toolResult'; id: string; /** 도구가 실패·거절됐으면 false(Claude: tool_result.is_error, Codex: 항목 상태) */ ok?: boolean }
   /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer'). sub: 서브에이전트 안에서 받은 것이면 그것을 띄운 도구 호출 id */

@@ -8,7 +8,7 @@ export interface Notify {
 }
 
 /** 대화 한 줄의 종류별 추가 정보 */
-type ItemExtra = Pick<ChatItem, 'tool' | 'files' | 'images' | 'from' | 'input' | 'fromProvider' | 'fullImages'>
+type ItemExtra = Pick<ChatItem, 'tool' | 'files' | 'images' | 'from' | 'input' | 'fromProvider' | 'fullImages' | 'callId'>
 
 /** 에이전트의 저장 기록(이름·모델·컨텍스트·대화)과 실행 상태를 바꾸고, 바뀌었으면 저장·화면 갱신을 알린다 */
 export class AgentState {
@@ -29,9 +29,19 @@ export class AgentState {
 
   /** 대화 창에 한 줄을 남긴다 */
   item(loc: Located, kind: ChatItem['kind'], text: string, extra: ItemExtra = {}): void {
-    const { tool, files, images, from, input, fromProvider, fullImages } = extra
+    const { tool, files, images, from, input, fromProvider, fullImages, callId } = extra
     const item = this.store.addItem(loc.agent, kind, text, tool, files, images, from, input, fromProvider, fullImages)
+    if (callId) item.callId = callId // 저장은 잠시 뒤에 하므로 함께 남는다
     this.notify.push({ type: 'item', agentId: loc.agent.id, item })
+  }
+
+  /** 호출 id가 같은 도구 카드의 내용을 바꾼다(지워졌으면 아무것도 하지 않는다) */
+  updateTool(loc: Located, callId: string, text: string, tool: string, input: unknown): void {
+    const item = loc.agent.items.find((i) => i.callId === callId)
+    if (!item) return
+    Object.assign(item, { text, tool, input })
+    this.store.save()
+    this.notify.push({ type: 'itemUpdate', agentId: loc.agent.id, item: { ...item } })
   }
 
   // ---------- 실행 상태(저장하지 않음) ----------

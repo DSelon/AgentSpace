@@ -28,6 +28,8 @@ export function useConversation(agentId: string, busy: boolean, onCleared: () =>
         if (e.item.kind !== 'user') {
           setStreaming('')
         }
+      } else if (e.type === 'itemUpdate' && e.agentId === agentId) {
+        setItems((prev) => prev.map((i) => (i.id === e.item.id ? e.item : i)))
       } else if (e.type === 'cleared' && e.agentId === agentId) {
         clearedRef.current()
         setItems([])

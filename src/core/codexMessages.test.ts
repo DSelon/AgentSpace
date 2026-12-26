@@ -261,3 +261,42 @@ describe('codex 0.172 multi-agent v2 알림(실제 출력)', () => {
     expect(setup().handle('item/completed', item(MAIN, { ...run, command: 'echo hi' }))).toEqual([{ kind: 'toolResult', id: 'exec-d7b0b3', ok: false }])
   })
 })
+
+describe('codex 0.172에서 본 추가 지시·중단', () => {
+  const setup = () => {
+    const n = new CodexNormalizer()
+    n.mainThreadId = 'main'
+    return n
+  }
+  // .scratch/codex-plain/out/v1의 sendInput 항목 모양
+  const input = { type: 'collabAgentToolCall', id: 'exec-f03c8788', tool: 'sendInput', status: 'completed', senderThreadId: 'main', receiverThreadIds: ['sub9'], prompt: 'DATE-40 hello', model: null, reasoningEffort: null, agentsStates: { sub9: { status: 'running', message: null } } }
+  const peers = (n: CodexNormalizer, method: string, item: object) => n.handle(method, { threadId: 'main', item }).filter((e) => e.kind === 'peer')
+
+  it('v1 sendInput의 prompt는 완료 항목에서 받는 서브의 말풍선이 된다', () => {
+    const n = setup()
+    n.handle('item/completed', { threadId: 'main', item: { type: 'collabAgentToolCall', id: 'c', tool: 'spawnAgent', status: 'completed', prompt: '일', receiverThreadIds: ['sub9'], agentsStates: {} } })
+    expect(peers(n, 'item/started', { ...input, status: 'inProgress' })).toEqual([])
+    expect(peers(n, 'item/completed', input)).toEqual([{ kind: 'peer', from: '', text: 'DATE-40 hello', sub: 'sub9', unique: true }])
+  })
+
+  it('목록에 없는 서브(앱을 다시 켠 뒤)는 등록하고 보여 준다', () => {
+    const evs = setup().handle('item/completed', { threadId: 'main', item: input })
+    expect(evs.filter((e) => e.kind === 'subagent' || e.kind === 'peer').map((e) => e.kind)).toEqual(['subagent', 'peer'])
+  })
+
+  it('실패한 sendInput은 말풍선도 등록도 만들지 않는다', () => {
+    const evs = setup().handle('item/completed', { threadId: 'main', item: { ...input, status: 'failed' } })
+    expect(evs.filter((e) => e.kind === 'subagent' || e.kind === 'peer')).toEqual([])
+  })
+
+  it('exec 안의 interrupt_agent만 카드를 만든다(직접 호출 call_의 카드는 rollout에서 온다)', () => {
+    const n = setup()
+    const interrupted = (id: string) => ({ type: 'subAgentActivity', id, kind: 'interrupted', agentThreadId: 'sub1', agentPath: '/root/alpha' })
+    const cards = (id: string) => n.handle('item/completed', { threadId: 'main', item: interrupted(id) }).filter((e) => e.kind === 'tool' || e.kind === 'toolResult')
+    expect(cards('exec-1')).toEqual([
+      { kind: 'tool', name: 'interrupt_agent', summary: 'alpha', input: { target: 'alpha' }, id: 'exec-1', passive: true },
+      { kind: 'toolResult', id: 'exec-1' }
+    ])
+    expect(cards('call_1')).toEqual([])
+  })
+})

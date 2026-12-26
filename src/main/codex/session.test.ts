@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../core/sdkMessages'
 import { FakeCodexServer } from '../testing/fakeCodex'
 import { CodexRpc } from './rpc'
+import { ROOT_AGENT_HINT, SUBAGENT_HINT } from './multiAgentHint'
 import { CodexQuery, type CodexPrompter } from './session'
 
 function setup(opts: Partial<ConstructorParameters<typeof CodexQuery>[1]> = {}, prompter?: Partial<CodexPrompter>) {
@@ -160,6 +161,20 @@ describe('CodexQuery 서버 요청(승인·질문)', () => {
   })
 })
 
+/** 새 thread와 이어 열기에 항상 보내는 설정: 에이전트 간 메시지 본문이 평문으로 남는다 */
+const PLAIN = { features: { multi_agent_v2: { non_code_mode_only: false, root_agent_usage_hint_text: ROOT_AGENT_HINT, subagent_usage_hint_text: SUBAGENT_HINT } } }
+
+describe('역할 안내 교체', () => {
+  it('협업 도구가 exec 안에 있다고 말하고, 설정에 따라 달라지는 값은 적지 않는다', () => {
+    for (const text of [ROOT_AGENT_HINT, SUBAGENT_HINT]) {
+      expect(text).toContain('tools.collaboration__<name>')
+      expect(text).not.toMatch(/cannot be called from inside|\d+ available concurrency|<\/?multi_agent_role>[\s\S]*<multi_agent_role>/)
+      expect(text.startsWith('<multi_agent_role>') && text.endsWith('</multi_agent_role>')).toBe(true)
+    }
+    expect(SUBAGENT_HINT).toContain('NEW_TASK')
+  })
+})
+
 describe('Windows 샌드박스: 자동 모드에서 작업 폴더 안 파일 작업이 승인을 묻지 않아야 한다', () => {
   /** 실제 app-server(0.172, Windows)의 동작: 샌드박스를 켜지 않으면 workspace-write 요청이 readOnly로 낮아진다 */
   const effective: Record<string, unknown>[] = []
@@ -176,7 +191,7 @@ describe('Windows 샌드박스: 자동 모드에서 작업 폴더 안 파일 작
     const { server, q } = setup({ windows: true, permission: 'auto' })
     server.handlers['thread/start'] = realistic
     await q.start('1')
-    expect(server.requests('thread/start')[0].params.config).toEqual({ windows: { sandbox: 'unelevated' } })
+    expect(server.requests('thread/start')[0].params.config).toEqual({ ...PLAIN, windows: { sandbox: 'unelevated' } })
     expect(effective[0]).toMatchObject({ type: 'workspaceWrite' })
   })
 
@@ -185,7 +200,7 @@ describe('Windows 샌드박스: 자동 모드에서 작업 폴더 안 파일 작
     const { server, q } = setup({ windows: true, resumeThreadId: 'old' })
     server.handlers['thread/resume'] = realistic
     await q.start('1')
-    expect(server.requests('thread/resume')[0].params.config).toEqual({ windows: { sandbox: 'unelevated' } })
+    expect(server.requests('thread/resume')[0].params.config).toEqual({ ...PLAIN, windows: { sandbox: 'unelevated' } })
     expect(effective[0]).toMatchObject({ type: 'workspaceWrite' })
   })
 
@@ -194,7 +209,7 @@ describe('Windows 샌드박스: 자동 모드에서 작업 폴더 안 파일 작
     const { server, q } = setup({ windows: false, permission: 'auto' })
     server.handlers['thread/start'] = realistic
     await q.start('1')
-    expect(server.requests('thread/start')[0].params.config).toBeUndefined()
+    expect(server.requests('thread/start')[0].params.config).toEqual(PLAIN)
     expect(effective[0]).toMatchObject({ type: 'readOnly' })
   })
 
@@ -213,6 +228,7 @@ describe('에이전트 간 메시지 도구(MCP) 등록', () => {
     const fresh = setup({ windows: false, mcpUrl: async () => 'http://127.0.0.1:9/mcp/abc' })
     await fresh.q.start('1')
     expect(fresh.server.requests('thread/start')[0].params.config).toEqual({
+      ...PLAIN,
       mcp_servers: { agentspace: { url: 'http://127.0.0.1:9/mcp/abc', default_tools_approval_mode: 'approve', tools: { send_to_agent: { approval_mode: 'approve' }, list_agents: { approval_mode: 'approve' } } } }
     })
     const resumed = setup({ windows: true, resumeThreadId: 'old', mcpUrl: async () => 'http://x/mcp/t' })
@@ -224,7 +240,7 @@ describe('에이전트 간 메시지 도구(MCP) 등록', () => {
   it('도구 서버를 열지 못해도 대화는 시작한다', async () => {
     const { server, q } = setup({ windows: false, mcpUrl: async () => { throw new Error('포트 없음') } })
     await q.start('1')
-    expect(server.requests('thread/start')[0].params.config).toBeUndefined()
+    expect(server.requests('thread/start')[0].params.config).toEqual(PLAIN)
   })
 
   it('앱의 도구 서버에 대한 호출 승인 요청(elicitation)은 승인 카드 없이 허용하고, 다른 MCP 서버는 거절한다', async () => {
