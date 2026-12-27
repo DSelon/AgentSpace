@@ -77,7 +77,7 @@ AgentSpace는 Claude Code, Codex, Antigravity 에이전트를 여러 개 띄워 
 
 ## 소스에서 실행/빌드
 
-설치 파일 대신 저장소에서 직접 실행하거나 빌드할 때의 안내입니다.
+설치 파일 대신 저장소에서 직접 실행하거나 빌드할 때의 안내입니다. 소스 코드와 빌드 설정은 `app/` 폴더에 있습니다.
 
 ### 사전 준비
 
@@ -88,9 +88,11 @@ AgentSpace는 Claude Code, Codex, Antigravity 에이전트를 여러 개 띄워 
 
 ### 바로 실행
 
-`AgentSpace.bat`을 더블클릭합니다. 필요한 설치와 빌드를 자동으로 진행한 뒤 앱을 실행합니다.
+`app/AgentSpace.bat`을 더블클릭합니다. 필요한 설치와 빌드를 자동으로 진행한 뒤 앱을 실행합니다.
 
 ### 명령
+
+`app/` 폴더에서 실행합니다.
 
 | 명령 | 설명 |
 |---|---|
@@ -98,15 +100,17 @@ AgentSpace는 Claude Code, Codex, Antigravity 에이전트를 여러 개 띄워 
 | `npm run dev` | 개발 실행 |
 | `npm run typecheck` | 타입 검사 |
 | `npm test` | 단위 테스트(vitest) |
-| `npm run build` | 빌드(`out/`) |
+| `npm run build` | 빌드(`app/out/`) |
 | `npm start` | 빌드 결과 미리보기 실행 |
-| `npm run dist` | Windows NSIS 설치 프로그램 생성(`dist/AgentSpace-Setup-<버전>.exe`) |
+| `npm run dist` | Windows NSIS 설치 프로그램 생성(`app/dist/AgentSpace-Setup-<버전>.exe`) |
 
 ### 기여
 
 이슈와 풀 리퀘스트를 환영합니다. 풀 리퀘스트를 보내기 전에 `npm run typecheck`와 `npm test`를 통과시켜 주세요.
 
 ## 구조
+
+경로는 `app/` 기준입니다.
 
 | 경로 | 내용 |
 |---|---|

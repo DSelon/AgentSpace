@@ -2,7 +2,9 @@
 
 AI 에이전트가 작업 전에 읽는 문서입니다. [작업별로 볼 파일](#2-작업별로-볼-파일)에서 읽을 파일을 고르고, 고치기 전에 [규칙과 함정](#5-규칙과-함정)을 확인합니다. 파일을 옮기거나 역할을 바꾸면 이 문서도 고칩니다.
 
-표기: 경로는 `src/` 기준, `.ts`·`.tsx` 생략, `{a,b}`는 여러 파일
+표기: 경로는 `app/src/` 기준, `.ts`·`.tsx` 생략, `{a,b}`는 여러 파일
+
+작업물과 명령은 `app/`
 
 ## 1. 전체 구조
 
@@ -42,7 +44,7 @@ CSS는 `renderer/styles/`에 있습니다.
 | 서브에이전트 목록·대화 | `main/subagentTracker`, `main/antigravity/subagents`(agy 기록 파일), `renderer/format`(`subagentTree`) |
 | 서브에이전트 이름 | 목록·탭 `renderer/format`(`subagentName`)과 로그·파일 표시·peer 말풍선 `core/promptSender`를 함께 수정. 원본 값은 AI별 해석 파일 |
 | 에이전트 간 메시지 | `main/agents/relay`, `main/bridge`(MCP 서버) |
-| CLI 실행 파일 탐색 | `main/{claude/claudePath,codex/codexPath,antigravity/agyPath}`, `scripts/fetch-agy.mjs` |
+| CLI 실행 파일 탐색 | `main/{claude/claudePath,codex/codexPath,antigravity/agyPath}`, `app/scripts/fetch-agy.mjs` |
 
 ### 한도·계정
 
@@ -184,7 +186,7 @@ CSS는 `renderer/styles/`에 있습니다.
 | `npm run typecheck` | 타입 검사 |
 | `npm test` | 전체 테스트 |
 | `npx vitest run <파일 경로>` | 일부 테스트 |
-| `npm run build` | 빌드 (`out/`) |
+| `npm run build` | 빌드 (`app/out/`) |
 
 - `AGENTSPACE_HEADLESS=1`은 창만 숨김. 실제 userData를 쓰고 모든 에이전트 CLI를 시작함
 - 단일 실행 잠금이 없어, 실행 중인 앱과 함께 띄우면 `agentspace.json`을 서로 덮어씀

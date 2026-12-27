@@ -45,6 +45,11 @@
   },
   "author": "DSelon",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DSelon/AgentSpace.git",
+    "directory": "app"
+  },
   "build": {
     "appId": "com.agentspace.app",
     "productName": "AgentSpace",
