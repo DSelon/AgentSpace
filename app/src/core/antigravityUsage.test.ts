@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { agyRejectedResetsAt, isAgyLimitMessage, parseAgyEmail, parseAgyModels, usageFromAgy } from './antigravityUsage'
+import { agyRejectedResetsAt, agyTopBarUsage, isAgyLimitMessage, parseAgyEmail, parseAgyModels, usageFromAgy } from './antigravityUsage'
+import { orderedUsage } from './limits'
 
 const NOW = Date.parse('2026-12-22T00:00:00Z')
 const usageJson = (groups: unknown[]): string => JSON.stringify({ command: { name: 'usage', data: { groups } } })
@@ -27,6 +28,37 @@ describe('usageFromAgy', () => {
     ])
     const u = usageFromAgy(json, NOW)!
     expect([u.g.label, u.c.label]).toEqual(['Gemini 주간', 'Claude 주간'])
+  })
+
+  // agy 1.6.3의 Pro 계정 출력 모양(그룹 2개, 주간이 5시간보다 먼저, 미사용 3p 구간은 reset_time 없음)
+  it('Pro: 네 구간의 이름·길이·값, 표시 순서는 Gemini 5시간·주간, Claude and GPT 5시간·주간', () => {
+    const json = usageJson([
+      { name: 'Gemini Models', buckets: [
+        { id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0.9885361194610596, reset_time: '2026-12-29T15:28:54Z' },
+        { id: 'gemini-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 0.9741445779800415, reset_time: '2026-12-22T04:28:54Z' }
+      ] },
+      { name: 'Claude and GPT models', buckets: [
+        { id: '3p-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 1 },
+        { id: '3p-5h', name: 'Five Hour Limit Remaining', window: '5h', remaining_fraction: 1 }
+      ] }
+    ])
+    const rows = orderedUsage(usageFromAgy(json, NOW))
+    expect(rows.map((r) => [r.key, r.label, r.window.mins, Math.round(r.window.utilizationPercent!)])).toEqual([
+      ['gemini-5h', 'Gemini 5시간', 300, 3],
+      ['gemini-weekly', 'Gemini 주간', 10080, 1],
+      ['3p-5h', 'Claude and GPT 5시간', 300, 0],
+      ['3p-weekly', 'Claude and GPT 주간', 10080, 0]
+    ])
+    expect(rows.map((r) => r.window.resetsAt)).toEqual([Date.parse('2026-12-22T04:28:54Z'), Date.parse('2026-12-29T15:28:54Z'), undefined, undefined])
+    // 상단 바는 Gemini 두 구간만, 접두사 없이
+    expect(agyTopBarUsage(rows).map((r) => [r.key, r.label, Math.round(r.window.utilizationPercent!)])).toEqual([['gemini-5h', '5시간', 3], ['gemini-weekly', '주간', 1]])
+  })
+
+  it('무료: 그룹이 하나면 그룹 이름 없이 주간 한 구간', () => {
+    const json = usageJson([{ name: 'Gemini Models', buckets: [{ id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 1, reset_time: '2026-12-29T16:00:07Z' }] }])
+    const rows = orderedUsage(usageFromAgy(json, NOW))
+    expect(rows.map((r) => [r.label, r.window.mins, r.window.group])).toEqual([['주간', 10080, undefined]])
+    expect(agyTopBarUsage(rows)).toEqual(rows)
   })
 
   it('초 단위 reset_time 숫자도 ms로 정규화한다', () => {

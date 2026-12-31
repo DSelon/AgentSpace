@@ -8,6 +8,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 /** 구간 종류(agy usage의 window)의 길이(분)와 한국어 이름 */
 const WINDOWS: Record<string, { mins: number; label: string }> = {
+  '5h': { mins: 5 * 60, label: '5시간' },
   weekly: { mins: 7 * 24 * 60, label: '주간' },
   daily: { mins: 24 * 60, label: '일간' },
   hourly: { mins: 60, label: '시간' }
@@ -56,7 +57,7 @@ const shortGroup = (name: string): string => name.replace(/\s*models?$/i, '').tr
 
 /**
  * `agy usage --json` 출력을 UsageInfo로. 버킷마다 한 구간(키는 버킷 id)이다.
- * remaining_fraction(0~1 남은 비율)은 사용률 %로 바꾼다. 그룹이 둘 이상이면 라벨 앞에 그룹 이름을 붙인다. 읽을 수 있는 버킷이 없으면 undefined.
+ * remaining_fraction(0~1 남은 비율)은 사용률 %로 바꾼다. 그룹이 둘 이상이면 라벨 앞에 그룹 이름을 붙이고, 둘째 그룹부터는 group을 기록해 뒤에 묶어 정렬되게 한다. 읽을 수 있는 버킷이 없으면 undefined.
  */
 export function usageFromAgy(stdout: string, now: number): UsageInfo | undefined {
   const groups = findGroups(parseJson(stdout))
@@ -76,9 +77,17 @@ export function usageFromAgy(stdout: string, now: number): UsageInfo | undefined
     const w: UsageWindow = { status: percent >= 100 ? 'rejected' : 'allowed', utilizationPercent: percent, updatedAt: now, label, ...(win ? { mins: win.mins } : {}) }
     const reset = resetMs(b.reset_time)
     if (reset !== undefined) w.resetsAt = reset
+    if (group !== rows[0].group) w.group = group
     out[key] = w
   }
   return Object.keys(out).length > 0 ? out : undefined
+}
+
+/** 상단 바는 Gemini 한도만 보여 준다: 'Gemini ' 구간이 있으면 그것만 남기고 접두사를 뗀다. 없으면(그룹이 하나뿐 등) 그대로. 순서는 유지 */
+export function agyTopBarUsage<T extends { label: string }>(windows: T[]): T[] {
+  const prefix = 'Gemini '
+  const gemini = windows.filter((w) => w.label.startsWith(prefix))
+  return gemini.length > 0 ? gemini.map((w) => ({ ...w, label: w.label.slice(prefix.length) })) : windows
 }
 
 /** 저장된 사용량에서 가득 찬(아직 안 풀린) 구간 중 가장 늦은 초기화 시각(ms). 없으면 undefined */

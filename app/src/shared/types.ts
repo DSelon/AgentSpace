@@ -57,7 +57,7 @@ export interface UsageWindow {
   label?: string
   /** 구간 길이(분). 표시 순서를 정하는 데 쓴다 */
   mins?: number
-  /** (Codex) 이 구간이 속한 한도 버킷 id. 기본 버킷(codex)만 계정 한도 판정에 쓴다 */
+  /** 구간이 속한 한도 묶음. Codex는 버킷 id(기본 버킷 codex만 계정 한도 판정에 쓴다), Antigravity는 둘째 그룹부터 그룹 이름. 값이 있고 codex가 아니면 표시 순서에서 뒤에 묶는다 */
   group?: string
 }
 
