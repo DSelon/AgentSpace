@@ -128,7 +128,7 @@ export class StreamHandler {
         subs.nameSubagent(agent.id, ev.sub, ev)
         break
       case 'subagent':
-        subs.onSubagent(agent.id, ev)
+        this.showReport(subs.onSubagent(agent.id, ev, agent.name))
         break
       case 'backgroundAgents':
         this.d.setBackground(agent.id, s, ev.ids)
@@ -155,7 +155,7 @@ export class StreamHandler {
     return undefined
   }
 
-  /** 셸로 부른 다른 AI의 답변을 메인 대화에 */
+  /** 전송 명령 없이 메인이 받는 서브의 보고를 메인 대화에 */
   private showReport(r: CliReport | undefined): void {
     if (r) this.d.state.item(this.loc, 'peer', r.text, { from: r.from, fromProvider: r.fromProvider })
   }

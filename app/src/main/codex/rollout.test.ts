@@ -114,9 +114,11 @@ describe('CodexRollouts', () => {
     const { events, rollouts, write } = start()
     write(MAIN, plain('amsg_1', '/root/alpha', '/root', 'MESSAGE', 'BERRY') + plain('amsg_2', '/root/alpha', '/root', 'FINAL_ANSWER', 'CHERRY'))
     rollouts.drain()
-    expect(cards(events)).toEqual([])
+    // FINAL_ANSWER는 전송 호출이 없어 보낸 서브의 카드를 바로 만든다(MESSAGE의 카드는 알림이 만든다)
+    const final = { kind: 'tool', passive: true, ...fields('send_message', '/root', 'CHERRY', 'amsg_2#send', ALPHA) }
+    expect(cards(events)).toEqual([final])
     notice(rollouts, 'exec-1', ALPHA, MAIN, '/root')
-    expect(cards(events)).toEqual([{ kind: 'tool', passive: true, ...fields('send_message', '/root', 'BERRY', 'exec-1', ALPHA) }])
+    expect(cards(events)).toEqual([final, { kind: 'tool', passive: true, ...fields('send_message', '/root', 'BERRY', 'exec-1', ALPHA) }])
   })
 
   it('보낸 시각보다 먼저 기록된 본문은 채우지 않는다. 직접 호출(call_)의 알림에는 카드가 없다', () => {

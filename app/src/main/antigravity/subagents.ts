@@ -4,6 +4,7 @@ import { agyToolOf } from '../../core/acpMessages'
 import { callsAgentCli, shellCommandOf } from '../../core/agentCli'
 import { splitAgyModel } from '../../core/antigravityModels'
 import type { AgentEvent } from '../../core/sdkMessages'
+import { sendCard } from '../../core/sendCard'
 
 /**
  * Antigravity 서브에이전트 따라가기. ACP로는 서브의 도구 호출(toolCallId = `<서브 conversationId>:<호출 id>`)만 오므로, 이름·중첩·지시·
@@ -197,7 +198,12 @@ export class AgySubagents {
       const twin = this.sent.get(`${e.child}>${e.to}`)
       const at = twin?.indexOf(body) ?? -1
       if (at >= 0) twin!.splice(at, 1) // 같은 글을 이미 send_message로 보였다
-      else this.peer(e.child, e.to, body)
+      else if (body) {
+        this.peer(e.child, e.to, body)
+        const to = this.convs.get(e.to)
+        // 자동 보고에는 보낸 쪽의 전송 호출이 없다
+        this.emit({ kind: 'tool', ...sendCard('antigravity', e.to, body, to?.type || to?.description || '메인'), id: `${e.child}#send@${e.at}`, sub: e.child, passive: true })
+      }
       const c = this.convs.get(e.child)!
       if ((c.messagedAt ?? '') <= e.at) this.end(e.child, c, 'completed')
     }

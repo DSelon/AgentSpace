@@ -68,6 +68,25 @@ describe('AgySubagents 메시지', () => {
     t.idle('root', 'a', '작업 완료', 11)
     t.subs.scan()
     expect(t.peers()).toEqual([['a', 'root', '작업 완료']])
+    expect(t.events.filter((e) => e.kind === 'tool')).toEqual([]) // 전송 호출의 카드는 기록·ACP에서 이미 온다
+  })
+
+  it('전송 호출 없는 끝 알림 보고는 보낸 자식에 send_message 카드를 남긴다', () => {
+    const t = setup()
+    t.spawn('root', 'a', 'Alpha Keeper')
+    t.idle('root', 'a', '작업 완료', 11)
+    t.subs.scan()
+    t.subs.scan()
+    expect(t.events.filter((e) => e.kind === 'tool')).toEqual([expect.objectContaining({ name: 'send_message', summary: '메인', input: { Recipient: 'root', Message: '작업 완료' }, sub: 'a', passive: true })])
+  })
+
+  it('중첩 서브의 자동 보고 카드 요약은 받는 상위 서브의 이름이다', () => {
+    const t = setup()
+    t.spawn('root', 'a', 'Alpha Keeper')
+    t.spawn('a', 'b', 'Beta Keeper')
+    t.idle('a', 'b', '끝', 11)
+    t.subs.scan()
+    expect(t.events.filter((e) => e.kind === 'tool')).toEqual([expect.objectContaining({ summary: 'Alpha Keeper', sub: 'b' })])
   })
 })
 

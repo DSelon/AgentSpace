@@ -4,6 +4,7 @@ import { cliOutputText, type AgentCliCall } from '../core/agentCli'
 import { readCliOutput } from '../core/cliOutput'
 import type { CliFiles } from './cliFiles'
 import { promptSender } from '../core/promptSender'
+import { sendCard } from '../core/sendCard'
 import { PROVIDER_LABEL } from '../shared/providers'
 import type { ChatItem, Provider, PushEvent, SubagentMeta } from '../shared/types'
 
@@ -17,12 +18,14 @@ interface CliRun {
   subId: string
   parentId?: string
   provider: Provider
+  /** 부른 쪽 이름(서브 이름 또는 에이전트 이름) */
+  caller: string
   events?: boolean
   /** 백그라운드로 넘긴 작업(끝날 때까지 작업 중) */
   taskId?: string
 }
 
-/** 메인 에이전트가 부른 CLI의 답변: 메인 대화에 peer 말풍선으로 보인다(서브가 부른 것은 여기서 그 서브 대화에 넣는다) */
+/** 메인 에이전트가 받는 보고: 메인 대화에 peer 말풍선으로 보인다(서브가 받는 것은 여기서 그 서브 대화에 넣는다) */
 export interface CliReport {
   text: string
   from: string
@@ -54,6 +57,9 @@ export class SubagentTracker {
   private providers = new Map<string, Provider>()
   /** 서브에이전트 id -> 도구 호출(SendMessage·Agent)로 이미 말풍선을 만든 메시지 본문. 같은 메시지가 수신 쪽 origin.peer로 또 돌아오면 한 번만 보인다 */
   private echoes = new Map<string, string[]>()
+
+  /** 마지막 지시 뒤에 보고를 이미 전달한 Claude 내장 서브(handback_report와 답변, 두 경로 중 하나만) */
+  private reported = new Set<string>()
 
   /** 셸의 CLI로 부른 다른 AI: 도구 호출 id -> 서브 */
   private clis = new Map<string, CliRun>()
@@ -101,8 +107,9 @@ export class SubagentTracker {
     list.push({ id: subId, type: call.agent ?? PROVIDER_LABEL[call.provider], description: (call.prompt ?? command).slice(0, 80), status: 'running', provider: call.provider, ...(parentId ? { parentId } : {}), ...(call.model ? { model: call.model } : {}) })
     this.subagents.set(agent.id, list)
     this.providers.set(subId, this.providerOf(agent.id)) // 말풍선의 보낸 쪽 아이콘은 호출자
-    this.clis.set(toolUseId, { agentId: agent.id, subId, parentId, provider: call.provider, events: call.events })
-    this.addItem(subId, 'peer', call.prompt ?? `지시를 알 수 없어 명령을 표시합니다.\n${command}`, undefined, undefined, promptSender(parent, agent.name))
+    const caller = promptSender(parent, agent.name)
+    this.clis.set(toolUseId, { agentId: agent.id, subId, parentId, provider: call.provider, caller, events: call.events })
+    this.addItem(subId, 'peer', call.prompt ?? `지시를 알 수 없어 명령을 표시합니다.\n${command}`, undefined, undefined, caller)
     this.notify.snapshot()
   }
 
@@ -133,12 +140,20 @@ export class SubagentTracker {
       this.addItem(c.subId, 'assistant', raw)
       if (!c.events) report = raw // 이벤트 출력을 요청했는데 못 알아본 글(파일로만 보낸 호출의 `exit 0` 등)은 답변이 아니다
     }
-    if (!report) return undefined
+    return report ? this.report(c, report) : undefined
+  }
+
+  /**
+   * 전송 명령 없이 끝난 서브의 답을 보고한다: 보낸 서브에 그 AI의 전송 카드, 호출자 대화에 peer.
+   * 호출자가 서브면 여기서 넣고, 메인이면 메인 대화에 넣을 내용을 돌려준다. echo: 같은 보고가 tool_result로 또 오면 한 번만 보인다.
+   */
+  private report(c: { agentId: string; subId: string; parentId?: string; provider: Provider; caller: string }, text: string, echo = false): CliReport | undefined {
+    const card = sendCard(c.provider, c.caller, text)
+    this.addItem(c.subId, 'tool', card.summary, card.name, card.input)
     const list = this.list(c.agentId)
-    const sub = list.find((s) => s.id === c.subId)
-    const from = promptSender(sub, '서브에이전트')
-    if (!list.some((s) => s.id === c.parentId)) return { text: report, from, fromProvider: c.provider }
-    this.addItem(c.parentId!, 'peer', report, undefined, undefined, from, false, undefined, c.provider)
+    const from = promptSender(list.find((s) => s.id === c.subId), '서브에이전트')
+    if (!list.some((s) => s.id === c.parentId)) return { text, from, fromProvider: c.provider }
+    this.addItem(c.parentId!, 'peer', text, undefined, undefined, from, echo, undefined, c.provider)
     return undefined
   }
 
@@ -208,7 +223,8 @@ export class SubagentTracker {
     }
   }
 
-  onSubagent(agentId: string, ev: Extract<AgentEvent, { kind: 'subagent' }>): void {
+  onSubagent(agentId: string, ev: Extract<AgentEvent, { kind: 'subagent' }>, agentName: string): CliReport | undefined {
+    let report: CliReport | undefined
     // 백그라운드 셸 작업(CLI 서브)의 종료 알림은 작업 id로 온다
     if (ev.phase === 'ended') {
       for (const c of this.clis.values()) if (c.taskId === ev.id) this.setSubagent(c.agentId, c.subId, (s) => (s.status === ev.status ? false : ((s.status = ev.status), true)))
@@ -226,7 +242,7 @@ export class SubagentTracker {
           this.flushPrompt(ev.toolUseId)
         }
         this.flushSends(agentId, ev.id)
-        if (known.status === 'running') return
+        if (known.status === 'running') return undefined
         known.status = 'running'
         this.notify.snapshot()
         return
@@ -243,19 +259,36 @@ export class SubagentTracker {
       const sub = list.find((s) => s.id === ev.id)
       // 보고는 task_updated(completed)가 먼저 와 상태가 같아져도 처리해야 한다
       if (sub && ev.report) this.deliverReport(sub, ev.report, list)
-      if (!sub || sub.status === ev.status) return
+      else if (sub && ev.status === 'completed') report = this.handback(agentId, sub, list, agentName)
+      if (!sub || sub.status === ev.status) return report
       sub.status = ev.status
     }
     this.notify.snapshot()
+    return report
+  }
+
+  /**
+   * Claude 내장 서브가 SubagentHandback 없이(자동 모드가 아니면 그 도구가 없다) 답변으로 끝나면 그 답을 호출자에게 보고한다.
+   * 완료 알림이 두 번 와도 한 번만 넣는다. 재개된 서브는 마지막으로 받은 메시지 뒤만 본다. Codex·agy의 자동 보고는 각 기록 해석기가 만든다.
+   */
+  private handback(agentId: string, sub: SubagentMeta, list: SubagentMeta[], agentName: string): CliReport | undefined {
+    if (this.providerOf(agentId) !== 'claude' || this.reported.has(sub.id)) return undefined
+    const items = this.subItems.get(sub.id) ?? []
+    const last = items.at(-1)
+    if (last?.kind !== 'assistant' || items.slice(items.findLastIndex((i) => i.kind === 'peer') + 1).some((i) => i.tool === 'SubagentHandback')) return undefined
+    this.reported.add(sub.id)
+    const caller = promptSender(list.find((s) => s.id === sub.parentId), agentName)
+    return this.report({ agentId, subId: sub.id, parentId: sub.parentId, provider: 'claude', caller }, last.text.trim(), true)
   }
 
   /** 중첩 서브에이전트의 보고를 부모 서브에이전트 대화에 peer 말풍선으로 넣는다(최상위 서브의 보고는 origin.peer로 따로 온다) */
   private deliverReport(sub: SubagentMeta, report: string, list: SubagentMeta[]): void {
-    if (!sub.parentId) return
+    if (!sub.parentId || this.reported.has(sub.id)) return
     const parent = list.find((s) => s.id === sub.parentId)
     let parentTool: string | undefined
     for (const [tool, id] of this.subByTool) if (id === sub.parentId) parentTool = tool
     if (!parent || !parentTool) return
+    this.reported.add(sub.id)
     const last = (this.subItems.get(parent.id) ?? []).at(-1)
     if (last?.kind === 'peer' && last.text === report) return
     this.subItem(parentTool, 'peer', report, undefined, undefined, promptSender(sub, '서브에이전트'))
@@ -267,6 +300,7 @@ export class SubagentTracker {
     const ids = new Set(list.filter((s) => !onlyEnded || s.status !== 'running').map((s) => s.id))
     for (const id of ids) {
       this.subItems.delete(id)
+      this.reported.delete(id)
       this.providers.delete(id)
       this.echoes.delete(id)
     }
@@ -331,6 +365,7 @@ export class SubagentTracker {
     const list = this.subItems.get(id) ?? []
     const fromProvider = kind === 'peer' && from !== undefined ? (sender ?? this.providers.get(id)) : undefined
     const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input, from, ...(fromProvider ? { fromProvider } : {}), ...(callId ? { callId } : {}) }
+    if (kind === 'peer') this.reported.delete(id) // 새 지시·메시지를 받았으니 다음 완료는 새 보고다
     if (echo) this.echoes.set(id, [...(this.echoes.get(id) ?? []), text.trim()].slice(-20))
     list.push(item)
     if (list.length > MAX_SUB_ITEMS) list.splice(0, list.length - MAX_SUB_ITEMS)

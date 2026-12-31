@@ -33,8 +33,10 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
     ])
     expect(states).toEqual([['running', 'running']])
     expect(subs().map((s) => [s.type, s.provider, s.model, s.status])).toEqual([['Antigravity', 'antigravity', 'gemini-helium-high', 'completed'], ['Codex', 'codex', 'gpt-6-luna', 'failed']])
-    expect(talk('cli-toolu_1')).toEqual([['peer', 'Say hello in one word.', 'A'], ['assistant', 'agy-STUB-ANSWER', undefined]])
-    expect(talk('cli-toolu_2').at(-1)).toEqual(['assistant', 'codex-STUB-ERROR', undefined])
+    expect(talk('cli-toolu_1')).toEqual([['peer', 'Say hello in one word.', 'A'], ['assistant', 'agy-STUB-ANSWER', undefined], ['tool', 'A', undefined]])
+    expect(mgr.items('cli-toolu_1').at(-1)).toMatchObject({ tool: 'send_message', input: { Recipient: 'A', Message: 'agy-STUB-ANSWER' } })
+    expect(talk('cli-toolu_2').slice(-2)).toEqual([['assistant', 'codex-STUB-ERROR', undefined], ['tool', 'A', undefined]])
+    expect(mgr.items('cli-toolu_2').at(-1)).toMatchObject({ tool: 'send_message', input: { target: 'A', message: 'codex-STUB-ERROR' } })
     expect(mgr.items('a').filter((i) => i.tool === 'Bash')).toHaveLength(2)
   })
 
@@ -67,7 +69,7 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
   })
 
   it('백그라운드 Bash는 턴이 끝나도 작업이 끝날 때까지 작업 중이고, 끝나면 출력 파일을 보인다', async () => {
-    const { subs, talk, run } = setup()
+    const { mgr, subs, talk, run } = setup()
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-bg-')), 'task.output')
     fs.writeFileSync(file, 'claude-STUB-ANSWER\n\n[exited with code 0]\n')
     const states: string[][] = []
@@ -82,7 +84,8 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
       look
     ])
     expect(states).toEqual([['running'], ['completed']])
-    expect(talk('cli-toolu_7').at(-1)).toEqual(['assistant', 'claude-STUB-ANSWER', undefined])
+    expect(talk('cli-toolu_7').at(-2)).toEqual(['assistant', 'claude-STUB-ANSWER', undefined])
+    expect(mgr.items('cli-toolu_7').at(-1)).toMatchObject({ kind: 'tool', tool: 'SendMessage', input: { to: 'A', message: 'claude-STUB-ANSWER' } })
   })
 
   it('중단하면 도는 CLI 서브는 중지다', async () => {
@@ -126,9 +129,10 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
     ])
     expect(states[0]).toEqual([['SLOW sub background', 'running'], ['FAIL foreground', 'failed'], ['quick foreground', 'completed']])
     expect(states[1]![0]).toEqual(['SLOW sub background', 'completed'])
-    expect(talk('cli-toolu_ok').at(-1)).toEqual(['assistant', 'codex-STUB-ANSWER', undefined])
-    expect(talk('cli-toolu_fg').at(-1)).toEqual(['assistant', 'agy-STUB-ERROR', undefined])
-    expect(talk('cli-toolu_bg').slice(1)).toEqual([['assistant', 'codex-STUB-ANSWER', undefined]])
+    // 서브가 부른 CLI의 받는 쪽은 그 서브의 이름이다
+    expect(talk('cli-toolu_ok').slice(-2)).toEqual([['assistant', 'codex-STUB-ANSWER', undefined], ['tool', 'general-purpose', undefined]])
+    expect(talk('cli-toolu_fg').slice(-2)).toEqual([['assistant', 'agy-STUB-ERROR', undefined], ['tool', 'general-purpose', undefined]])
+    expect(talk('cli-toolu_bg').slice(1)).toEqual([['assistant', 'codex-STUB-ANSWER', undefined], ['tool', 'general-purpose', undefined]])
   })
 
   // codex exec --json의 실제 출력 모양
@@ -139,7 +143,7 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
     const { mgr, talk, run } = setup()
     const out = `exit 0\n${events('REPORT')}`
     await run([assistant([bash('toolu_1', 'codex exec --json "$PROMPT"')]), result('toolu_1', out, { stdout: out, stderr: '' }), done])
-    expect(talk('cli-toolu_1').slice(1)).toEqual([['tool', 'echo x', undefined], ['assistant', 'REPORT', undefined]])
+    expect(talk('cli-toolu_1').slice(1)).toEqual([['tool', 'echo x', undefined], ['assistant', 'REPORT', undefined], ['tool', 'A', undefined]])
     expect(mgr.items('a').filter((i) => i.kind === 'peer').map((i) => [i.text, i.from, i.fromProvider])).toEqual([['REPORT', 'Codex', 'codex']])
   })
 
@@ -161,7 +165,7 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
       done,
       sys('task_notification', { task_id: 'b1', tool_use_id: 'toolu_7', status: 'completed', output_file: file, summary: 'Background command "codex" completed (exit code 0)' })
     ])
-    expect(talk('cli-toolu_7').map((i) => i[0])).toEqual(['peer', 'tool', 'assistant'])
+    expect(talk('cli-toolu_7').map((i) => i[0])).toEqual(['peer', 'tool', 'assistant', 'tool'])
     expect(mgr.items('a').filter((i) => i.kind === 'peer')).toHaveLength(1)
   })
 

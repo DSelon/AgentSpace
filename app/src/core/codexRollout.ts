@@ -21,7 +21,7 @@ const NOTICE: Record<string, string> = { NEW_TASK: '작업 지시를 보냈습�
 
 export type RolloutEntry =
   /** viaExec: exec 안에서 보낸 지시·메시지라 보낸 쪽 기록에는 도구 호출이 없다 */
-  | { type: 'message'; id: string; author: string; recipient: string; newTask: boolean; viaExec: boolean; text: string }
+  | { type: 'message'; id: string; author: string; recipient: string; newTask: boolean; /** 서브가 마친 뒤 자동으로 돌려주는 답(보낸 쪽에 전송 도구 호출이 없다) */ final: boolean; viaExec: boolean; text: string }
   | { type: 'tool'; id: string; name: string; summary: string; input: Obj }
   | { type: 'output'; id: string }
 
@@ -38,7 +38,7 @@ function messageOf(p: Obj): RolloutEntry | undefined {
     if (!enc) return undefined
     text = isCiphertext(enc) ? `${NOTICE[kind] ?? NOTICE.MESSAGE} ${HIDDEN}` : enc
   }
-  return { type: 'message', id: str(p.id), author: str(p.author), recipient: str(p.recipient), newTask: kind === 'NEW_TASK', viaExec, text }
+  return { type: 'message', id: str(p.id), author: str(p.author), recipient: str(p.recipient), newTask: kind === 'NEW_TASK', final: kind === 'FINAL_ANSWER', viaExec, text }
 }
 
 function toolOf(p: Obj): RolloutEntry | undefined {

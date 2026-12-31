@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { rolloutEntry } from '../../core/codexRollout'
 import type { AgentEvent } from '../../core/sdkMessages'
+import { sendCard } from '../../core/sendCard'
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
@@ -171,6 +172,7 @@ export class CodexRollouts {
       const sender = e.author === '/root' ? undefined : this.senderOf(e.author)
       const from = e.author === '/root' ? '' : lastSegment(e.author)
       this.emit({ kind: 'peer', from, text: e.text, unique: true, ...(sub ? { sub } : {}), ...(sender ? { fromTool: sender } : {}) })
+      if (e.final && sender) this.emit({ kind: 'tool', ...sendCard('codex', e.recipient === '/root' ? e.recipient : lastSegment(e.recipient), e.text), id: `${e.id || `${sender}@${String(o.timestamp)}`}#send`, sub: sender, passive: true })
       const fromThread = e.author === '/root' ? this.main!.id : sender
       if (e.viaExec && fromThread) this.fill(`${fromThread}>${id}`, { at: Date.parse(String(o.timestamp)), newTask: e.newTask, text: e.text })
     } else if (e.type === 'tool') {
