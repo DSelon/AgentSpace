@@ -3,13 +3,13 @@ import { detectAgentCli, shellCommandOf } from '../../core/agentCli'
 import { normalizeResetsAtMs } from '../../core/limits'
 import type { AgentEvent } from '../../core/sdkMessages'
 import { savedImagePath } from '../imageGeneration'
-import type { SubagentTracker } from '../subagentTracker'
+import type { CliReport, SubagentTracker } from '../subagentTracker'
 import type { AwaitingTracker } from '../toolHooks'
 import type { AgentState, Notify } from './state'
 import type { Located, ProviderAdapter, Session } from './types'
 
 /** 백그라운드 작업 출력 파일의 끝 max바이트만 읽는다(없으면 빈 문자열) */
-function readTail(file: string, max = 20000): string {
+function readTail(file: string, max = 2_000_000): string {
   try {
     const fd = fs.openSync(file, 'r')
     try {
@@ -99,10 +99,10 @@ export class StreamHandler {
         subs.cliResult(ev.id, s.interrupted ? 'stopped' : ev.ok === false ? 'failed' : 'completed')
         break
       case 'shellOutput':
-        subs.cliOutput(ev.id, ev.text, ev.background)
+        this.showReport(subs.cliOutput(ev.id, ev.text, ev.background))
         break
       case 'shellDone':
-        if (subs.isCliTask(ev.taskId)) subs.shellDone(ev.taskId, ev.status, readTail(ev.outputFile))
+        if (subs.isCliTask(ev.taskId)) for (const r of subs.shellDone(ev.taskId, ev.status, readTail(ev.outputFile))) this.showReport(r)
         break
       case 'usageInfo':
         adapter.accounts?.setUsage(s.account.id, ev.usage)
@@ -153,6 +153,11 @@ export class StreamHandler {
         return this.onResult(ev)
     }
     return undefined
+  }
+
+  /** 셸로 부른 다른 AI의 답변을 메인 대화에 */
+  private showReport(r: CliReport | undefined): void {
+    if (r) this.d.state.item(this.loc, 'peer', r.text, { from: r.from, fromProvider: r.fromProvider })
   }
 
   /** 스트리밍 출력이 보일 대화(에이전트 또는 서브에이전트) id */

@@ -131,4 +131,52 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
     expect(talk('cli-toolu_bg').slice(1)).toEqual([['assistant', 'codex-STUB-ANSWER', undefined]])
   })
 
+  // codex exec --json의 실제 출력 모양
+  const events = (text: string) =>
+    [{ type: 'thread.started' }, { type: 'item.completed', item: { id: 'i0', type: 'command_execution', command: 'echo x', status: 'completed' } }, { type: 'item.completed', item: { id: 'i1', type: 'agent_message', text } }].map((e) => JSON.stringify(e)).join('\n')
+
+  it('메인이 부른 CLI: 도구 → 답변, 메인 대화에 CLI의 peer 보고(지시를 몰라도)', async () => {
+    const { mgr, talk, run } = setup()
+    const out = `exit 0\n${events('REPORT')}`
+    await run([assistant([bash('toolu_1', 'codex exec --json "$PROMPT"')]), result('toolu_1', out, { stdout: out, stderr: '' }), done])
+    expect(talk('cli-toolu_1').slice(1)).toEqual([['tool', 'echo x', undefined], ['assistant', 'REPORT', undefined]])
+    expect(mgr.items('a').filter((i) => i.kind === 'peer').map((i) => [i.text, i.from, i.fromProvider])).toEqual([['REPORT', 'Codex', 'codex']])
+  })
+
+  it('서브가 부른 CLI: 보고는 그 서브 대화에 호출된 AI의 peer로, 메인에는 없다', async () => {
+    const { mgr, talk, run } = setup()
+    await run([agent, agentStarted, inSub(assistant([bash('toolu_c', 'codex exec --json "workflow/agents/reviewer.md"')])), subResult('toolu_c', events('REPORT'))])
+    expect(talk('a8f7').at(-1)).toEqual(['peer', 'REPORT', 'reviewer'])
+    expect(mgr.items('a8f7').at(-1)!.fromProvider).toBe('codex')
+    expect(mgr.items('a').filter((i) => i.kind === 'peer')).toEqual([])
+  })
+
+  it('백그라운드 이벤트 출력도 같고, 20000바이트를 넘는 앞부분의 도구도 읽는다', async () => {
+    const { mgr, talk, run } = setup()
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-bg-')), 'task.output')
+    fs.writeFileSync(file, events('R'.repeat(30000)))
+    await run([
+      assistant([bash('toolu_7', 'codex exec --json "x"', { run_in_background: true })]),
+      result('toolu_7', 'Command running in background with ID: b1.', { stdout: '', stderr: '', backgroundTaskId: 'b1' }),
+      done,
+      sys('task_notification', { task_id: 'b1', tool_use_id: 'toolu_7', status: 'completed', output_file: file, summary: 'Background command "codex" completed (exit code 0)' })
+    ])
+    expect(talk('cli-toolu_7').map((i) => i[0])).toEqual(['peer', 'tool', 'assistant'])
+    expect(mgr.items('a').filter((i) => i.kind === 'peer')).toHaveLength(1)
+  })
+
+  it('JSON 출력을 파일로만 보낸 호출의 셸 출력은 서브에만 보이고 보고하지 않는다', async () => {
+    const { mgr, talk, run } = setup()
+    await run([assistant([bash('toolu_1', 'agy -p "x" --output-format stream-json >out.jsonl; echo "exit $?"')]), result('toolu_1', 'exit 0', { stdout: 'exit 0', stderr: '' }), done])
+    expect(talk('cli-toolu_1').at(-1)).toEqual(['assistant', 'exit 0', undefined])
+    expect(mgr.items('a').filter((i) => i.kind === 'peer')).toEqual([])
+  })
+
+  it('이벤트 출력에서 뽑은 것이 없으면 원문을 서브에만 보이고 보고하지 않는다', async () => {
+    const { mgr, talk, run } = setup()
+    const out = '{"type":"thread.started"}'
+    await run([assistant([bash('toolu_1', 'codex exec --json "x"')]), result('toolu_1', out, { stdout: out, stderr: '' }), done])
+    expect(talk('cli-toolu_1').at(-1)).toEqual(['assistant', out, undefined])
+    expect(mgr.items('a').filter((i) => i.kind === 'peer')).toEqual([])
+  })
 })

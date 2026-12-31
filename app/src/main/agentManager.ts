@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import os from 'node:os'
 import path from 'node:path'
 import { applyOrder } from '../core/agentOrder'
 import { promptSender } from '../core/promptSender'
@@ -14,6 +15,7 @@ import type { AntigravityAccountService } from './antigravity/accountService'
 import { AntigravityAdapter } from './antigravity/adapter'
 import { ApprovalQueue } from './approvals'
 import { McpHub, type RelayResult } from './bridge'
+import { cliFiles } from './cliFiles'
 import { ClaudeAdapter } from './claude/adapter'
 import { CodexAdapter } from './codex/adapter'
 import { CodexRpc, spawnCodexTransport } from './codex/rpc'
@@ -65,7 +67,8 @@ export class AgentManager {
     connectAgy: (account: Account, cwd: string) => CodexRpc = (account, cwd) => (antigravityAccounts as AntigravityAccountService).connect(account, cwd)
   ) {
     this.state = new AgentState(store, notify)
-    this.subs = new SubagentTracker(notify, (id) => { const a = store.findAgent(id)?.agent; return a ? this.state.providerOf(a) : 'claude' })
+    const agyHomes = (): string[] => [os.homedir(), ...(store.data.antigravityAccounts ?? []).map((a) => a.configDir)]
+    this.subs = new SubagentTracker(notify, (id) => { const a = store.findAgent(id)?.agent; return a ? this.state.providerOf(a) : 'claude' }, cliFiles(agyHomes))
     const onWaiting = (id: string): void => {
       this.state.setAwaiting(id, this.approvals.list(id).length > 0 || this.questions.list(id).length > 0)
       notify.snapshot()

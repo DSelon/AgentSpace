@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent } from '../core/sdkMessages'
 import { cliOutputText, type AgentCliCall } from '../core/agentCli'
+import { readCliOutput } from '../core/cliOutput'
+import type { CliFiles } from './cliFiles'
 import { promptSender } from '../core/promptSender'
 import { PROVIDER_LABEL } from '../shared/providers'
 import type { ChatItem, Provider, PushEvent, SubagentMeta } from '../shared/types'
@@ -8,6 +10,24 @@ import type { ChatItem, Provider, PushEvent, SubagentMeta } from '../shared/type
 const MAX_SUB_ITEMS = 500
 /** 받을 서브가 아직 시작되지 않은 SendMessage 지시를 보관하는 최대 수(오래된 것부터 버린다) */
 const MAX_SENDS = 50
+
+/** CLI를 부른 셸 도구 하나. parentId: 부른 쪽이 서브면 그 id */
+interface CliRun {
+  agentId: string
+  subId: string
+  parentId?: string
+  provider: Provider
+  events?: boolean
+  /** 백그라운드로 넘긴 작업(끝날 때까지 작업 중) */
+  taskId?: string
+}
+
+/** 메인 에이전트가 부른 CLI의 답변: 메인 대화에 peer 말풍선으로 보인다(서브가 부른 것은 여기서 그 서브 대화에 넣는다) */
+export interface CliReport {
+  text: string
+  from: string
+  fromProvider: Provider
+}
 
 /**
  * 에이전트별 서브에이전트 목록과 서브에이전트 대화(런타임 전용, 저장하지 않는다).
@@ -35,10 +55,14 @@ export class SubagentTracker {
   /** 서브에이전트 id -> 도구 호출(SendMessage·Agent)로 이미 말풍선을 만든 메시지 본문. 같은 메시지가 수신 쪽 origin.peer로 또 돌아오면 한 번만 보인다 */
   private echoes = new Map<string, string[]>()
 
-  /** 셸의 CLI로 부른 다른 AI: 도구 호출 id -> 서브. taskId: 백그라운드로 넘긴 작업(끝날 때까지 작업 중) */
-  private clis = new Map<string, { agentId: string; subId: string; taskId?: string }>()
+  /** 셸의 CLI로 부른 다른 AI: 도구 호출 id -> 서브 */
+  private clis = new Map<string, CliRun>()
 
-  constructor(private notify: { snapshot(): void; push(e: PushEvent): void }, private providerOf: (agentId: string) => Provider = () => 'claude') {}
+  constructor(
+    private notify: { snapshot(): void; push(e: PushEvent): void },
+    private providerOf: (agentId: string) => Provider = () => 'claude',
+    private files: CliFiles = { agyLog: () => undefined, savedOutput: () => undefined }
+  ) {}
 
   /** 서브 대화에 넣을 peer가 방금 도구 호출로 만든 말풍선의 되돌아온 사본이면 true(한 번만 소비한다) */
   isEcho(toolUseId: string, text: string): boolean {
@@ -77,18 +101,45 @@ export class SubagentTracker {
     list.push({ id: subId, type: call.agent ?? PROVIDER_LABEL[call.provider], description: (call.prompt ?? command).slice(0, 80), status: 'running', provider: call.provider, ...(parentId ? { parentId } : {}), ...(call.model ? { model: call.model } : {}) })
     this.subagents.set(agent.id, list)
     this.providers.set(subId, this.providerOf(agent.id)) // 말풍선의 보낸 쪽 아이콘은 호출자
-    this.clis.set(toolUseId, { agentId: agent.id, subId })
+    this.clis.set(toolUseId, { agentId: agent.id, subId, parentId, provider: call.provider, events: call.events })
     this.addItem(subId, 'peer', call.prompt ?? `지시를 알 수 없어 명령을 표시합니다.\n${command}`, undefined, undefined, promptSender(parent, agent.name))
     this.notify.snapshot()
   }
 
   /** CLI를 부른 셸 도구의 출력. 백그라운드로 넘긴 것이면 작업 id만 기억한다 */
-  cliOutput(toolUseId: string, text: string, background?: string): void {
+  cliOutput(toolUseId: string, text: string, background?: string): CliReport | undefined {
     const c = this.clis.get(toolUseId)
-    if (!c) return
+    if (!c) return undefined
     if (background) c.taskId = background
-    else if (c.taskId) return // 백그라운드로 넘겼다는 안내문이다
-    else if (cliOutputText(text)) this.addItem(c.subId, 'assistant', cliOutputText(text))
+    else if (!c.taskId) return this.showOutput(c, cliOutputText(text)) // taskId가 있으면 백그라운드로 넘겼다는 안내문이다
+    return undefined
+  }
+
+  /**
+   * 끝난 CLI의 출력을 서브 대화에 도구·답변으로 넣고 최종 답변을 호출한 쪽에 보고한다.
+   * 평문 호출이면 글 그대로 답변이다. 이벤트 출력을 요청했는데 뽑은 것이 없으면 원문을 서브 대화에만 보인다.
+   */
+  private showOutput(c: CliRun, text: string): CliReport | undefined {
+    const entries = c.events ? readCliOutput(c.provider, this.files.savedOutput(text) ?? text, (id) => this.files.agyLog(id)) : undefined
+    let report: string | undefined
+    if (entries?.length) {
+      for (const e of entries) {
+        if (e.kind === 'tool') this.addItem(c.subId, 'tool', e.summary, e.name, e.input)
+        else this.addItem(c.subId, 'assistant', (report = e.text))
+      }
+    } else if (text) {
+      // 백그라운드 출력은 크게 읽으므로 평문은 끝부분만 보인다
+      const raw = text.slice(-20000)
+      this.addItem(c.subId, 'assistant', raw)
+      if (!c.events) report = raw // 이벤트 출력을 요청했는데 못 알아본 글(파일로만 보낸 호출의 `exit 0` 등)은 답변이 아니다
+    }
+    if (!report) return undefined
+    const list = this.list(c.agentId)
+    const sub = list.find((s) => s.id === c.subId)
+    const from = promptSender(sub, '서브에이전트')
+    if (!list.some((s) => s.id === c.parentId)) return { text: report, from, fromProvider: c.provider }
+    this.addItem(c.parentId!, 'peer', report, undefined, undefined, from, false, undefined, c.provider)
+    return undefined
   }
 
   /** CLI를 부른 셸 도구가 끝남. 백그라운드 실행은 도구가 곧바로 돌아오므로 작업이 끝날 때까지 둔다 */
@@ -103,12 +154,15 @@ export class SubagentTracker {
   }
 
   /** 백그라운드 셸 작업의 끝과 출력 */
-  shellDone(taskId: string, status: 'completed' | 'failed' | 'stopped', output: string): void {
+  shellDone(taskId: string, status: 'completed' | 'failed' | 'stopped', output: string): CliReport[] {
+    const reports: CliReport[] = []
     for (const c of this.clis.values()) {
       if (c.taskId !== taskId) continue
-      if (cliOutputText(output)) this.addItem(c.subId, 'assistant', cliOutputText(output))
+      const report = this.showOutput(c, cliOutputText(output))
+      if (report) reports.push(report)
       this.setSubagent(c.agentId, c.subId, (s) => (s.status === status ? false : ((s.status = status), true)))
     }
+    return reports
   }
 
   /** 도구 호출 id로 띄운 서브에이전트 id(아직 시작되지 않았거나 모르면 undefined) */
@@ -273,9 +327,9 @@ export class SubagentTracker {
   }
 
   /** 서브에이전트 id의 대화에 한 줄을 넣어 알린다. echo: 받는 쪽 사본이 돌아오면 한 번만 보이도록 본문을 기억한다 */
-  private addItem(id: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string, echo = false, callId?: string): void {
+  private addItem(id: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string, echo = false, callId?: string, sender?: Provider): void {
     const list = this.subItems.get(id) ?? []
-    const fromProvider = kind === 'peer' && from !== undefined ? this.providers.get(id) : undefined
+    const fromProvider = kind === 'peer' && from !== undefined ? (sender ?? this.providers.get(id)) : undefined
     const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input, from, ...(fromProvider ? { fromProvider } : {}), ...(callId ? { callId } : {}) }
     if (echo) this.echoes.set(id, [...(this.echoes.get(id) ?? []), text.trim()].slice(-20))
     list.push(item)

@@ -33,7 +33,7 @@ function imageFailure(item: Obj): string | undefined {
 }
 
 /** 도구 항목을 (표시 이름, 한 줄 요약, 입력)으로. 도구가 아닌 항목(메시지, 추론 등)은 undefined */
-function toolOf(item: Obj): { name: string; summary: string; input: unknown } | undefined {
+export function toolOf(item: Obj): { name: string; summary: string; input: unknown } | undefined {
   switch (item.type) {
     case 'commandExecution':
       return { name: 'Bash', summary: str(item.command), input: { command: str(item.command) } }

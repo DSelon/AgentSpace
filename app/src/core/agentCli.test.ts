@@ -20,7 +20,7 @@ describe('detectAgentCli', () => {
     ['codex exec -m gpt-6-luna "do it"', { provider: 'codex', prompt: 'do it', model: 'gpt-6-luna' }],
     ['codex --sandbox read-only exec --skip-git-repo-check -c a=b "do it" < /dev/null', { provider: 'codex', prompt: 'do it' }],
     ['timeout 90 claude --print --allowedTools Read Grep -p "look"', { provider: 'claude', prompt: 'look' }],
-    ['claude -p --model opus --output-format json "look" | jq .result', { provider: 'claude', prompt: 'look', model: 'opus' }],
+    ['claude -p --model opus --output-format json "look" | jq .result', { provider: 'claude', prompt: 'look', model: 'opus', events: true }],
     ['ANTHROPIC_LOG=1 claude.exe -p=1 --print "x"', { provider: 'claude', prompt: 'x' }],
     ['out=$(agy --print "inner" 2>&1)', { provider: 'antigravity', prompt: 'inner' }],
     ['bash -lc "agy --prompt=\'hi there\'"', { provider: 'antigravity', prompt: 'hi there' }]
