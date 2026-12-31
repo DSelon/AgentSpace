@@ -133,3 +133,12 @@ describe('agy 1.6.4 실제 출력', () => {
     expect(agyToolOf('edit_file', { Path: 'a.txt', Target: 'hello', Replacement: 'bye' })).toEqual({ name: 'Edit', summary: 'a.txt', input: { file_path: 'a.txt', old_string: 'hello', new_string: 'bye' } })
   })
 })
+
+describe('agy acp: 거절된 CLI 호출(agy 1.6.7 실제 알림)', () => {
+  it('실행되지 않음으로 표시하고 출력을 내지 않는다', () => {
+    const n = new AcpNormalizer()
+    const call = { toolCallId: 'f56', name: 'run_command', kind: 'execute', title: 'agy -p "hi"', rawInput: { CommandLine: 'agy -p "hi"' } }
+    n.handle({ sessionUpdate: 'tool_call', status: 'in_progress', ...call })
+    expect(n.handle({ sessionUpdate: 'tool_call_update', status: 'failed', rawOutput: 'permission check failed for command "agy -p hi": user denied permission to run command:', ...call })).toEqual([{ kind: 'toolResult', id: 'f56', ok: false, notRun: true }])
+  })
+})

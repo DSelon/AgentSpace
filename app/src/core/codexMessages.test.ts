@@ -19,7 +19,7 @@ describe('CodexNormalizer', () => {
     const n = main()
     expect(n.handle('item/started', { threadId: 'main', item: { type: 'commandExecution', id: 'c1', command: 'ls -la' } })).toEqual([{ kind: 'tool', name: 'Bash', summary: 'ls -la', input: { command: 'ls -la' }, id: 'c1' }])
     expect(n.handle('item/completed', { threadId: 'main', item: { type: 'commandExecution', id: 'c1', command: 'ls', status: 'completed' } })).toEqual([{ kind: 'toolResult', id: 'c1', ok: true }])
-    expect(n.handle('item/completed', { threadId: 'main', item: { type: 'commandExecution', id: 'c2', command: 'x', status: 'declined' } })).toEqual([{ kind: 'toolResult', id: 'c2', ok: false }])
+    expect(n.handle('item/completed', { threadId: 'main', item: { type: 'commandExecution', id: 'c2', command: 'x', status: 'declined' } })).toEqual([{ kind: 'toolResult', id: 'c2', ok: false, notRun: true }])
   })
 
   it('파일 변경은 apply_patch 도구로 경로를 요약한다', () => {

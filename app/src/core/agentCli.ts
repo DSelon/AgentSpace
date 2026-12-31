@@ -13,6 +13,14 @@ export interface AgentCliCall {
   agent?: string
   /** 출력을 JSON 이벤트로 요청함(--output-format json·stream-json, codex --json) */
   events?: boolean
+  /** 출력을 파일·변수로 보냄(도구 결과에 없거나 순서가 바뀔 수 있다) */
+  redirected?: boolean
+  /** 표준 오류를 버림 */
+  muted?: boolean
+  /** 바로 앞 호출에 이어진 연산자 */
+  after?: '||' | '&&'
+  /** 반복문이 있는 명령(실행 횟수를 알 수 없다) */
+  loop?: boolean
 }
 
 export type ShellKind = 'posix' | 'powershell'
@@ -65,14 +73,24 @@ function catHeredoc(src: string, at: number): { text: string; end: number } | un
   return undefined
 }
 
-/** 명령 문자열을 단순 명령(낱말 목록)들로 나눈다. $( ) 안의 명령도 따로 담는다 */
-function split(src: string, shell: ShellKind): Word[][] {
+interface CommandInfo {
+  redirected?: boolean
+  muted?: boolean
+  after?: '||' | '&&'
+}
+
+/** 명령 문자열을 단순 명령(낱말 목록)들로 나눈다. $( ) 안의 명령도 따로 담는다. info: 명령별 리다이렉션·연결. captured: 치환 안 */
+function split(src: string, shell: ShellKind, info = new Map<Word[], CommandInfo>(), captured = false): Word[][] {
   const out: Word[][] = []
   const ps = shell === 'powershell'
   const escape = ps ? '`' : '\\'
   let words: Word[] = []
   let word: Word | undefined
   let redirect = false // 다음 낱말은 리다이렉션 대상
+  let fileTo: 'out' | 'err' | undefined // 다음 낱말이 리다이렉션 대상인 흐름
+  let meta: CommandInfo = {}
+  let operator = ''
+  let pipeline: CommandInfo[] = []
   const heredocs: string[] = []
   let i = 0
   const add = (s: string): void => {
@@ -82,13 +100,32 @@ function split(src: string, shell: ShellKind): Word[][] {
   const endWord = (): void => {
     if (!word) return
     if (!redirect) words.push(word)
+    else if (fileTo) {
+      if (!/^(\/dev\/null|nul|\$null)$/i.test(word.text)) meta.redirected = true
+      else if (fileTo === 'out') meta.redirected = true
+      else meta.muted = true
+    }
     redirect = false
     word = undefined
   }
-  const endCommand = (): void => {
+  const endCommand = (op = ''): void => {
     endWord()
     redirect = false
-    if (words.length > 0) out.push(words)
+    fileTo = undefined
+    if (words.length > 0) {
+      out.push(words)
+      if (captured) meta.redirected = true
+      if (operator === '||' || operator === '&&') meta.after = operator
+      // 파이프 끝을 파일로 보내면 앞 명령의 출력도 파일로 간다
+      pipeline.push(meta)
+      if (op !== '|') {
+        if (meta.redirected) for (const m of pipeline) m.redirected = true
+        pipeline = []
+      }
+      info.set(words, meta)
+      operator = op
+    } else if (op !== '\n') operator = op
+    meta = {}
     words = []
   }
   /** from의 '(' 와 짝이 되는 ')' 위치(따옴표 안은 건너뜀) */
@@ -120,7 +157,7 @@ function split(src: string, shell: ShellKind): Word[][] {
     const c = src[i]!
     if (c === '$' && src[i + 1] === '(') {
       const end = closing(i + 1)
-      out.push(...split(src.slice(i + 2, end), shell))
+      out.push(...split(src.slice(i + 2, end), shell, info, true))
       add('')
       word!.dynamic = true
       i = end + 1
@@ -129,7 +166,7 @@ function split(src: string, shell: ShellKind): Word[][] {
     if (!ps && c === '`') {
       const end = src.indexOf('`', i + 1)
       const stop = end < 0 ? src.length : end
-      out.push(...split(src.slice(i + 1, stop), shell))
+      out.push(...split(src.slice(i + 1, stop), shell, info, true))
       add('')
       word!.dynamic = true
       i = stop + 1
@@ -206,23 +243,32 @@ function split(src: string, shell: ShellKind): Word[][] {
       if (m) heredocs.push(m[2]!)
       i += m ? m[0].length : 2
     } else if (c === '>' || c === '<') {
-      if (word && /^(\d+|\*)$/.test(word.text)) word = undefined
+      const fd = word && /^(\d+|\*)$/.test(word.text) ? word.text : undefined
+      if (fd) word = undefined
+      const stream = c !== '>' || src[i + 1] === '&' ? undefined : fd === '2' ? 'err' : 'out'
       endWord()
       i++
       while (src[i] === '>' || src[i] === '<') i++
       if (src[i] === '&') {
         i++
         while (/[\d-]/.test(src[i] ?? '')) i++
-      } else redirect = true
+      } else {
+        redirect = true
+        fileTo = stream
+      }
     } else if (c === '\n') {
-      endCommand()
+      endCommand('\n')
       i++
       i = skipHeredocs(src, i, heredocs) // heredoc 본문은 명령이 아니다
     } else if (c === ';' || c === '|' || c === '&' || c === '(' || c === ')' || c === '{' || c === '}') {
+      let op = c
       if ((c === '{' || c === '}') && (word || !/\s|^$/.test(src[i + 1] ?? ''))) {
         add(c)
-      } else endCommand()
-      i++
+      } else {
+        if ((c === '|' || c === '&') && src[i + 1] === c) op += c
+        endCommand(op)
+      }
+      i += op.length
     } else if (/\s/.test(c)) {
       endWord()
       i++
@@ -359,27 +405,44 @@ function codex(args: Word[]): AgentCliCall | undefined {
 
 const CLIS: Record<string, (args: Word[]) => AgentCliCall | undefined> = { agy, claude, codex }
 
-/** 명령에 든 첫 번째 AI CLI 비대화 실행(없으면 undefined). Codex가 감싼 powershell -Command·bash -lc는 안쪽을 본다 */
-export function detectAgentCli(command: string, shell: ShellKind = 'posix', depth = 0): AgentCliCall | undefined {
-  if (depth > 3 || !/agy|claude|codex/i.test(command)) return undefined
-  for (const words of split(command, shell)) {
+/** 명령에 든 AI CLI 비대화 실행(나온 순서). Codex가 감싼 powershell -Command·bash -lc는 안쪽을 본다 */
+export function detectAgentClis(command: string, shell: ShellKind = 'posix', depth = 0): AgentCliCall[] {
+  if (depth > 3 || !/agy|claude|codex/i.test(command)) return []
+  const info = new Map<Word[], CommandInfo>()
+  const commands = split(command, shell, info)
+  const loop = commands.some((w) => /^(for|foreach|while|until)$/i.test(w[0]!.text))
+  let previous = false // 바로 앞 명령이 AI CLI 호출
+  const found = commands.flatMap((words) => {
     const [head, ...args] = strip(words)
-    if (!head) continue
+    const calls = head ? callsOf(head, args, words) : []
+    if (!previous && calls[0]) delete calls[0].after
+    previous = calls.length === 1
+    return calls
+  })
+  return loop ? found.map((c) => ({ ...c, loop })) : found
+
+  function callsOf(head: Word, args: Word[], words: Word[]): AgentCliCall[] {
     const name = baseName(head.text)
-    let found: AgentCliCall | undefined
     if (name === 'powershell' || name === 'pwsh') {
       const at = args.findIndex((a) => /^-(c|command)$/i.test(a.text))
-      if (at >= 0) found = detectAgentCli(args.slice(at + 1).map((a) => a.text).join(' '), 'powershell', depth + 1)
-    } else if (name === 'bash' || name === 'sh' || name === 'zsh') {
+      return at >= 0 ? detectAgentClis(args.slice(at + 1).map((a) => a.text).join(' '), 'powershell', depth + 1) : []
+    }
+    if (name === 'bash' || name === 'sh' || name === 'zsh') {
       const at = args.findIndex((a) => /^-\w*c$/.test(a.text))
-      if (at >= 0 && args[at + 1]) found = detectAgentCli(args[at + 1]!.text, 'posix', depth + 1)
-    } else if (name === 'cmd') {
+      return at >= 0 && args[at + 1] ? detectAgentClis(args[at + 1]!.text, 'posix', depth + 1) : []
+    }
+    if (name === 'cmd') {
       const at = args.findIndex((a) => /^\/c$/i.test(a.text))
-      if (at >= 0) found = detectAgentCli(args.slice(at + 1).map((a) => a.text).join(' '), 'powershell', depth + 1)
-    } else found = CLIS[name]?.(args)
-    if (found) return found
+      return at >= 0 ? detectAgentClis(args.slice(at + 1).map((a) => a.text).join(' '), 'powershell', depth + 1) : []
+    }
+    const call = CLIS[name]?.(args)
+    return call ? [{ ...call, ...info.get(words) }] : []
   }
-  return undefined
+}
+
+/** 명령의 첫 AI CLI 실행(없으면 undefined) */
+export function detectAgentCli(command: string, shell: ShellKind = 'posix'): AgentCliCall | undefined {
+  return detectAgentClis(command, shell)[0]
 }
 
 /** 셸 도구(Bash·PowerShell)의 명령. 다른 도구면 undefined */

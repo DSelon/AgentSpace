@@ -65,6 +65,9 @@ export function acpToolOf(tool: Obj): { name: string; summary: string; input: Re
   }
 }
 
+/** agy가 도구를 실행하지 않고 돌려주는 안내(agy 1.6.7 acp) */
+export const AGY_NOT_RUN = /^(permission check failed|invalid arguments:)/
+
 const AGY_KINDS: Record<string, string> = { read_file: 'read', write_file: 'edit', edit_file: 'edit', run_command: 'execute', search_web: 'search' }
 
 /** agy 대화 기록(transcript)의 tool_calls 하나를 ACP 호출과 같은 표시로 */
@@ -153,6 +156,8 @@ export class AcpNormalizer {
     if (status !== 'completed' && status !== 'failed') return []
     this.tools.delete(id)
     if (!this.clis.delete(id)) return [{ kind: 'toolResult', id, ok: status === 'completed' }]
+    // 거절·잘못된 인자는 실행되지 않았다(실행한 명령의 rawOutput은 객체다)
+    if (status === 'failed' && AGY_NOT_RUN.test(str(update.rawOutput))) return [{ kind: 'toolResult', id, ok: false, notRun: true }]
     // agy는 종료 코드가 0이 아니어도 completed다
     const raw = isObj(update.rawOutput) ? update.rawOutput : {}
     const ok = status === 'completed' && (typeof raw.exit_code !== 'number' || raw.exit_code === 0)

@@ -206,7 +206,7 @@ export class CodexNormalizer {
     } else if (toolOf(item) && typeof item.id === 'string') {
       const command = item.type === 'commandExecution' ? str(item.command) : ''
       if (command && str(item.aggregatedOutput) && callsAgentCli(command)) out.push({ kind: 'shellOutput', id: item.id, text: str(item.aggregatedOutput) })
-      out.push({ kind: 'toolResult', id: item.id, ok: item.status !== 'failed' && item.status !== 'declined' })
+      out.push({ kind: 'toolResult', id: item.id, ok: item.status !== 'failed' && item.status !== 'declined', ...(item.status === 'declined' ? { notRun: true } : {}) })
     }
     if (item.type === 'collabAgentToolCall') out.push(...this.collab(item, sub))
     if (item.type === 'subAgentActivity') out.push(...this.activity(item, sub))

@@ -1,5 +1,5 @@
 /**
- * 셸로 부른 다른 AI CLI의 이벤트 출력(agy·claude의 json·stream-json, codex exec --json)을 도구 호출과 답변으로 해석한다.
+ * 셸로 부른 다른 AI CLI의 이벤트 출력(agy·claude의 json·stream-json, codex exec --json)을 세션별 도구 호출과 답변으로 해석한다.
  * 명령이 이벤트 출력을 요청했을 때만 쓴다(AgentCliCall.events): 평문 답변에 인용된 JSON 줄을 이벤트로 오인하지 않는다.
  * 앞의 셸 출력(경로·종료 코드 등)이나 잘린 줄은 JSON이 아니거나 모양이 달라 버려진다.
  */
@@ -13,6 +13,15 @@ export type CliEntry = { kind: 'assistant'; text: string } | { kind: 'tool'; nam
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+
+/** 출력에 든 CLI 실행 하나. started: AI 세션이 시작됨. prompt: 그 세션이 받은 지시(agy 기록으로만 안다) */
+export interface CliSession {
+  started: boolean
+  /** 오류 없이 끝남 */
+  ok: boolean
+  prompt?: string
+  entries: CliEntry[]
+}
 
 const answer = (text: string): CliEntry[] => (text.trim() ? [{ kind: 'assistant', text: text.trim() }] : [])
 
@@ -30,8 +39,8 @@ function jsonLines(text: string): Obj[] {
   })
 }
 
-/** agy 출력의 대화 id. 잘린 줄(미리보기)에서도 찾도록 줄 앞부분의 모양만 본다. 파일 경로에 쓰므로 UUID만 받는다 */
-const AGY_ID = /^\s*\{(?:"event":"(?:init|step_update|result)",[^\n]*?"conversation_id":"([0-9a-f-]{36})"|\s*"conversation_id":\s*"([0-9a-f-]{36})",\s*"status")/m
+/** agy 출력의 대화 id(시작하지 못했으면 빈 값). 잘린 줄(미리보기)에서도 찾도록 줄 앞부분의 모양만 본다. 파일 경로에 쓰므로 UUID만 받는다 */
+const AGY_ID = /^[ \t]*\{(?:"event":"(?:init|step_update|result)",[^\n]*?"conversation_id":"([0-9a-f-]{36}|)"|\s*"conversation_id":\s*"([0-9a-f-]{36}|)",\s*"status")[^\n]*/gm
 
 /** agy 대화 기록(transcript)의 마지막 사용자 입력 뒤 응답·도구를 순서대로 */
 export function agyTranscriptEntries(transcript: string): CliEntry[] {
@@ -72,21 +81,78 @@ function agyResponse(lines: Obj[]): string {
   return response || ([...steps.values()].filter((t) => t.trim()).at(-1) ?? '')
 }
 
-function agy(text: string, log: (conversationId: string) => string | undefined): CliEntry[] | undefined {
-  const m = AGY_ID.exec(text)
-  const id = m?.[1] ?? m?.[2]
-  const response = agyResponse(jsonLines(text))
-  if (!id && !response) return undefined
-  const transcript = id ? log(id) : undefined
-  const entries = transcript ? agyTranscriptEntries(transcript) : []
-  return entries.some((e) => e.kind === 'assistant') ? entries : [...entries, ...answer(response)]
+const agyIdOf = (o: Obj): unknown => o.conversation_id ?? (isObj(o.result) ? o.result.conversation_id : undefined) ?? (isObj(o.step_update) ? o.step_update.conversation_id : undefined)
+
+const agySucceeded = (o: Obj): boolean => (isObj(o.result) ? o.result : o).status === 'SUCCESS'
+
+/** 기록의 마지막 사용자 입력에 든 지시 */
+function agyPrompt(transcript: string): string | undefined {
+  const input = jsonLines(transcript).filter((s) => s.type === 'USER_INPUT').at(-1)
+  return input && /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(str(input.content))?.[1]
+}
+
+function agy(text: string, log: (conversationId: string) => string | undefined): CliSession[] {
+  // 시작하지 못한 것(빈 id)은 줄마다 따로 센다(잘린 줄은 서로 같아 보인다)
+  const found: string[] = []
+  for (const m of text.matchAll(AGY_ID)) {
+    const id = m[1] ?? m[2]!
+    if (!id || !found.includes(id)) found.push(id)
+  }
+  const all = jsonLines(text)
+  if (found.length === 0) {
+    const response = agyResponse(all)
+    return response ? [{ started: true, ok: all.some(agySucceeded), entries: answer(response) }] : []
+  }
+  return found.map((id) => {
+    if (!id) return { started: false, ok: false, entries: [] }
+    const mine = all.filter((o) => agyIdOf(o) === id)
+    const transcript = log(id)
+    // 없는 대화를 이으려는 경우처럼 id가 있어도 한 번도 돌지 않을 수 있다
+    const failed = !transcript && !mine.some((o) => o.event === 'init' || o.event === 'step_update') && mine.some((o) => {
+      const r = isObj(o.result) ? o.result : o
+      return r.status === 'ERROR' && r.num_turns === 0
+    })
+    const entries = transcript ? agyTranscriptEntries(transcript) : []
+    const prompt = transcript ? agyPrompt(transcript) : undefined
+    return { started: !failed, ok: mine.some(agySucceeded), ...(prompt === undefined ? {} : { prompt }), entries: entries.some((e) => e.kind === 'assistant') ? entries : [...entries, ...answer(agyResponse(mine))] }
+  })
+}
+
+/** begins에서 새 실행이 시작되는 것으로 줄들을 나눈다 */
+function group(lines: Obj[], begins: (o: Obj, current: Obj[]) => boolean): Obj[][] {
+  const out: Obj[][] = []
+  for (const o of lines) {
+    if (out.length === 0 || begins(o, out.at(-1)!)) out.push([o])
+    else out.at(-1)!.push(o)
+  }
+  return out
+}
+
+/** 같은 실행의 줄을 두 번 출력한 것(head·grep 뒤 cat 등)은 하나로 본다. id를 모르는 조각은 아는 실행이 있으면 버린다 */
+function unique(runs: (CliSession & { id: string })[]): CliSession[] {
+  const known = runs.some((r) => r.id)
+  const keys = (r: CliSession): string[] => r.entries.map((e) => JSON.stringify(e))
+  const covers = (a: CliSession, b: CliSession): boolean => keys(b).every((k) => keys(a).includes(k))
+  return runs
+    .filter((r, i) => (!known || r.id) && !runs.some((o, j) => j !== i && o.id === r.id && r.id && covers(o, r) && (!covers(r, o) || j < i)))
+    .map(({ id: _id, ...session }) => session)
 }
 
 const CODEX_TYPES: Record<string, string> = { command_execution: 'commandExecution', file_change: 'fileChange', mcp_tool_call: 'mcpToolCall', web_search: 'webSearch' }
 
-function codex(text: string): CliEntry[] | undefined {
+function codex(text: string): CliSession[] {
   const events = jsonLines(text).filter((o) => /^(thread\.started|turn\.(started|completed|failed)|item\.(started|updated|completed))$/.test(str(o.type)))
-  if (events.length === 0) return undefined
+  return unique(
+    group(events, (o) => o.type === 'thread.started').map((run) => ({
+      id: str(run.find((o) => o.type === 'thread.started')?.thread_id),
+      started: true,
+      ok: run.some((o) => o.type === 'turn.completed'),
+      entries: codexEntries(run)
+    }))
+  )
+}
+
+function codexEntries(events: Obj[]): CliEntry[] {
   return events.flatMap((o): CliEntry[] => {
     if (o.type === 'turn.failed') return answer(isObj(o.error) ? str(o.error.message) : '')
     const item = o.item
@@ -99,9 +165,20 @@ function codex(text: string): CliEntry[] | undefined {
   })
 }
 
-function claude(text: string): CliEntry[] | undefined {
+function claude(text: string): CliSession[] {
   const messages = jsonLines(text).filter((o) => (o.type === 'system' && typeof o.subtype === 'string') || ((o.type === 'assistant' || o.type === 'user') && isObj(o.message)) || (o.type === 'result' && typeof o.subtype === 'string'))
-  if (messages.length === 0) return undefined
+  // 로그인·이어 열기 실패는 init·result를 내고도 AI를 부르지 않는다
+  return unique(
+    group(messages, (o, run) => (o.type === 'system' && o.subtype === 'init') || run.at(-1)!.type === 'result').map((run) => ({
+      id: str(run.find((o) => o.session_id)?.session_id),
+      started: !run.some((o) => o.startup_failure_reason !== undefined || o.api_error === 'no_credential'),
+      ok: run.some((o) => o.type === 'result' && o.subtype === 'success' && o.is_error !== true),
+      entries: claudeEntries(run)
+    }))
+  )
+}
+
+function claudeEntries(messages: Obj[]): CliEntry[] {
   const out: CliEntry[] = []
   for (const msg of messages) {
     if (msg.parent_tool_use_id) continue // 그 CLI의 하위 서브 안의 메시지
@@ -118,8 +195,8 @@ function claude(text: string): CliEntry[] | undefined {
   return out
 }
 
-/** 이벤트 출력으로 알아보지 못하면 undefined(평문으로 보인다). agyLog: agy 대화 기록을 읽는다 */
-export function readCliOutput(provider: Provider, text: string, agyLog: (conversationId: string) => string | undefined): CliEntry[] | undefined {
+/** 출력에 든 실행들(나온 순서). 이벤트 출력으로 알아보지 못하면 빈 목록. agyLog: agy 대화 기록을 읽는다 */
+export function readCliSessions(provider: Provider, text: string, agyLog: (conversationId: string) => string | undefined): CliSession[] {
   if (provider === 'antigravity') return agy(text, agyLog)
   return provider === 'codex' ? codex(text) : claude(text)
 }

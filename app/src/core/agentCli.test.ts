@@ -22,7 +22,7 @@ describe('detectAgentCli', () => {
     ['timeout 90 claude --print --allowedTools Read Grep -p "look"', { provider: 'claude', prompt: 'look' }],
     ['claude -p --model opus --output-format json "look" | jq .result', { provider: 'claude', prompt: 'look', model: 'opus', events: true }],
     ['ANTHROPIC_LOG=1 claude.exe -p=1 --print "x"', { provider: 'claude', prompt: 'x' }],
-    ['out=$(agy --print "inner" 2>&1)', { provider: 'antigravity', prompt: 'inner' }],
+    ['out=$(agy --print "inner" 2>&1)', { provider: 'antigravity', prompt: 'inner', redirected: true }],
     ['bash -lc "agy --prompt=\'hi there\'"', { provider: 'antigravity', prompt: 'hi there' }]
   ])('%s', (command, expected) => {
     expect(detectAgentCli(command)).toEqual(expected)

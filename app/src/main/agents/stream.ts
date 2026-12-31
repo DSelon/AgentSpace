@@ -1,5 +1,5 @@
 import * as fs from 'node:fs'
-import { detectAgentCli, shellCommandOf } from '../../core/agentCli'
+import { detectAgentClis, shellCommandOf } from '../../core/agentCli'
 import { normalizeResetsAtMs } from '../../core/limits'
 import type { AgentEvent } from '../../core/sdkMessages'
 import { savedImagePath } from '../imageGeneration'
@@ -96,10 +96,11 @@ export class StreamHandler {
         this.awaiting.remove(ev.id)
         adapter.toolEnded?.(ev.id, ev.ok !== false)
         if (ev.ok === false) subs.onToolFailed(ev.id)
+        if (ev.notRun) subs.cliNotRun(ev.id)
         subs.cliResult(ev.id, s.interrupted ? 'stopped' : ev.ok === false ? 'failed' : 'completed')
         break
       case 'shellOutput':
-        this.showReport(subs.cliOutput(ev.id, ev.text, ev.background))
+        for (const r of subs.cliOutput(ev.id, ev.text, ev.background)) this.showReport(r)
         break
       case 'shellDone':
         if (subs.isCliTask(ev.taskId)) for (const r of subs.shellDone(ev.taskId, ev.status, readTail(ev.outputFile))) this.showReport(r)
@@ -187,8 +188,7 @@ export class StreamHandler {
   private onShell(ev: Extract<AgentEvent, { kind: 'tool' }>): void {
     const command = shellCommandOf(ev.name, ev.input)
     if (!ev.id || !command) return
-    const call = detectAgentCli(command, ev.name === 'PowerShell' ? 'powershell' : this.adapter.shell)
-    if (call) this.d.subs.onCliCall(this.loc.agent, ev.id, ev.sub, call, command)
+    this.d.subs.onCliCall(this.loc.agent, ev.id, ev.sub, detectAgentClis(command, ev.name === 'PowerShell' ? 'powershell' : this.adapter.shell), command)
   }
 
   private onPeer(ev: Extract<AgentEvent, { kind: 'peer' }>): void {

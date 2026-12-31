@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { detectAgentCli } from './agentCli'
-import { readCliOutput, type CliEntry } from './cliOutput'
+import { readCliSessions, type CliEntry } from './cliOutput'
 
 // 출력 모양은 실제 CLI로 수집한 것을 줄였다: agy 1.6.7, codex 0.172.0, Claude Code 2.1.355(codex·claude는 가짜 API 서버)
 const ID = '8cff9183-71e3-4d52-88a9-1f499040c3e3'
@@ -24,6 +24,10 @@ const transcript = lines(
 /** 사진의 모양: 셸 잡음 뒤에 stream-json */
 const noisy = `/tmp/tmp.abc\nexit 0\n   0 /tmp/tmp.abc/err.txt\n7884 /tmp/tmp.abc/out.jsonl\n${agyStream}`
 
+const readCliOutput = (...args: Parameters<typeof readCliSessions>): CliEntry[] | undefined => {
+  const sessions = readCliSessions(...args)
+  return sessions.length ? sessions.flatMap((s) => s.entries) : undefined
+}
 const brief = (e: CliEntry[] | undefined) => e?.map((x) => (x.kind === 'tool' ? [x.name, x.summary] : ['답변', x.text]))
 const tools = [['Read', 'C:\\work\\README.md'], ['Bash', 'npm test'], ['답변', 'PASS\n- 근거']]
 

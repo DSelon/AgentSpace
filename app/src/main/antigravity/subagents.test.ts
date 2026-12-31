@@ -192,6 +192,6 @@ describe('AgySubagents 취소·거절된 CLI 호출(agy 1.6.3 실제 기록)', (
     t.step('a', planner(1, [command]))
     t.step('a', generic(2, 'Encountered error in step execution: permission check failed for command "codex exec": user denied permission to run command:', { status }))
     t.subs.scan()
-    expect(results(t.events)).toEqual([{ kind: 'toolResult', id: 'a#1.0', ok: false }])
+    expect(results(t.events)).toEqual([{ kind: 'toolResult', id: 'a#1.0', ok: false, notRun: true }])
   })
 })

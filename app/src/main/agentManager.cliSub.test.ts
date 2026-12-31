@@ -183,4 +183,90 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
     expect(talk('cli-toolu_1').at(-1)).toEqual(['assistant', out, undefined])
     expect(mgr.items('a').filter((i) => i.kind === 'peer')).toEqual([])
   })
+
+  // 아래 결과 문구·출력은 Claude Code 2.1.355와 agy 1.6.7의 실제 출력
+  const startFail = '{"event":"result","result":{"conversation_id":"","status":"ERROR","response":"","error":"unknown agent \\"reviewer\\" (no custom agents are available)","num_turns":0}}'
+
+  it('실행되지 않은 호출(거절·중복 호출)은 서브·보고 없이 Bash 도구 줄만 남는다. 중단 안내는 남긴다', async () => {
+    const { mgr, subs, run } = setup()
+    const states: number[] = []
+    const denied = [
+      '<tool_use_error>This call has not run, because a message for you came first. Read it below, and make the call again if it still fits.</tool_use_error>',
+      '사용자가 거부했거나 승인 요청이 취소되었습니다.',
+      'Permission to use Bash with command agy -p x has been denied.',
+      'Permission for this action was denied by the Claude Code auto mode classifier. Reason: x'
+    ]
+    await run([
+      ...denied.map((_, i) => assistant([bash(`toolu_${i}`, 'agy -p "x"')])),
+      () => void states.push(subs().length),
+      ...denied.map((text, i) => result(`toolu_${i}`, text, `Error: ${text}`, true)),
+      assistant([bash('toolu_i', 'agy -p "x"')]),
+      result('toolu_i', '[Tool call interrupted: the session ended before this call\'s result was recorded, so its outcome is unknown.]', 'Error', true),
+      done
+    ])
+    expect(states).toEqual([4])
+    expect(subs().map((s) => s.id)).toEqual(['cli-toolu_i'])
+    expect(mgr.items('cli-toolu_0')).toEqual([])
+    expect(mgr.items('a').filter((i) => i.kind === 'peer')).toEqual([])
+    expect(mgr.items('a').filter((i) => i.tool === 'Bash')).toHaveLength(5)
+  })
+
+  it('서브가 부른 CLI의 시작 실패·미실행도 서브와 부모 peer를 남기지 않는다(백그라운드 포함)', async () => {
+    const { mgr, subs, talk, run } = setup()
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-fail-')), 'task.output')
+    fs.writeFileSync(file, startFail)
+    const states: number[] = []
+    const look = () => void states.push(subs().filter((s) => s.provider).length)
+    await run([
+      agent,
+      agentStarted,
+      inSub(assistant([bash('toolu_n', 'agy -p "x"')])),
+      subResult('toolu_n', '<tool_use_error>This call has not run</tool_use_error>', true),
+      inSub(assistant([bash('toolu_f', 'agy -p "x" --output-format stream-json 2>&1')])),
+      subResult('toolu_f', `exit 1\n${startFail}`),
+      inSub(assistant([bash('toolu_bg', 'agy -p "x" --output-format stream-json', { run_in_background: true })])),
+      sys('task_started', { task_id: 'b1', tool_use_id: 'toolu_bg', is_backgrounded: true, parent_task_id: 'a8f7', task_type: 'local_bash' }),
+      look,
+      sys('task_notification', { task_id: 'b1', tool_use_id: 'toolu_bg', status: 'failed', output_file: file, summary: 'Background command "agy" failed' }),
+      look
+    ])
+    expect(states).toEqual([1, 0])
+    expect(talk('a8f7').map((i) => i[0])).toEqual(['peer', 'tool', 'tool', 'tool'])
+    expect(mgr.items('a').filter((i) => i.kind === 'peer')).toEqual([])
+  })
+
+  it('한 명령의 여러 호출: 실패한 호출은 빠지고 지시·답변은 실행된 호출의 것이다. 둘 다 되면 각각 짝이 맞는다', async () => {
+    const { subs, talk, run } = setup()
+    const codex = (text: string) => [{ type: 'thread.started' }, { type: 'item.completed', item: { id: 'i', type: 'agent_message', text } }].map((e) => JSON.stringify(e)).join('\n')
+    const two = 'agy -p "FIRST" --agent reviewer --output-format json | cut -c1-600; echo ----; agy -p "SECOND" --output-format stream-json >r2.jsonl; cat r2.jsonl'
+    const ran = '{"event":"result","result":{"conversation_id":"11111111-1111-1111-1111-111111111111","status":"SUCCESS","response":"SECOND-ANSWER","num_turns":1}}'
+    await run([
+      assistant([bash('toolu_1', two)]),
+      result('toolu_1', `${startFail}\n----\n${ran}`, { stdout: 'x', stderr: '' }),
+      assistant([bash('toolu_2', 'codex exec --json "ONE"; codex exec --json "TWO"')]),
+      result('toolu_2', `${codex('ONE-ANSWER')}\n${codex('TWO-ANSWER')}`, { stdout: 'x', stderr: '' }),
+      done
+    ])
+    expect(subs().map((s) => s.id)).toEqual(['cli-toolu_1-2', 'cli-toolu_2', 'cli-toolu_2-2'])
+    expect(talk('cli-toolu_1-2').map((i) => i[1])).toEqual(['SECOND', 'SECOND-ANSWER', 'A'])
+    expect(talk('cli-toolu_2').map((i) => i[1])).toEqual(['ONE', 'ONE-ANSWER', 'A'])
+    expect(talk('cli-toolu_2-2').map((i) => i[1])).toEqual(['TWO', 'TWO-ANSWER', 'A'])
+  })
+})
+
+describe('호출 하나가 여러 번 실행됨', () => {
+  it('반복문은 실행 수만큼 서브를 만들고 각자의 답변과 보고를 가진다', async () => {
+    const f = fakeSession()
+    const run = (id: string, text: string) => [{ type: 'thread.started', thread_id: id }, { type: 'item.completed', item: { id: 'i', type: 'agent_message', text } }].map((e) => JSON.stringify(e)).join('\n')
+    const out = `${run('t1', 'ONE')}\n${run('t2', 'TWO')}`
+    await f.run([
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'for p in a b; do codex exec --json "$p"; done' } }] }, parent_tool_use_id: null },
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: out }] }, parent_tool_use_id: null, tool_use_result: { stdout: out, stderr: '' } },
+      { type: 'result', subtype: 'success', is_error: false, result: 'done' }
+    ])
+    const subs = f.mgr.metas('p')[0]!.subagents
+    expect(subs.map((s) => [s.id, s.status])).toEqual([['cli-toolu_1', 'completed'], ['cli-toolu_1-2', 'completed']])
+    expect(subs.map((s) => f.mgr.items(s.id).find((i) => i.kind === 'assistant')!.text)).toEqual(['ONE', 'TWO'])
+    expect(f.mgr.items('a').filter((i) => i.kind === 'peer').map((i) => i.text)).toEqual(['ONE', 'TWO'])
+  })
 })

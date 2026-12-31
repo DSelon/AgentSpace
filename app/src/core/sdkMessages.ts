@@ -22,7 +22,7 @@ export type AgentEvent =
   /** 이미 낸 passive 도구 카드(id)를 뒤늦게 안 내용으로 바꾼다(Codex: 받는 쪽이 읽은 메시지 본문) */
   | { kind: 'toolUpdate'; id: string; name: string; summary: string; input: unknown; sub?: string }
   /** 도구 결과(is_error 포함)가 돌아옴: 해당 호출은 끝난 것 */
-  | { kind: 'toolResult'; id: string; /** 도구가 실패·거절됐으면 false(Claude: tool_result.is_error, Codex: 항목 상태) */ ok?: boolean }
+  | { kind: 'toolResult'; id: string; /** 도구가 실패·거절됐으면 false(Claude: tool_result.is_error, Codex: 항목 상태) */ ok?: boolean; /** 거절 등으로 실행되지 않았음이 확실하다 */ notRun?: boolean }
   /** 다른 에이전트가 SendMessage로 보낸 메시지(user 메시지의 origin.kind === 'peer'). sub: 서브에이전트 안에서 받은 것이면 그것을 띄운 도구 호출 id */
   /** unique: 기록에서 한 번씩 읽은 메시지라 같은 본문이어도 거르지 않는다 */
   | { kind: 'peer'; from: string; text: string; sub?: string; fromTool?: string; unique?: boolean }
@@ -138,6 +138,12 @@ function handbackReport(text: string): string {
     .trim()
 }
 
+/**
+ * 도구가 실행되지 않고 돌아온 결과(Claude Code 2.1.355의 실제 문구, 마지막은 앱의 승인 거절). 'Exit code N'은 실행된 것이고,
+ * 중단 안내와 병렬 호출 취소는 실행 여부를 알 수 없다.
+ */
+const NOT_RUN = /^(<tool_use_error>(?!Cancelled|Sibling)|Permission for this (command|action) was denied|Permission to use \w+ [\s\S]*has been denied|PreToolUse:\w+ hook error|The user doesn't want to proceed with this tool use|사용자가 거부했거나 승인 요청이 취소되었습니다\.$)/
+
 const RATE_STATUSES = ['allowed', 'allowed_warning', 'rejected']
 
 /** SDKMessage 하나를 앱 이벤트 0개 이상으로 변환. 알 수 없는 메시지는 무시. */
@@ -217,6 +223,10 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
       const sub = subOf(msg)
       for (const block of content) {
         if (!isObj(block) || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue
+        if (block.is_error === true && NOT_RUN.test(resultText(block.content))) {
+          out.push({ kind: 'toolResult', id: block.tool_use_id, ok: false, notRun: true })
+          continue
+        }
         // Bash·PowerShell 결과(stdout이 있거나 종료 코드 오류). 백그라운드 실행은 작업 id가 함께 온다.
         // 서브 안의 결과에는 tool_use_result가 없어 글(Bash 결과의 모양)이면 도구를 가리지 않고 낸다(CLI를 부른 호출만 쓰인다)
         const run = msg.tool_use_result

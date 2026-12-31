@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { agyToolOf } from '../../core/acpMessages'
+import { AGY_NOT_RUN, agyToolOf } from '../../core/acpMessages'
 import { callsAgentCli, shellCommandOf } from '../../core/agentCli'
 import { splitAgyModel } from '../../core/antigravityModels'
 import type { AgentEvent } from '../../core/sdkMessages'
@@ -319,7 +319,10 @@ export class AgySubagents {
     if (!call) return
     const content = str(step.content)
     // ERROR(권한 거절 등)·INVALID(잘못된 호출)는 실행되지 않았다: 안내문은 명령의 출력이 아니다
-    if (step.status === 'ERROR' || step.status === 'INVALID') return void this.emit({ kind: 'toolResult', id: call.id, ok: false })
+    if (step.status === 'ERROR' || step.status === 'INVALID') {
+      const body = content.replace(/^(Created At|Completed At): [^\n]*\n/gm, '').replace(/^Encountered error in step execution: /, '')
+      return void this.emit({ kind: 'toolResult', id: call.id, ok: false, ...(step.status === 'INVALID' || AGY_NOT_RUN.test(body) ? { notRun: true } : {}) })
+    }
     // RUNNING: 백그라운드로 넘겼다는 안내다. CLI 호출은 작업 결과 메시지가 올 때까지 끝내지 않는다
     const task = call.cli && step.status === 'RUNNING' ? /task id: (\S+)/.exec(content)?.[1] : undefined
     if (task) {
