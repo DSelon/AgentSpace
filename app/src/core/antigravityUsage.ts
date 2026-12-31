@@ -83,8 +83,8 @@ export function usageFromAgy(stdout: string, now: number): UsageInfo | undefined
   return Object.keys(out).length > 0 ? out : undefined
 }
 
-/** 상단 바는 Gemini 한도만 보여 준다: 'Gemini ' 구간이 있으면 그것만 남기고 접두사를 뗀다. 없으면(그룹이 하나뿐 등) 그대로. 순서는 유지 */
-export function agyTopBarUsage<T extends { label: string }>(windows: T[]): T[] {
+/** 화면에는 Gemini 한도만 보여 준다: 'Gemini ' 구간이 있으면 그것만 남기고 접두사를 뗀다. 없으면(그룹이 하나뿐 등) 그대로. 순서는 유지 */
+export function agyShownUsage<T extends { label: string }>(windows: T[]): T[] {
   const prefix = 'Gemini '
   const gemini = windows.filter((w) => w.label.startsWith(prefix))
   return gemini.length > 0 ? gemini.map((w) => ({ ...w, label: w.label.slice(prefix.length) })) : windows

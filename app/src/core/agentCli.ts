@@ -1,6 +1,7 @@
 /**
  * 셸 명령에서 다른 AI CLI의 비대화 실행(agy -p, codex exec, claude -p)을 알아낸다.
  * 따옴표·heredoc·주석 안의 언급은 명령이 아니다. 지시가 변수·파일·파이프라 글자로 알 수 없으면 prompt를 비운다(추측하지 않는다).
+ * 역할(agent)은 --agent 값, 없으면 지시에 나온 agents/<이름>.md·.toml이 한 가지일 때 그 이름이다.
  */
 import type { Provider } from '../shared/types'
 
@@ -8,6 +9,8 @@ export interface AgentCliCall {
   provider: Provider
   prompt?: string
   model?: string
+  /** 에이전트 정의 이름(reviewer 등). 알 수 없으면 없음 */
+  agent?: string
 }
 
 export type ShellKind = 'posix' | 'powershell'
@@ -30,6 +33,34 @@ function skipHeredocs(src: string, at: number, ends: string[]): number {
     i = stop + 1
   }
   return i
+}
+
+/**
+ * at의 '"'부터가 통째로 "$(cat <<EOF … EOF)"이고 본문이 실행 전에 확정되면(구분자에 따옴표, 또는 본문에 $·백틱·백슬래시 없음)
+ * 본문과 닫는 따옴표 다음 위치
+ */
+function catHeredoc(src: string, at: number): { text: string; end: number } | undefined {
+  const open = /^"\$\(cat[ \t]+<<(-?)[ \t]*(['"]?)([^\s'";|&<>()\\]+)\2[ \t]*\r?\n/.exec(src.slice(at))
+  if (!open) return undefined
+  const [head, dash, quote, delimiter] = open
+  const lines: string[] = []
+  for (let i = at + head.length; i < src.length; ) {
+    const stop = src.indexOf('\n', i)
+    if (stop < 0) return undefined
+    let line = src.slice(i, stop).replace(/\r$/, '')
+    if (dash) line = line.replace(/^\t+/, '')
+    i = stop + 1
+    if (line !== delimiter) {
+      lines.push(line)
+      continue
+    }
+    // 끝 줄 뒤에는 )" 만 오고 낱말이 거기서 끝나야 한다
+    const close = /^\s*\)"(?=$|[\s;|&<>)])/.exec(src.slice(i))
+    const text = lines.join('\n').replace(/\n+$/, '')
+    if (!close || (!quote && /[$`\\]/.test(text))) return undefined
+    return { text, end: i + close[0].length }
+  }
+  return undefined
 }
 
 /** 명령 문자열을 단순 명령(낱말 목록)들로 나눈다. $( ) 안의 명령도 따로 담는다 */
@@ -113,6 +144,13 @@ function split(src: string, shell: ShellKind): Word[][] {
 
   while (i < src.length) {
     const c = src[i]!
+    // 낱말 전체(또는 --이름= 의 값 전체)가 cat heredoc이면 본문이 곧 그 글자다
+    const doc = !ps && c === '"' && (!word || /^--[\w-]+=$/.test(word.text)) ? catHeredoc(src, i) : undefined
+    if (doc) {
+      add(doc.text)
+      i = doc.end
+      continue
+    }
     // PowerShell here-string: @' ... '@
     if (ps && c === '@' && (src[i + 1] === "'" || src[i + 1] === '"')) {
       const q = src[i + 1]!
@@ -225,15 +263,30 @@ function flagOf(w: Word): [string, Word | undefined] {
 
 const HELP = new Set(['--help', '-h', '--version', '-v', '-V'])
 
-const call = (provider: Provider, prompt: Word | undefined, model: Word | undefined): AgentCliCall => {
+/** 지시 속 에이전트 정의 파일 경로(agents 폴더 바로 아래의 .md·.toml) */
+const AGENT_FILE = /(?<![\w-])agents[\\/]+([\p{L}\p{N}_][\p{L}\p{N}_.-]*?)\.(?:md|toml)(?![A-Za-z0-9_-]|\.\w)/giu
+
+/** 지시에 나온 정의 파일의 이름이 한 가지면 그 이름(둘 이상이면 어느 역할인지 알 수 없다) */
+function roleInPrompt(prompt: string): string | undefined {
+  const names = new Set([...prompt.matchAll(AGENT_FILE)].map((m) => m[1]!))
+  return names.size === 1 ? [...names][0] : undefined
+}
+
+/** --agent 값의 이름. 경로면 파일 이름 */
+const roleOfFlag = (w: Word): string | undefined => literal(w)?.split(/[\\/]/).pop()!.replace(/\.(md|toml)$/i, '') || undefined
+
+/** flag: --agent 값. 주어졌는데 알 수 없으면(변수 등) 지시에서 대신 찾지 않는다 */
+const call = (provider: Provider, prompt: Word | undefined, model: Word | undefined, flag?: Word): AgentCliCall => {
   const p = literal(prompt)
   const m = literal(model)
-  return { provider, ...(p ? { prompt: p } : {}), ...(m ? { model: m } : {}) }
+  const agent = flag ? roleOfFlag(flag) : p && roleInPrompt(p)
+  return { provider, ...(p ? { prompt: p } : {}), ...(m ? { model: m } : {}), ...(agent ? { agent } : {}) }
 }
 
 function agy(args: Word[]): AgentCliCall | undefined {
   let prompt: Word | undefined
   let model: Word | undefined
+  let agent: Word | undefined
   let print = false
   for (let i = 0; i < args.length; i++) {
     const [name, inline] = flagOf(args[i]!)
@@ -241,29 +294,32 @@ function agy(args: Word[]): AgentCliCall | undefined {
       print = true
       prompt = inline ?? (args[i + 1]?.text.startsWith('-') ? undefined : args[++i])
     } else if (name === '--model') model = inline ?? args[++i]
+    else if (name === '--agent') agent = inline ?? args[++i]
     else if (HELP.has(name)) return undefined
   }
-  return print ? call('antigravity', prompt, model) : undefined
+  return print ? call('antigravity', prompt, model, agent) : undefined
 }
 
-const CLAUDE_VALUE = new Set(['--output-format', '--input-format', '--permission-mode', '--append-system-prompt', '--system-prompt', '--max-turns', '--settings', '--session-id', '--agents', '--agent', '--fallback-model', '--max-budget-usd', '--effort', '--resume', '-r', '--setting-sources', '--json-schema', '--permission-prompt-tool', '--name', '-n', '--debug-file'])
+const CLAUDE_VALUE = new Set(['--output-format', '--input-format', '--permission-mode', '--append-system-prompt', '--system-prompt', '--max-turns', '--settings', '--session-id', '--agents', '--fallback-model', '--max-budget-usd', '--effort', '--resume', '-r', '--setting-sources', '--json-schema', '--permission-prompt-tool', '--name', '-n', '--debug-file'])
 const CLAUDE_VARIADIC = new Set(['--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools', '--add-dir', '--mcp-config', '--tools'])
 
 function claude(args: Word[]): AgentCliCall | undefined {
   let prompt: Word | undefined
   let model: Word | undefined
+  let agent: Word | undefined
   let print = false
   for (let i = 0; i < args.length; i++) {
     const [name, inline] = flagOf(args[i]!)
     if (HELP.has(name)) return undefined
     if (name === '-p' || name === '--print') print = true
     else if (name === '--model') model = inline ?? args[++i]
+    else if (name === '--agent') agent = inline ?? args[++i]
     else if (CLAUDE_VALUE.has(name)) i += inline ? 0 : 1
     else if (CLAUDE_VARIADIC.has(name)) {
       while (!inline && args[i + 1] && !args[i + 1]!.text.startsWith('-')) i++
     } else if (!name.startsWith('-')) prompt ??= args[i]
   }
-  return print ? call('claude', prompt, model) : undefined
+  return print ? call('claude', prompt, model, agent) : undefined
 }
 
 const CODEX_VALUE = new Set(['-m', '--model', '-c', '--config', '-C', '--cd', '-s', '--sandbox', '-i', '--image', '-p', '--profile', '-a', '--ask-for-approval', '-o', '--output-last-message', '--output-schema', '--color', '--add-dir', '--enable', '--disable', '--local-provider'])

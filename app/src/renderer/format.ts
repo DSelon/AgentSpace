@@ -1,5 +1,7 @@
 import { actorKey } from '../core/actor'
-import { AVATAR_COLORS, type Actor, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentStatus, type SubagentMeta, type UsageWindow } from '../shared/types'
+import { AVATAR_COLORS, type Actor, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentStatus, type Provider, type SubagentMeta, type UsageInfo, type UsageWindow } from '../shared/types'
+import { agyShownUsage } from '../core/antigravityUsage'
+import { orderedUsage } from '../core/limits'
 import type { IconName } from './components/Icons'
 import { accountLabel } from '../core/accountLabel'
 
@@ -86,6 +88,12 @@ export interface UsageView {
   reset: string
   /** 마지막 갱신 시각 설명(tooltip용) */
   updated: string
+}
+
+/** 화면(상단 바·계정 팝업)에 보일 사용량 구간. 제공자별로 보일 구간과 이름은 여기서만 정한다 */
+export function shownUsage(provider: Provider, usage: UsageInfo | undefined): ReturnType<typeof orderedUsage> {
+  const all = orderedUsage(usage)
+  return provider === 'antigravity' ? agyShownUsage(all) : all
 }
 
 /** 사용률에 따른 색 단계 클래스(70% 이상 ' mid', 90% 이상 ' high') */

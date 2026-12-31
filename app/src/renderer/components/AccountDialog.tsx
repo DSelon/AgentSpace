@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { stripIpcError } from '../../core/ipcError'
-import { orderedUsage } from '../../core/limits'
 import { PROVIDER_LABEL } from '../../shared/providers'
 import type { Account, Provider, Snapshot } from '../../shared/types'
-import { accountLabel, levelClass, usageView } from '../format'
+import { accountLabel, levelClass, shownUsage, usageView } from '../format'
 import { Modal } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
 import { UsageLabel } from './UsageLabel'
 
-const UsageChips = ({ account, now }: { account: Account; now: number }) => {
-  const windows = orderedUsage(account.usage)
+const UsageChips = ({ provider, account, now }: { provider: Provider; account: Account; now: number }) => {
+  const windows = shownUsage(provider, account.usage)
   const labels = windows.map((w) => w.label)
   return (
     <span className="account-usage">
@@ -108,7 +107,7 @@ function AccountSection({ provider, accounts: saved, activeId, adding, now, refr
               {a.id === activeId && <em>사용 중</em>}
               {!a.loggedIn && <small className="warn">로그인 필요</small>}
             </span>
-            <UsageChips account={a} now={now} />
+            <UsageChips provider={provider} account={a} now={now} />
             <button title="전환" disabled={a.id === activeId} onClick={() => run(api.switchAccount(a.id))}><Icon name="swap" />전환</button>
             <button className="icon-btn" title="새로고침" aria-label="새로고침" disabled={refreshing.includes(a.id)} onClick={() => onRefresh(a.id)}><Icon name="refresh" className={refreshing.includes(a.id) ? 'spin' : undefined} /></button>
             <button className="icon-btn danger" title="제거" aria-label="제거" onClick={() => run(api.removeAccount(a.id))}><Icon name="trash" /></button>

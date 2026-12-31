@@ -74,7 +74,7 @@ export class SubagentTracker {
     const list = this.subagents.get(agent.id) ?? []
     const parentId = parentTool ? this.subByTool.get(parentTool) : undefined
     const parent = parentId ? list.find((s) => s.id === parentId) : undefined
-    list.push({ id: subId, type: PROVIDER_LABEL[call.provider], description: (call.prompt ?? command).slice(0, 80), status: 'running', provider: call.provider, ...(parentId ? { parentId } : {}), ...(call.model ? { model: call.model } : {}) })
+    list.push({ id: subId, type: call.agent ?? PROVIDER_LABEL[call.provider], description: (call.prompt ?? command).slice(0, 80), status: 'running', provider: call.provider, ...(parentId ? { parentId } : {}), ...(call.model ? { model: call.model } : {}) })
     this.subagents.set(agent.id, list)
     this.providers.set(subId, this.providerOf(agent.id)) // 말풍선의 보낸 쪽 아이콘은 호출자
     this.clis.set(toolUseId, { agentId: agent.id, subId })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { logActorOptions, initials, isLatin, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, splitSkill, statusView, formatSize, subAsAgent, subagentName, subagentTree, hasLaterSibling, usageView } from './format'
+import { logActorOptions, initials, isLatin, pickedSwatch, activeFilterCount, EMPTY_LOG_FILTER, filterLogs, formatReset, logText, matchCommands, modelLabel, slashQuery, splitSkill, statusView, formatSize, subAsAgent, subagentName, subagentTree, hasLaterSibling, usageView, shownUsage } from './format'
 import type { ActivityEntry, ActivityKind, AgentMeta, UsageWindow } from '../shared/types'
 
 describe('formatReset', () => {
@@ -19,6 +19,17 @@ describe('formatReset', () => {
   it('이미 지난 시각은 시간', () => {
     expect(formatReset(now - 1, now)).toBe('13:59')
     expect(formatReset(now - 3 * 86_400_000, now)).toBe('14:00')
+  })
+})
+
+describe('shownUsage', () => {
+  const win = (label: string, mins: number) => ({ status: 'allowed' as const, updatedAt: 0, label, mins })
+  const usage = { a: win('Gemini 5시간', 300), b: win('Gemini 주간', 10080), c: win('Claude and GPT 5시간', 300) }
+
+  it('Antigravity는 Gemini 구간만 접두사 없이, 다른 제공자는 그대로', () => {
+    expect(shownUsage('antigravity', usage).map((w) => w.label)).toEqual(['5시간', '주간'])
+    expect(shownUsage('claude', usage)).toHaveLength(3)
+    expect(shownUsage('codex', usage)).toHaveLength(3)
   })
 })
 

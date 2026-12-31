@@ -38,6 +38,34 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
     expect(mgr.items('a').filter((i) => i.tool === 'Bash')).toHaveLength(2)
   })
 
+  it('지시에서 역할을 알면 그 이름, 모르면 AI 이름이다', async () => {
+    const { subs, run } = setup()
+    await run([
+      assistant([bash('toolu_1', 'agy -p "workflow/agents/reviewer.md를 읽고 검수하세요." --model gemini-helium-medium')]),
+      assistant([bash('toolu_2', 'claude --agent worker -p "do it"')]),
+      assistant([bash('toolu_3', 'codex exec "do it"')]),
+      done
+    ])
+    expect(subs().map((s) => [s.type, s.provider])).toEqual([['reviewer', 'antigravity'], ['worker', 'claude'], ['Codex', 'codex']])
+  })
+
+  it('중첩: 메인 → orchestrator → [worker, agy reviewer]의 이름·상위', async () => {
+    const { subs, talk, run } = setup()
+    const call = (id: string, type: string) => ({ type: 'tool_use', id, name: 'Agent', input: { description: `${type} task`, prompt: `TASK-${type}`, subagent_type: type, run_in_background: false } })
+    const started = (id: string, taskId: string, type: string, extra: object = {}) => sys('task_started', { task_id: taskId, tool_use_id: id, description: `${type} task`, subagent_type: type, is_backgrounded: false, task_type: 'local_agent', ...extra })
+    await run([
+      assistant([call('toolu_orch', 'orchestrator')]),
+      started('toolu_orch', 'o1', 'orchestrator'),
+      assistant([call('toolu_worker', 'worker')], 'toolu_orch'),
+      started('toolu_worker', 'w1', 'worker', { parent_task_id: 'o1' }),
+      assistant([bash('toolu_agy', 'agy -p "workflow/agents/reviewer.md를 읽고" --model gemini-helium-medium')], 'toolu_orch'),
+      done
+    ])
+    const name = (id?: string) => subs().find((s) => s.id === id)?.type
+    expect(subs().map((s) => [s.type, name(s.parentId), s.provider])).toEqual([['orchestrator', undefined, undefined], ['worker', 'orchestrator', undefined], ['reviewer', 'orchestrator', 'antigravity']])
+    expect(talk('cli-toolu_agy')).toEqual([['peer', 'workflow/agents/reviewer.md를 읽고', 'orchestrator']])
+  })
+
   it('백그라운드 Bash는 턴이 끝나도 작업이 끝날 때까지 작업 중이고, 끝나면 출력 파일을 보인다', async () => {
     const { subs, talk, run } = setup()
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-bg-')), 'task.output')

@@ -2,11 +2,10 @@ import { useRef, useState } from 'react'
 import { PROVIDER_LABEL } from '../../shared/providers'
 import type { Account, Provider, Snapshot } from '../../shared/types'
 import { orderStrings } from '../../core/agentOrder'
-import { agyTopBarUsage } from '../../core/antigravityUsage'
-import { nearestRanks, orderedUsage } from '../../core/limits'
+import { nearestRanks } from '../../core/limits'
 import { useDragReorder } from '../useDragReorder'
 import { useFitTopBar } from '../useFitTopBar'
-import { levelClass, usageView } from '../format'
+import { levelClass, shownUsage, usageView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
 import { Popover } from './Popover'
@@ -31,8 +30,7 @@ function splitPath(p: string): { name: string; parent: string } {
 
 /** 제공자 하나의 현재 계정 사용량: 요금제가 가진 구간마다(있는 것만) 게이지, 사용률, 초기화 시각. 제공자 아이콘·색으로 다른 제공자와 구분한다 */
 function Usage({ provider, account, now }: { provider: Provider; account: Account; now: number }) {
-  const all = orderedUsage(account.usage)
-  const windows = provider === 'antigravity' ? agyTopBarUsage(all) : all
+  const windows = shownUsage(provider, account.usage)
   const labels = windows.map((w) => w.label)
   const views = windows.map((w) => usageView(w.window, now))
   const ranks = nearestRanks(views.map((v) => v.value))
@@ -43,7 +41,7 @@ function Usage({ provider, account, now }: { provider: Provider; account: Accoun
       {windows.map((w, i) => {
         const v = views[i]
         return (
-          <div key={w.key} data-rank={ranks[i]} className={`meter${levelClass(v.value)}`} title={`${PROVIDER_LABEL[provider]} ${w.window.label ?? w.label} · ${v.updated} · 초기화 ${v.reset}`}>
+          <div key={w.key} data-rank={ranks[i]} className={`meter${levelClass(v.value)}`} title={`${PROVIDER_LABEL[provider]} ${w.label} · ${v.updated} · 초기화 ${v.reset}`}>
             <UsageLabel label={w.label} all={labels} className="meter-label" />
             <span className="meter-bar"><i style={{ width: `${v.value ?? 0}%` }} /></span>
             <b className="meter-pct">{v.percent}</b>
