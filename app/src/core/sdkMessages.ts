@@ -1,6 +1,6 @@
 import type { UsageInfo } from '../shared/types'
 import type { RawRateLimit } from './limits'
-import { compactInput } from './toolDetail'
+import { toolInput } from './toolDetail'
 
 /** Agent SDK 메시지(SDKMessage)에서 앱이 쓰는 부분만 뽑은 이벤트 */
 export type AgentEvent =
@@ -256,7 +256,7 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
         if (block.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {
           out.push(sub ? { kind: 'text', text: block.text, sub } : { kind: 'text', text: block.text })
         } else if (block.type === 'tool_use' && typeof block.name === 'string') {
-          const ev: AgentEvent = { kind: 'tool', name: block.name, summary: summarizeToolInput(block.name, block.input), input: compactInput(block.input), ...(typeof block.id === 'string' ? { id: block.id } : {}) }
+          const ev: AgentEvent = { kind: 'tool', name: block.name, summary: summarizeToolInput(block.name, block.input), input: toolInput(block.name, block.input), ...(typeof block.id === 'string' ? { id: block.id } : {}) }
           out.push(sub ? { ...ev, sub } : ev)
         }
       }

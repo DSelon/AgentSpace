@@ -14,12 +14,13 @@ export function useConversation(agentId: string, busy: boolean, onCleared: () =>
 
   useEffect(() => {
     let alive = true
+    const removed = new Set<string>() // 불러오는 중에 지워진 줄
     void api.agentItems(agentId).then((list) => {
       if (!alive) return
       // 로딩 중에 도착한 이벤트와 합치되 id로 중복 제거
       setItems((prev) => {
         const seen = new Set(list.map((i) => i.id))
-        return [...list, ...prev.filter((i) => !seen.has(i.id))]
+        return [...list, ...prev.filter((i) => !seen.has(i.id))].filter((i) => !removed.has(i.id))
       })
     })
     const off = api.onEvent((e) => {
@@ -30,6 +31,9 @@ export function useConversation(agentId: string, busy: boolean, onCleared: () =>
         }
       } else if (e.type === 'itemUpdate' && e.agentId === agentId) {
         setItems((prev) => prev.map((i) => (i.id === e.item.id ? e.item : i)))
+      } else if (e.type === 'itemRemove' && e.agentId === agentId) {
+        removed.add(e.id)
+        setItems((prev) => prev.filter((i) => i.id !== e.id))
       } else if (e.type === 'cleared' && e.agentId === agentId) {
         clearedRef.current()
         setItems([])

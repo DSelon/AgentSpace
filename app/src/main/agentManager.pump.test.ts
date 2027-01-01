@@ -340,7 +340,7 @@ describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)'
       ['idle', ['t1:running'], [{ agentName: 'A', sub: 'worker' }], ['A']],
       ['idle', ['t1:completed'], [], []]
     ])
-    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'tool(Write)', 'assistant: 계속 작업', 'tool(SendMessage)'])
+    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'tool(Write)', 'tool(SendMessage)'])
   })
 
   it('새 메시지를 보내면 끝난 서브만 지우고, 아직 도는 백그라운드 서브는 목록·대화·연결을 유지해 이후 메시지도 그 서브 대화로 간다', async () => {
@@ -360,9 +360,9 @@ describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)'
     ])
     expect(seen).toEqual([
       ['idle', ['t1:running', 't2:completed'], ['peer(A): 구현해', 'assistant: 작업 1'], ['A']],
-      ['running', ['t1:completed'], ['peer(A): 구현해', 'assistant: 작업 1', 'assistant: 작업 2', 'tool(SendMessage)'], ['A']]
+      ['running', ['t1:completed'], ['peer(A): 구현해', 'assistant: 작업 1', 'tool(SendMessage)'], ['A']]
     ])
-    expect(lines(t.pushed('t1'))).toEqual(['peer(A): 구현해', 'assistant: 작업 1', 'assistant: 작업 2', 'tool(SendMessage)'])
+    expect(lines(t.pushed('t1'))).toEqual(['peer(A): 구현해', 'assistant: 작업 1', 'assistant: 작업 2', 'tool(SendMessage)']) // 답변 줄은 뒤이어 지워진다
     expect(t.mgr.items('t2')).toEqual([])
   })
 
@@ -426,7 +426,7 @@ describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)'
       look
     ])
     expect(seen).toEqual([['t1:completed'], ['t1:running'], ['t1:running'], ['t1:completed']])
-    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'assistant: 구현 1', 'tool(SendMessage)', 'peer(A): 추가 작업', 'assistant: 구현 2', 'tool(SendMessage)'])
+    expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'tool(SendMessage)', 'peer(A): 추가 작업', 'tool(SendMessage)'])
   })
 
   describe('새 턴이 끝난 서브를 지운 뒤 재개된 서브(대화가 비어 보이던 문제)', () => {
@@ -522,8 +522,8 @@ describe('pump: 재개된 서브를 agent_id로 귀속(실제 SDK 채록 형식,
       of('tF', say('구현 2', 'tuF')), updated('tF', 'completed'), notified('tF', 'sm2', 'completed'), bg(),
       say('모두 끝'), ok
     ])
-    expect(lines(t.mgr.items('tB'))).toEqual(['peer(A): 추가 계획', 'tool(Read)', 'assistant: 계획 2', 'tool(SendMessage)'])
-    expect(lines(t.mgr.items('tF'))).toEqual(['peer(A): 추가 구현', 'assistant: 구현 2', 'tool(SendMessage)'])
+    expect(lines(t.mgr.items('tB'))).toEqual(['peer(A): 추가 계획', 'tool(Read)', 'tool(SendMessage)'])
+    expect(lines(t.mgr.items('tF'))).toEqual(['peer(A): 추가 구현', 'tool(SendMessage)'])
     expect(meta(t).subagents.map((s) => [s.id, s.status, s.model])).toEqual([['tB', 'completed', SUB], ['tF', 'completed', SUB]])
     expect(lines(t.mgr.items('a'))).toEqual(['tool(Agent)', 'tool(Agent)', 'peer(planner): 계획 1', 'peer(worker): 구현 1', 'assistant: 둘 다 끝', 'user: 다음 요청', 'tool(SendMessage)', 'tool(SendMessage)', 'assistant: 전달했습니다', 'peer(planner): 계획 2', 'peer(worker): 구현 2', 'assistant: 모두 끝', EXIT])
     expect(t.notify.push).toHaveBeenCalledWith({ type: 'delta', agentId: 'tB', text: '계' })
@@ -545,8 +545,8 @@ describe('pump: 재개된 서브를 agent_id로 귀속(실제 SDK 채록 형식,
       say('완료'), ok
     ])
     expect(seen).toEqual([[{ id: 'tP', description: 'planner', type: 'planner', status: 'running', model: SUB }]])
-    expect(lines(t.mgr.items('tP'))).toEqual(['peer(A): 추가 계획', 'tool(Read)', 'assistant: 계획 2', 'tool(SendMessage)'])
-    expect(lines(t.pushed('tP'))).toEqual(lines(t.mgr.items('tP')))
+    expect(lines(t.mgr.items('tP'))).toEqual(['peer(A): 추가 계획', 'tool(Read)', 'tool(SendMessage)'])
+    expect(lines(t.pushed('tP'))).toEqual(['peer(A): 추가 계획', 'tool(Read)', 'assistant: 계획 2', 'tool(SendMessage)'])
     expect(lines(t.mgr.items('a'))).toEqual(['tool(SendMessage)', 'assistant: 계획자에게 전달했습니다', 'peer(planner): 계획 2', 'assistant: 완료', EXIT])
     expect(t.notify.push).toHaveBeenCalledWith({ type: 'delta', agentId: 'tP', text: '계' })
     expect(t.notify.push).toHaveBeenCalledWith({ type: 'tokens', agentId: 'tP', tokens: 4, start: true })
@@ -601,7 +601,7 @@ describe('pump: 재개된 서브를 agent_id로 귀속(실제 SDK 채록 형식,
     ]
     const ended = fakeSession()
     await ended.run([callAgent('tuP', 'planner', '계획해'), started('tP', 'tuP', 'planner'), of('tP', say('계획 1', 'tuP')), updated('tP', 'completed'), notified('tP', 'tuP', 'completed'), ...resume])
-    expect(lines(ended.mgr.items('tP'))).toEqual(['peer(A): 계획해', 'assistant: 계획 1', 'tool(SendMessage)', 'peer(A): 두 번째 지시', 'assistant: 계획 2'])
+    expect(lines(ended.mgr.items('tP'))).toEqual(['peer(A): 계획해', 'tool(SendMessage)', 'peer(A): 두 번째 지시', 'assistant: 계획 2'])
     const reopened = fakeSession()
     await reopened.run(resume)
     expect(lines(reopened.mgr.items('tP'))).toEqual(['peer(A): 두 번째 지시', 'assistant: 계획 2'])

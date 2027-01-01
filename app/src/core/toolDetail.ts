@@ -22,6 +22,20 @@ export function compactInput(input: unknown): unknown {
   return input
 }
 
+/** 다른 에이전트에게 본문을 보내는 도구(Claude·Codex·agy). 본문은 그 대화에서 답변을 대신하므로 자르지 않는다 */
+const SEND_TOOLS = new Set(['SubagentHandback', 'SendMessage', 'send_message'])
+
+/** 도구 호출의 저장·전송용 입력 */
+export function toolInput(name: string, input: unknown): unknown {
+  return SEND_TOOLS.has(name) ? input : compactInput(input)
+}
+
+/** 전송 도구가 보내는 본문(아니면 undefined) */
+export function sentBody(name: string | undefined, input: unknown): string | undefined {
+  if (!name || !SEND_TOOLS.has(name) || !isObj(input)) return undefined
+  return str(input.message) ?? str(input.Message)
+}
+
 /** 입력 전체를 들여쓴 JSON으로 */
 export function formatInput(input: unknown): string {
   if (input === undefined) return ''

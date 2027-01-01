@@ -5,6 +5,7 @@ import { cliOutcomes, type CliOutcome } from '../core/cliRuns'
 import type { CliFiles } from './cliFiles'
 import { promptSender } from '../core/promptSender'
 import { sendCard } from '../core/sendCard'
+import { sentBody } from '../core/toolDetail'
 import { PROVIDER_LABEL } from '../shared/providers'
 import type { ChatItem, Provider, PushEvent, SubagentMeta } from '../shared/types'
 
@@ -61,6 +62,11 @@ export class SubagentTracker {
 
   /** 마지막 지시 뒤에 보고를 이미 전달한 Claude 내장 서브(handback_report와 답변, 두 경로 중 하나만) */
   private reported = new Set<string>()
+
+  /** 서브에이전트 id -> 마지막에 쓴 답(뒤에 도구·메시지가 없을 때). 전송 카드와 겹쳐 줄을 넣지 않아도 남는다 */
+  private finals = new Map<string, string>()
+  /** 답변 줄 하나를 이미 대신한 전송 카드(카드 하나는 답 하나만) */
+  private absorbed = new WeakSet<ChatItem>()
 
   /** 셸의 CLI로 부른 다른 AI: 도구 호출 id -> 그 명령의 호출별 서브 */
   private clis = new Map<string, CliRun[]>()
@@ -197,6 +203,7 @@ export class SubagentTracker {
     if (list.length > 0) this.subagents.set(c.agentId, list)
     else this.subagents.delete(c.agentId)
     this.subItems.delete(c.subId)
+    this.finals.delete(c.subId)
     this.providers.delete(c.subId)
     const rest = (this.clis.get(toolUseId) ?? []).filter((r) => r.subId !== c.subId)
     if (rest.length > 0) this.clis.set(toolUseId, rest)
@@ -340,11 +347,11 @@ export class SubagentTracker {
   private handback(agentId: string, sub: SubagentMeta, list: SubagentMeta[], agentName: string): CliReport | undefined {
     if (this.providerOf(agentId) !== 'claude' || this.reported.has(sub.id)) return undefined
     const items = this.subItems.get(sub.id) ?? []
-    const last = items.at(-1)
-    if (last?.kind !== 'assistant' || items.slice(items.findLastIndex((i) => i.kind === 'peer') + 1).some((i) => i.tool === 'SubagentHandback')) return undefined
+    const answer = this.finals.get(sub.id)
+    if (answer === undefined || items.slice(items.findLastIndex((i) => i.kind === 'peer') + 1).some((i) => i.tool === 'SubagentHandback')) return undefined
     this.reported.add(sub.id)
     const caller = promptSender(list.find((s) => s.id === sub.parentId), agentName)
-    return this.report({ agentId, subId: sub.id, parentId: sub.parentId, provider: 'claude', caller }, last.text.trim(), true)
+    return this.report({ agentId, subId: sub.id, parentId: sub.parentId, provider: 'claude', caller }, answer.trim(), true)
   }
 
   /** 중첩 서브에이전트의 보고를 부모 서브에이전트 대화에 peer 말풍선으로 넣는다(최상위 서브의 보고는 origin.peer로 따로 온다) */
@@ -366,6 +373,7 @@ export class SubagentTracker {
     const ids = new Set(list.filter((s) => !onlyEnded || s.status !== 'running').map((s) => s.id))
     for (const id of ids) {
       this.subItems.delete(id)
+      this.finals.delete(id)
       this.reported.delete(id)
       this.providers.delete(id)
       this.echoes.delete(id)
@@ -418,6 +426,7 @@ export class SubagentTracker {
     if (!id || !item) return
     Object.assign(item, { text, tool, input })
     this.notify.push({ type: 'itemUpdate', agentId: id, item: { ...item } })
+    this.absorbAnswer(id, item) // 본문이 뒤늦게 채워진 전송 카드
   }
 
   /** 서브에이전트 대화에 사용자 말풍선 한 줄(질문에 고른 답) */
@@ -433,6 +442,9 @@ export class SubagentTracker {
   /** 서브에이전트 id의 대화에 한 줄을 넣어 알린다. echo: 받는 쪽 사본이 돌아오면 한 번만 보이도록 본문을 기억한다 */
   private addItem(id: string, kind: ChatItem['kind'], text: string, tool?: string, input?: unknown, from?: string, echo = false, callId?: string, sender?: Provider): void {
     const list = this.subItems.get(id) ?? []
+    if (kind === 'assistant') this.finals.set(id, text)
+    else this.finals.delete(id)
+    if (kind === 'assistant' && this.alreadySent(id, list, text)) return
     const fromProvider = kind === 'peer' && from !== undefined ? (sender ?? this.providers.get(id)) : undefined
     const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, input, from, ...(fromProvider ? { fromProvider } : {}), ...(callId ? { callId } : {}) }
     if (kind === 'peer') this.reported.delete(id) // 새 지시·메시지를 받았으니 다음 완료는 새 보고다
@@ -441,6 +453,43 @@ export class SubagentTracker {
     if (list.length > MAX_SUB_ITEMS) list.splice(0, list.length - MAX_SUB_ITEMS)
     this.subItems.set(id, list)
     this.notify.push({ type: 'item', agentId: id, item })
+    if (kind === 'tool') this.absorbAnswer(id, item)
+  }
+
+  /**
+   * 호출자에게 보낸 답변은 전송 카드로만 보인다(펼치면 전문). 카드와 답변은 어느 쪽이 먼저 와도 같은 턴 안에서만 짝짓고, 남는 것은 카드다.
+   * 턴은 호출자(첫 지시를 보낸 쪽)의 메시지로 나뉜다. 하위 서브의 보고 같은 다른 메시지는 턴을 나누지 않는다.
+   */
+  private turnStarts(list: ChatItem[]): number[] {
+    const caller = list.find((i) => i.kind === 'peer')?.from
+    return [0, ...list.flatMap((i, at) => (at > 0 && i.kind === 'peer' && i.from === caller ? [at] : []))]
+  }
+
+  /** 답변이 왔는데 이번 턴의 전송 카드가 이미 같은 글이면 true. 카드를 다시 알려 화면의 스트리밍 임시 말풍선을 지운다(같은 id라 줄은 늘지 않는다) */
+  private alreadySent(id: string, list: ChatItem[], text: string): boolean {
+    const card = list.slice(this.turnStarts(list).at(-1)).find((i) => i.kind === 'tool' && !this.absorbed.has(i) && sentBody(i.tool, i.input)?.trim() === text.trim())
+    if (!card) return false
+    this.absorbed.add(card)
+    this.notify.push({ type: 'item', agentId: id, item: card })
+    return true
+  }
+
+  /** 전송 카드가 들어왔거나 본문이 채워짐: 같은 턴의 같은 답변 줄을 지운다 */
+  private absorbAnswer(id: string, card: ChatItem): void {
+    const body = sentBody(card.tool, card.input)?.trim()
+    const list = this.subItems.get(id)
+    if (!body || !list || this.absorbed.has(card)) return
+    const starts = this.turnStarts(list)
+    const turn = starts.findLastIndex((at) => at <= list.indexOf(card))
+    const answers = (n: number): ChatItem[] => list.slice(starts[n], starts[n + 1]).filter((i) => i.kind === 'assistant')
+    // 기록에서 읽는 자동 보고 카드는 다음 지시 뒤에 올 수 있다: 이번 턴에 답이 아직 없으면 지난 턴의 마지막 답이다
+    const own = answers(turn)
+    const candidates = own.length === 0 && turn > 0 && card.callId?.includes('#send') ? answers(turn - 1).slice(-1) : own
+    const answer = candidates.findLast((i) => i.text.trim() === body)
+    if (!answer) return
+    list.splice(list.indexOf(answer), 1)
+    this.absorbed.add(card)
+    this.notify.push({ type: 'itemRemove', agentId: id, id: answer.id })
   }
 
   /** Agent 도구 호출의 지시(prompt)를 그 서브에이전트 자신의 대화에 peer 말풍선으로 넣는다. 서브에이전트 시작 알림이 더 늦으면 그때 넣는다. */

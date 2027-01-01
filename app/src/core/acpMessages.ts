@@ -1,6 +1,6 @@
 import type { CommandInfo } from '../shared/types'
 import type { AgentEvent } from './sdkMessages'
-import { compactInput } from './toolDetail'
+import { compactInput, toolInput } from './toolDetail'
 import { callsAgentCli, shellCommandOf } from './agentCli'
 
 type Obj = Record<string, unknown>
@@ -60,7 +60,7 @@ export function acpToolOf(tool: Obj): { name: string; summary: string; input: Re
       // agy의 toolSummary·toolAction은 인자가 아니다
       const { toolSummary: _s, toolAction: _a, ...args } = raw
       const main = str(args.Role) || str(args.Name) || str(args.Prompt) || str(args.Message) || str(args.Recipient) || str(args.Action) || str(args.ServerName)
-      return { name: str(tool.name) || title || 'tool', summary: (main || JSON.stringify(args)).slice(0, 160), input: compactInput(args) as Record<string, unknown> }
+      return { name: str(tool.name) || title || 'tool', summary: (main || JSON.stringify(args)).slice(0, 160), input: toolInput(str(tool.name), args) as Record<string, unknown> }
     }
   }
 }

@@ -321,6 +321,8 @@ export type PushEvent =
   | { type: 'item'; agentId: string; item: ChatItem }
   /** 이미 보낸 줄(item.id)의 내용이 바뀜 */
   | { type: 'itemUpdate'; agentId: string; item: ChatItem }
+  /** 이미 보낸 줄을 지움(서브 대화의 답변을 전송 카드가 대신함) */
+  | { type: 'itemRemove'; agentId: string; id: string }
   | { type: 'delta'; agentId: string; text: string }
   /** 이번 응답의 출력 토큰 수(응답 안에서 누적). start: 새 응답이 시작됨 */
   | { type: 'tokens'; agentId: string; tokens: number; start?: boolean }

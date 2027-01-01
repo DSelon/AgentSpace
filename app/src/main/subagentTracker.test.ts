@@ -32,7 +32,7 @@ describe('SubagentTracker: 전송 명령 없이 끝난 Claude 내장 서브', ()
 
   it('답변 뒤에 SendMessage 카드를, 호출자(부모 서브)에 peer를 한 번만 남긴다. tool_result로 온 사본은 거른다', () => {
     const t = run('claude', 'completed')
-    expect(t.items('s')!.map((i) => i.kind)).toEqual(['assistant', 'tool'])
+    expect(t.items('s')!.map((i) => i.kind)).toEqual(['tool']) // 답변 줄이 카드로 바뀐다
     expect(t.items('s')!.at(-1)).toMatchObject({ tool: 'SendMessage', input: { to: 'orchestrator', message: 'DONE' } })
     expect(t.items('p')).toMatchObject([{ kind: 'peer', text: 'DONE', from: 'sub', fromProvider: 'claude' }])
     expect(t.items('p')).toHaveLength(1)
@@ -91,5 +91,104 @@ describe('SubagentTracker: handback_report·재개와 보고 중복', () => {
     end(t)
     expect(t.items('s')!.at(-1)).toMatchObject({ tool: 'SendMessage', input: { message: 'SECOND' } })
     expect(peers(t)).toEqual(['SECOND'])
+  })
+})
+
+describe('SubagentTracker: 호출자에게 보고한 답변은 전송 카드로만 보인다', () => {
+  const start = () => {
+    const push = vi.fn()
+    const t = new SubagentTracker({ snapshot: () => {}, push }, () => 'codex')
+    t.onSubagent('a', { kind: 'subagent', phase: 'started', id: 's', toolUseId: 's', description: 'alpha' }, 'A')
+    t.subItem('s', 'peer', '지시', undefined, undefined, 'A')
+    const say = (text: string) => t.subItem('s', 'assistant', text)
+    const send = (message: string) => t.subItem('s', 'tool', '/root', 'send_message', { target: '/root', message })
+    const shown = () => t.items('s')!.slice(1).map((i) => (i.kind === 'tool' ? `${i.tool}:${(i.input as { message?: string }).message ?? ''}` : i.text))
+    return { t, push, say, send, shown }
+  }
+
+  it('답변이 먼저면 카드가 들어오며 그 답변 줄이 지워지고, 중간 글은 남는다', () => {
+    const { t, push, say, send, shown } = start()
+    say('중간 글')
+    say('최종 답\n')
+    const id = t.items('s')!.at(-1)!.id
+    push.mockClear()
+    send('최종 답')
+    expect(shown()).toEqual(['중간 글', 'send_message:최종 답'])
+    expect(push.mock.calls.map(([e]) => [e.type, e.id])).toEqual([['item', undefined], ['itemRemove', id]])
+  })
+
+  it('카드가 먼저면 같은 답변은 넣지 않고, 카드를 다시 알려 스트리밍 말풍선을 지운다', () => {
+    const { t, push, say, send, shown } = start()
+    send('최종 답')
+    push.mockClear()
+    say('최종 답')
+    expect(shown()).toEqual(['send_message:최종 답'])
+    expect(push.mock.calls.map(([e]) => [e.type, e.item.id])).toEqual([['item', t.items('s')!.at(-1)!.id]])
+  })
+
+  it('본문이 다른 보고(줄인 보고)는 둘 다 남는다', () => {
+    const { say, send, shown } = start()
+    say('긴 답변 전체')
+    send('긴 답변…')
+    say('긴 답변 전체')
+    expect(shown()).toEqual(['긴 답변 전체', 'send_message:긴 답변…', '긴 답변 전체'])
+  })
+
+  it('호출자의 새 지시를 넘어 짝짓지 않는다(답변 먼저·카드 먼저). 다른 상대의 메시지는 턴을 나누지 않는다', () => {
+    const next = (t: ReturnType<typeof start>['t']) => t.subItem('s', 'peer', '다시', undefined, undefined, 'A')
+    const a = start()
+    a.say('OK')
+    next(a.t)
+    a.say('다른 답')
+    a.send('OK')
+    expect(a.t.items('s')!.filter((i) => i.kind === 'assistant').map((i) => i.text)).toEqual(['OK', '다른 답'])
+    const b = start()
+    b.send('OK')
+    next(b.t)
+    b.say('OK')
+    expect(b.t.items('s')!.at(-1)).toMatchObject({ kind: 'assistant', text: 'OK' })
+    const c = start()
+    c.say('OK')
+    c.t.subItem('s', 'peer', '하위 보고', undefined, undefined, 'child')
+    c.send('OK')
+    expect(c.t.items('s')!.some((i) => i.kind === 'assistant')).toBe(false)
+  })
+
+  it('본문이 뒤늦게 채워진 카드(Codex exec)도 같은 화면이 된다', () => {
+    const screen = (answerFirst: boolean) => {
+      const { t, say, shown } = start()
+      if (answerFirst) say('BERRY')
+      t.subCard('s', 'exec-1', '/root', 'agent_message', { target: '/root', message: '모름' })
+      if (!answerFirst) say('BERRY')
+      t.updateSubCard('s', 'exec-1', '/root', 'send_message', { target: '/root', message: 'BERRY' })
+      return shown()
+    }
+    expect(screen(true)).toEqual(['send_message:BERRY'])
+    expect(screen(false)).toEqual(['send_message:BERRY'])
+  })
+
+  it('다음 지시 뒤에 늦게 읽힌 자동 보고 카드는 지난 턴의 마지막 답을 대신한다', () => {
+    const { t, say, shown } = start()
+    say('중간')
+    say('OK')
+    t.subItem('s', 'peer', '다시', undefined, undefined, 'A')
+    t.subCard('s', 'amsg_1#send', '/root', 'send_message', { target: '/root', message: 'OK' })
+    say('OK')
+    expect(shown()).toEqual(['중간', '다시', 'send_message:OK', 'OK'])
+  })
+
+  it('형제에게 같은 글을 먼저 보낸 Claude 서브의 최종 답도 호출자에게 보고된다', () => {
+    const t = new SubagentTracker({ snapshot: () => {}, push: () => {} })
+    t.onSubagent('a', { kind: 'subagent', phase: 'started', id: 's', toolUseId: 'ts', description: 'sub' }, 'A')
+    t.subItem('ts', 'tool', 'x', 'SendMessage', { to: 'sibling', message: 'DONE' })
+    t.subItem('ts', 'assistant', 'DONE')
+    expect(t.onSubagent('a', { kind: 'subagent', phase: 'ended', id: 's', status: 'completed' }, 'A')).toMatchObject({ text: 'DONE' })
+    expect(t.items('s')!.map((i) => (i.input as { to: string }).to)).toEqual(['sibling', 'A'])
+  })
+
+  it('전송 카드가 없으면 답변은 그대로다', () => {
+    const { say, shown } = start()
+    say('실패 안내')
+    expect(shown()).toEqual(['실패 안내'])
   })
 })

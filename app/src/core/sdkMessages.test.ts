@@ -246,3 +246,11 @@ describe('다른 AI CLI를 부른 Bash 결과(실제 Claude Code 출력)', () =>
     ])
   })
 })
+
+describe('전송 도구의 본문은 자르지 않는다', () => {
+  it('SubagentHandback·SendMessage는 전문, 다른 도구는 6000자에서 자른다', () => {
+    const long = 'x'.repeat(7000)
+    const input = (name: string) => (normalizeSdkMessage({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name, input: { message: long } }] }, parent_tool_use_id: 'p' }).find((e) => e.kind === 'tool') as { input: { message: string } }).input.message
+    expect([input('SubagentHandback'), input('SendMessage'), input('Other')].map((s) => s.length)).toEqual([7000, 7000, 6001])
+  })
+})

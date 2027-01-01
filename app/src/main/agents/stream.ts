@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import { detectAgentClis, shellCommandOf } from '../../core/agentCli'
 import { normalizeResetsAtMs } from '../../core/limits'
+import { compactInput } from '../../core/toolDetail'
 import type { AgentEvent } from '../../core/sdkMessages'
 import { savedImagePath } from '../imageGeneration'
 import type { CliReport, SubagentTracker } from '../subagentTracker'
@@ -87,7 +88,7 @@ export class StreamHandler {
         break
       case 'toolUpdate':
         if (ev.sub) subs.updateSubCard(ev.sub, ev.id, ev.summary, ev.name, ev.input)
-        else state.updateTool(loc, ev.id, ev.summary, ev.name, ev.input)
+        else state.updateTool(loc, ev.id, ev.summary, ev.name, compactInput(ev.input))
         break
       case 'peer':
         this.onPeer(ev)
@@ -175,7 +176,8 @@ export class StreamHandler {
     if (!ev.sub && !ev.passive) this.d.selfTurn(agent.id, this.s)
     const saved = savedImagePath({ tool: ev.name, input: ev.input })
     if (saved) this.d.onImage(saved)
-    if (!ev.sub) state.item(this.loc, 'tool', ev.summary, { tool: ev.name, input: ev.input, ...(ev.passive ? { callId: ev.id } : {}) })
+    // 전송 도구의 본문은 서브 대화에서만 전문을 둔다(메인 대화는 저장한다)
+    if (!ev.sub) state.item(this.loc, 'tool', ev.summary, { tool: ev.name, input: compactInput(ev.input), ...(ev.passive ? { callId: ev.id } : {}) })
     else if (ev.passive && ev.id) subs.subCard(ev.sub, ev.id, ev.summary, ev.name, ev.input)
     else subs.subItem(ev.sub, 'tool', ev.summary, ev.name, ev.input)
     if (ev.name === 'Agent' && ev.id) subs.onAgentCall(agent, ev.id, ev.sub, ev.input)

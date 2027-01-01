@@ -33,9 +33,9 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
     ])
     expect(states).toEqual([['running', 'running']])
     expect(subs().map((s) => [s.type, s.provider, s.model, s.status])).toEqual([['Antigravity', 'antigravity', 'gemini-helium-high', 'completed'], ['Codex', 'codex', 'gpt-6-luna', 'failed']])
-    expect(talk('cli-toolu_1')).toEqual([['peer', 'Say hello in one word.', 'A'], ['assistant', 'agy-STUB-ANSWER', undefined], ['tool', 'A', undefined]])
+    expect(talk('cli-toolu_1')).toEqual([['peer', 'Say hello in one word.', 'A'], ['tool', 'A', undefined]])
     expect(mgr.items('cli-toolu_1').at(-1)).toMatchObject({ tool: 'send_message', input: { Recipient: 'A', Message: 'agy-STUB-ANSWER' } })
-    expect(talk('cli-toolu_2').slice(-2)).toEqual([['assistant', 'codex-STUB-ERROR', undefined], ['tool', 'A', undefined]])
+    expect(talk('cli-toolu_2').map((i) => i[0])).toEqual(['peer', 'tool'])
     expect(mgr.items('cli-toolu_2').at(-1)).toMatchObject({ tool: 'send_message', input: { target: 'A', message: 'codex-STUB-ERROR' } })
     expect(mgr.items('a').filter((i) => i.tool === 'Bash')).toHaveLength(2)
   })
@@ -84,7 +84,7 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
       look
     ])
     expect(states).toEqual([['running'], ['completed']])
-    expect(talk('cli-toolu_7').at(-2)).toEqual(['assistant', 'claude-STUB-ANSWER', undefined])
+    expect(talk('cli-toolu_7').map((i) => i[0])).toEqual(['peer', 'tool'])
     expect(mgr.items('cli-toolu_7').at(-1)).toMatchObject({ kind: 'tool', tool: 'SendMessage', input: { to: 'A', message: 'claude-STUB-ANSWER' } })
   })
 
@@ -107,7 +107,7 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
   const agentStarted = sys('task_started', { task_id: 'a8f7', tool_use_id: 'toolu_agent', description: 'sub', subagent_type: 'general-purpose', is_backgrounded: false, task_type: 'local_agent' })
 
   it('서브가 부른 CLI: 포그라운드 응답이 붙고, 백그라운드는 끝날 때까지 작업 중이다', async () => {
-    const { subs, talk, run } = setup()
+    const { mgr, subs, talk, run } = setup()
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-sub-')), 'task.output')
     fs.writeFileSync(file, 'codex-STUB-ANSWER\n\n[exited with code 0]\n')
     const states: [string, string][][] = []
@@ -130,9 +130,8 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
     expect(states[0]).toEqual([['SLOW sub background', 'running'], ['FAIL foreground', 'failed'], ['quick foreground', 'completed']])
     expect(states[1]![0]).toEqual(['SLOW sub background', 'completed'])
     // 서브가 부른 CLI의 받는 쪽은 그 서브의 이름이다
-    expect(talk('cli-toolu_ok').slice(-2)).toEqual([['assistant', 'codex-STUB-ANSWER', undefined], ['tool', 'general-purpose', undefined]])
-    expect(talk('cli-toolu_fg').slice(-2)).toEqual([['assistant', 'agy-STUB-ERROR', undefined], ['tool', 'general-purpose', undefined]])
-    expect(talk('cli-toolu_bg').slice(1)).toEqual([['assistant', 'codex-STUB-ANSWER', undefined], ['tool', 'general-purpose', undefined]])
+    for (const id of ['cli-toolu_ok', 'cli-toolu_fg', 'cli-toolu_bg']) expect(talk(id).slice(1)).toEqual([['tool', 'general-purpose', undefined]])
+    expect(mgr.items('cli-toolu_ok').at(-1)!.input).toEqual({ target: 'general-purpose', message: 'codex-STUB-ANSWER' })
   })
 
   // codex exec --json의 실제 출력 모양
@@ -143,7 +142,7 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
     const { mgr, talk, run } = setup()
     const out = `exit 0\n${events('REPORT')}`
     await run([assistant([bash('toolu_1', 'codex exec --json "$PROMPT"')]), result('toolu_1', out, { stdout: out, stderr: '' }), done])
-    expect(talk('cli-toolu_1').slice(1)).toEqual([['tool', 'echo x', undefined], ['assistant', 'REPORT', undefined], ['tool', 'A', undefined]])
+    expect(talk('cli-toolu_1').slice(1)).toEqual([['tool', 'echo x', undefined], ['tool', 'A', undefined]])
     expect(mgr.items('a').filter((i) => i.kind === 'peer').map((i) => [i.text, i.from, i.fromProvider])).toEqual([['REPORT', 'Codex', 'codex']])
   })
 
@@ -165,7 +164,8 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
       done,
       sys('task_notification', { task_id: 'b1', tool_use_id: 'toolu_7', status: 'completed', output_file: file, summary: 'Background command "codex" completed (exit code 0)' })
     ])
-    expect(talk('cli-toolu_7').map((i) => i[0])).toEqual(['peer', 'tool', 'assistant', 'tool'])
+    expect(talk('cli-toolu_7').map((i) => i[0])).toEqual(['peer', 'tool', 'tool'])
+    expect((mgr.items('cli-toolu_7').at(-1)!.input as { message: string }).message).toHaveLength(30000) // 전송 카드의 본문은 자르지 않는다
     expect(mgr.items('a').filter((i) => i.kind === 'peer')).toHaveLength(1)
   })
 
@@ -236,7 +236,7 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
   })
 
   it('한 명령의 여러 호출: 실패한 호출은 빠지고 지시·답변은 실행된 호출의 것이다. 둘 다 되면 각각 짝이 맞는다', async () => {
-    const { subs, talk, run } = setup()
+    const { mgr, subs, talk, run } = setup()
     const codex = (text: string) => [{ type: 'thread.started' }, { type: 'item.completed', item: { id: 'i', type: 'agent_message', text } }].map((e) => JSON.stringify(e)).join('\n')
     const two = 'agy -p "FIRST" --agent reviewer --output-format json | cut -c1-600; echo ----; agy -p "SECOND" --output-format stream-json >r2.jsonl; cat r2.jsonl'
     const ran = '{"event":"result","result":{"conversation_id":"11111111-1111-1111-1111-111111111111","status":"SUCCESS","response":"SECOND-ANSWER","num_turns":1}}'
@@ -248,9 +248,10 @@ describe('셸에서 부른 다른 AI를 서브로 표시', () => {
       done
     ])
     expect(subs().map((s) => s.id)).toEqual(['cli-toolu_1-2', 'cli-toolu_2', 'cli-toolu_2-2'])
-    expect(talk('cli-toolu_1-2').map((i) => i[1])).toEqual(['SECOND', 'SECOND-ANSWER', 'A'])
-    expect(talk('cli-toolu_2').map((i) => i[1])).toEqual(['ONE', 'ONE-ANSWER', 'A'])
-    expect(talk('cli-toolu_2-2').map((i) => i[1])).toEqual(['TWO', 'TWO-ANSWER', 'A'])
+    expect(talk('cli-toolu_1-2').map((i) => i[1])).toEqual(['SECOND', 'A'])
+    expect(talk('cli-toolu_2').map((i) => i[1])).toEqual(['ONE', 'A'])
+    expect(talk('cli-toolu_2-2').map((i) => i[1])).toEqual(['TWO', 'A'])
+    expect(mgr.items('cli-toolu_1-2').at(-1)!.input).toMatchObject({ Message: 'SECOND-ANSWER' })
   })
 })
 
@@ -266,7 +267,24 @@ describe('호출 하나가 여러 번 실행됨', () => {
     ])
     const subs = f.mgr.metas('p')[0]!.subagents
     expect(subs.map((s) => [s.id, s.status])).toEqual([['cli-toolu_1', 'completed'], ['cli-toolu_1-2', 'completed']])
-    expect(subs.map((s) => f.mgr.items(s.id).find((i) => i.kind === 'assistant')!.text)).toEqual(['ONE', 'TWO'])
+    expect(subs.map((s) => (f.mgr.items(s.id).at(-1)!.input as { message: string }).message)).toEqual(['ONE', 'TWO'])
     expect(f.mgr.items('a').filter((i) => i.kind === 'peer').map((i) => i.text)).toEqual(['ONE', 'TWO'])
+  })
+})
+
+describe('전송 도구의 긴 본문', () => {
+  it('메인 대화(저장 대상)는 6000자에서 자르고 서브 대화는 전문을 둔다', async () => {
+    const f = fakeSession()
+    const long = 'x'.repeat(7000)
+    const send = (id: string, parent: string | null) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'SendMessage', input: { to: 'b', message: long } }] }, parent_tool_use_id: parent })
+    await f.run([
+      send('toolu_main', null),
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_agent', name: 'Agent', input: { prompt: 'W' } }] }, parent_tool_use_id: null },
+      { type: 'system', subtype: 'task_started', task_id: 'w1', tool_use_id: 'toolu_agent', subagent_type: 'worker', task_type: 'local_agent', description: 'w' },
+      send('toolu_sub', 'toolu_agent'),
+      { type: 'result', subtype: 'success', is_error: false, result: 'done' }
+    ])
+    const size = (id: string) => (f.mgr.items(id).find((i) => i.tool === 'SendMessage')!.input as { message: string }).message.length
+    expect([size('a'), size('w1')]).toEqual([6001, 7000])
   })
 })
