@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { isAgentActor, sameAgent } from '../core/actor'
 import { migrateUsage } from '../core/limits'
 import { normalizeMarks } from './marks'
 import { DEFAULT_SETTINGS, type Account, type ActivityEntry, type AgentStatus, type ChatItem, type Provider, type Settings, type TabState } from '../shared/types'
@@ -32,13 +33,15 @@ export interface AgentRecord {
 
 export interface MarkRecord {
   lastBy?: string
+  /** lastBy 에이전트의 id(예전 기록에는 없음) */
+  lastById?: string
   /** lastBy 에이전트의 서브에이전트가 한 수정이면 그 이름(예전 기록에는 없음) */
   lastSub?: string
   lastAt?: number
   /** 이 파일을 마지막 작업 위치로 가진 작업 주체들(읽기 포함, 주체당 프로젝트 내 1곳) */
-  lastWorks?: { agentName: string; sub?: string; at: number }[]
+  lastWorks?: { agentName: string; agentId?: string; sub?: string; at: number }[]
   /** 예전 저장 형식(로드/조회 시 lastWorks로 이관) */
-  lastWork?: { agentName: string; at: number }
+  lastWork?: { agentName: string; agentId?: string; at: number }
 }
 
 interface PersistedState {
@@ -62,6 +65,30 @@ interface PersistedState {
 
 const MAX_LOGS = 500
 const MAX_ITEMS = 1000
+
+/** id 없이 저장된 예전 기록에, 그 이름의 에이전트가 프로젝트에 정확히 하나일 때만 id를 채운다(둘 이상이면 누구인지 알 수 없다) */
+function fillAgentIds(data: PersistedState): void {
+  const idOf = (project: string, name: string, provider?: Provider): string | undefined => {
+    const named = (data.agents[project] ?? []).filter((a) => a.name === name)
+    return isAgentActor(name) && named.length === 1 && (!provider || named[0].provider === provider) ? named[0].id : undefined
+  }
+  for (const [project, records] of Object.entries(data.marks)) {
+    for (const r of Object.values(records)) {
+      for (const w of [...(r.lastWorks ?? []), ...(r.lastWork ? [r.lastWork] : [])]) {
+        const id = w.agentId ?? idOf(project, w.agentName)
+        if (id) w.agentId = id
+      }
+      const id = r.lastById ?? (r.lastBy === undefined ? undefined : idOf(project, r.lastBy))
+      if (id) r.lastById = id
+    }
+  }
+  for (const [project, logs] of Object.entries(data.logs)) {
+    for (const l of logs) {
+      const id = l.agentId ?? idOf(project, l.agentName, l.provider)
+      if (id) l.agentId = id
+    }
+  }
+}
 
 /** 앱 데이터(userData)의 JSON 파일 하나로 상태를 저장한다. 프로젝트 폴더에는 아무것도 쓰지 않는다. */
 export class Store {
@@ -90,6 +117,7 @@ export class Store {
       for (const k of ['codexAutoSwitch', 'codexAutoResume', 'codexResumeMessage']) delete (data.settings as unknown as Record<string, unknown>)[k]
       // 제공자가 없던 예전 에이전트는 Claude
       for (const list of Object.values(data.agents)) for (const a of list) a.provider ??= 'claude'
+      fillAgentIds(data)
       for (const records of Object.values(data.marks)) normalizeMarks(records)
       return data
     } catch {
@@ -140,7 +168,7 @@ export class Store {
   addLog(project: string, entry: Omit<ActivityEntry, 'id' | 'ts'>): void {
     const list = (this.data.logs[project] ??= [])
     // 기록에 제공자를 남겨 두면 에이전트가 지워진 뒤에도 아이콘을 보일 수 있다
-    const provider = entry.provider ?? this.agentsOf(project).find((a) => a.name === entry.agentName)?.provider
+    const provider = entry.provider ?? this.agentsOf(project).find((a) => sameAgent({ agentName: a.name, agentId: a.id }, entry))?.provider
     list.push({ id: randomUUID(), ts: Date.now(), ...entry, ...(provider ? { provider } : {}) })
     if (list.length > MAX_LOGS) list.splice(0, list.length - MAX_LOGS)
     this.save()

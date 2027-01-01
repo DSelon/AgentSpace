@@ -226,7 +226,6 @@ export default function App() {
       .finally(() => setRefreshing((l) => l.filter((x) => x !== id)))
   }
 
-  const avatarColors = useMemo(() => new Map((snap?.agents ?? []).map((a) => [a.name, { fg: a.avatarFg, bg: a.avatarBg, provider: a.provider }])), [snap?.agents])
   if (!snap) return <div className="loading">…</div>
 
   const layout = resolveLayout(snap.settings.layout, win.w, win.h)
@@ -283,7 +282,7 @@ export default function App() {
   const dark = theme === 'dark'
 
   return (
-    <AvatarColorContext.Provider value={avatarColors}>
+    <AvatarColorContext.Provider value={snap.agents}>
     <div className="app">
       <TopBar snap={snap} now={now} refreshing={refreshing} onRefresh={refreshAccount} onOpenSettings={() => setDialog('settings')} onOpenAccounts={() => setDialog('accounts')} />
       <div ref={bodyRef} className={`body ${layout}`} style={bodyStyle}>

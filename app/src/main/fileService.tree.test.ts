@@ -19,7 +19,7 @@ describe('FileService.tree: 모든 폴더·파일 표시', () => {
   beforeEach(() => {
     project = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-tree-'))
     const store = { data: { marks: {} }, addLog: vi.fn() }
-    service = new FileService(store as unknown as Store, { onSnapshotChange: vi.fn(), onFilesChange: vi.fn(), runningAgentNames: () => [] })
+    service = new FileService(store as unknown as Store, { onSnapshotChange: vi.fn(), onFilesChange: vi.fn(), runningAgents: () => [] })
   })
   afterEach(() => fs.rmSync(project, { recursive: true, force: true }))
 
@@ -86,7 +86,7 @@ describe('FileService.tree: 모든 폴더·파일 표시', () => {
     for (let i = 0; i < 30; i++) write(`node_modules/p/f${i}.js`)
     write('src/a.ts')
     const addLog = vi.fn()
-    const svc = new FileService({ data: { marks: {} }, addLog } as unknown as Store, { onSnapshotChange: vi.fn(), onFilesChange: vi.fn(), runningAgentNames: () => [] })
+    const svc = new FileService({ data: { marks: {} }, addLog } as unknown as Store, { onSnapshotChange: vi.fn(), onFilesChange: vi.fn(), runningAgents: () => [] })
     await svc.deleteEntry(project, 'node_modules', true)
     expect(addLog.mock.calls.map((c) => c[1].text)).toEqual(['폴더 제거: node_modules']) // 폴더 하나만
     await svc.deleteEntry(project, 'src', true)

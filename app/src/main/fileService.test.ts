@@ -23,7 +23,7 @@ describe('FileService 도구 호출 추적', () => {
     store = { data: { marks: {} }, addLog: vi.fn() }
     onSnapshotChange = vi.fn<() => void>()
     onFilesChange = vi.fn<() => void>()
-    service = new FileService(store as unknown as Store, { onSnapshotChange, onFilesChange, runningAgentNames: () => [] })
+    service = new FileService(store as unknown as Store, { onSnapshotChange, onFilesChange, runningAgents: () => [] })
   })
 
   afterEach(() => {
@@ -33,13 +33,13 @@ describe('FileService 도구 호출 추적', () => {
 
   it('Read 중에는 작업 중으로 표시되고, 종료해도 최소 표시 시간 뒤에 해제되며 수정 이력/로그는 남기지 않는다', () => {
     service.onToolStart(project, A, 'Read', { file_path: path.join(project, 'a.txt') }, 't1')
-    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'A' }])
+    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a' }])
     service.onToolEnd('t1', true)
-    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'A' }])
+    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a' }])
     vi.advanceTimersByTime(2000)
     expect(service.marks(project)['a.txt'].workers).toEqual([])
     expect(store.addLog).not.toHaveBeenCalled()
-    expect(store.data.marks[project]['a.txt']).toEqual({ lastWorks: [{ agentName: 'A', at: expect.any(Number) }] })
+    expect(store.data.marks[project]['a.txt']).toEqual({ lastWorks: [{ agentName: 'A', agentId: 'a', at: expect.any(Number) }] })
     expect(onFilesChange).not.toHaveBeenCalled()
   })
 
@@ -66,24 +66,24 @@ describe('FileService 도구 호출 추적', () => {
     service.onToolStart(project, A, 'Read', { file_path: 'a.txt' }, 't1')
     service.onToolStart(project, B, 'Read', { file_path: 'a.txt' }, 't2')
     service.onToolStart(project, A, 'Grep', { pattern: 'x', path: 'a.txt' }, 't3') // 같은 에이전트의 중복 호출
-    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'A' }, { agentName: 'B' }])
+    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a' }, { agentName: 'B', agentId: 'b' }])
     vi.advanceTimersByTime(2000)
     service.onToolEnd('t1', true)
-    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'B' }, { agentName: 'A' }])
+    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'B', agentId: 'b' }, { agentName: 'A', agentId: 'a' }])
     service.onToolEnd('t3', true)
-    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'B' }])
+    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'B', agentId: 'b' }])
   })
 
   it('에이전트 종료 시 그 에이전트의 표시만 정리된다', () => {
     service.onToolStart(project, A, 'Read', { file_path: 'a.txt' }, 't1')
     service.onToolStart(project, B, 'Read', { file_path: 'a.txt' }, 't2')
     service.clearAgent('a')
-    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'B' }])
+    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'B', agentId: 'b' }])
   })
 
   it('쓰기 도구는 종료 시 마지막 수정과 로그를 남긴다(기존 동작 유지)', () => {
     service.onToolStart(project, A, 'Write', { file_path: 'new.txt' }, 't1')
-    expect(service.marks(project)['new.txt'].workers).toEqual([{ agentName: 'A' }])
+    expect(service.marks(project)['new.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a' }])
     service.onToolEnd('t1', true)
     vi.advanceTimersByTime(2000)
     const mark = service.marks(project)['new.txt']
@@ -98,11 +98,11 @@ describe('FileService 도구 호출 추적', () => {
     vi.advanceTimersByTime(2000)
     let mark = service.marks(project)['a.txt']
     expect(mark.workers).toEqual([])
-    expect(mark.lasts).toEqual([{ agentName: 'A', at: expect.any(Number) }])
+    expect(mark.lasts).toEqual([{ agentName: 'A', agentId: 'a', at: expect.any(Number) }])
     service.onToolStart(project, B, 'Read', { file_path: 'a.txt' }, 't2')
     mark = service.marks(project)['a.txt']
-    expect(mark.workers).toEqual([{ agentName: 'B' }])
-    expect(mark.lasts).toEqual([{ agentName: 'A', at: expect.any(Number) }]) // 진행 중인 B만 제외
+    expect(mark.workers).toEqual([{ agentName: 'B', agentId: 'b' }])
+    expect(mark.lasts).toEqual([{ agentName: 'A', agentId: 'a', at: expect.any(Number) }]) // 진행 중인 B만 제외
     service.onToolStart(project, A, 'Read', { file_path: 'a.txt' }, 't3')
     expect(service.marks(project)['a.txt'].lasts).toEqual([])
   })
@@ -122,7 +122,7 @@ describe('FileService 도구 호출 추적', () => {
     service.onToolEnd('t3', true)
     vi.advanceTimersByTime(2000)
     expect(service.marks(project)['b.txt'].lasts.map((l) => l.agentName)).toEqual(['A'])
-    expect(store.data.marks[project]['a.txt']).toEqual({ lastWorks: [{ agentName: 'B', at: expect.any(Number) }] })
+    expect(store.data.marks[project]['a.txt']).toEqual({ lastWorks: [{ agentName: 'B', agentId: 'b', at: expect.any(Number) }] })
   })
 
   it('옛 lastWork 형식과 중복은 조회 시 정리된다', () => {
@@ -170,7 +170,7 @@ describe('FileService.readImage', () => {
     fs.writeFileSync(path.join(project, 'docs', 'p.png'), Buffer.from([1, 2, 3]))
     fs.writeFileSync(path.join(project, 'docs', 'n.txt'), 'x')
     fs.writeFileSync(path.join(outside, 'secret.png'), Buffer.from([9]))
-    service = new FileService({ data: { marks: {} } } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+    service = new FileService({ data: { marks: {} } } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [] })
   })
 
   afterEach(() => {
@@ -194,7 +194,7 @@ describe('FileService.readImage', () => {
 
 describe('FileService.readImageFile', () => {
   let dir: string
-  const service = new FileService({ data: { marks: {} } } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+  const service = new FileService({ data: { marks: {} } } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [] })
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-gen-'))
     fs.writeFileSync(path.join(dir, 'a.png'), Buffer.from([1, 2, 3]))
@@ -229,7 +229,7 @@ describe('FileService.resolveFileLinks', () => {
     fs.writeFileSync(path.join(project, 'docs', 'b.md'), '#')
     fs.writeFileSync(path.join(project, 'src', 'x.ts'), '')
     fs.writeFileSync(path.join(outside, 'secret.md'), 's')
-    service = new FileService({ data: { marks: {} } } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+    service = new FileService({ data: { marks: {} } } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [] })
   })
 
   afterEach(() => {
@@ -279,7 +279,7 @@ describe('FileService 감시기 변경의 행위자', () => {
     project = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-actor-'))
     store = { data: { marks: {} }, addLog: vi.fn() }
     // 실행 중인 에이전트가 없는 상태(이미 턴이 끝남)를 재현한다.
-    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [] })
     await service.startWatch(project)
   })
 
@@ -317,7 +317,7 @@ describe('FileService 서브에이전트 귀속', () => {
     vi.useFakeTimers()
     project = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-sub-'))
     store = { data: { marks: {} }, addLog: vi.fn() }
-    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => ['A'], subagentName: (_a, id) => names[id] })
+    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [{ agentName: 'A', agentId: 'a' }], subagentName: (_a, id) => names[id] })
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -326,13 +326,14 @@ describe('FileService 서브에이전트 귀속', () => {
 
   it('서브에이전트의 Write는 로그·마지막 수정자·작업 중 표시 모두 서브에이전트(부모 이름 함께)로 남는다', () => {
     service.onToolStart(project, A, 'Write', { file_path: 'x.txt', content: 'x' }, 't1', 's1')
-    expect(service.marks(project)['x.txt'].workers).toEqual([{ agentName: 'A', sub: 'Explore' }])
+    expect(service.marks(project)['x.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a', sub: 'Explore' }])
     service.onToolEnd('t1', true)
-    expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ kind: 'file_created', agentName: 'A', sub: 'Explore' }))
+    expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ kind: 'file_created', agentName: 'A', agentId: 'a', sub: 'Explore' }))
     const mark = store.data.marks[project]['x.txt']
     expect(mark.lastBy).toBe('A')
     expect(mark.lastSub).toBe('Explore')
-    expect(mark.lastWorks).toEqual([{ agentName: 'A', sub: 'Explore', at: expect.any(Number) }])
+    expect(mark.lastById).toBe('a')
+    expect(mark.lastWorks).toEqual([{ agentName: 'A', agentId: 'a', sub: 'Explore', at: expect.any(Number) }])
   })
 
   it('에이전트가 직접 한 일은 sub 없이 기록되고, 같은 이름의 서브와 마지막 작업이 따로 유지된다', () => {
@@ -342,9 +343,9 @@ describe('FileService 서브에이전트 귀속', () => {
     service.onToolEnd('t2', true)
     vi.advanceTimersByTime(2000)
     const marks = service.marks(project)
-    expect(marks['a.txt'].lasts).toEqual([{ agentName: 'A', at: expect.any(Number) }])
+    expect(marks['a.txt'].lasts).toEqual([{ agentName: 'A', agentId: 'a', at: expect.any(Number) }])
     expect(marks['a.txt'].lastSub).toBeUndefined()
-    expect(marks['b.txt'].lasts).toEqual([{ agentName: 'A', sub: 'Explore', at: expect.any(Number) }])
+    expect(marks['b.txt'].lasts).toEqual([{ agentName: 'A', agentId: 'a', sub: 'Explore', at: expect.any(Number) }])
     expect(store.addLog.mock.calls[0][1]).not.toHaveProperty('sub')
   })
 
@@ -352,9 +353,9 @@ describe('FileService 서브에이전트 귀속', () => {
     names.s3 = 'A'
     service.onToolStart(project, A, 'Write', { file_path: 'a.txt', content: 'x' }, 't1', 's3')
     service.onToolStart(project, A, 'Write', { file_path: 'a.txt', content: 'x' }, 't2')
-    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'A', sub: 'A' }, { agentName: 'A' }])
+    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a', sub: 'A' }, { agentName: 'A', agentId: 'a' }])
     service.onToolStart(project, A, 'Write', { file_path: 'c.txt', content: 'x' }, 't3', 'gone')
-    expect(service.marks(project)['c.txt'].workers).toEqual([{ agentName: 'A', sub: '서브에이전트' }])
+    expect(service.marks(project)['c.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a', sub: '서브에이전트' }])
   })
 
   it('감시기: 에이전트가 서브를 기다리는 중 Bash로 서브가 바꾼 파일은 서브 이름으로 기록된다', async () => {
@@ -364,24 +365,24 @@ describe('FileService 서브에이전트 귀속', () => {
     fs.writeFileSync(path.join(project, 'out.txt'), 'x')
     await new Promise((r) => setTimeout(r, 1200))
     service.stopWatch()
-    expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ kind: 'file_created', agentName: 'A', sub: 'Explore' }))
+    expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ kind: 'file_created', agentName: 'A', agentId: 'a', sub: 'Explore' }))
   })
 
   it('깊이 0/1/2 귀속: 훅 호출은 각자 이름으로, 서브가 서브를 기다리는 중 Bash로 바뀐 파일은 가장 안쪽 서브 이름으로 기록된다', async () => {
     vi.useRealTimers()
     names.s4 = 'Plan' // s1(Explore)이 띄운 깊이 2 서브
-    const subs = [{ agentName: 'A', sub: 'Explore' }, { agentName: 'A', sub: 'Plan' }]
-    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => ['A'], runningSubagents: () => subs, subagentName: (_a, id) => names[id] })
+    const subs = [{ agentName: 'A', agentId: 'a', sub: 'Explore' }, { agentName: 'A', agentId: 'a', sub: 'Plan' }]
+    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [{ agentName: 'A', agentId: 'a' }], runningSubagents: () => subs, subagentName: (_a, id) => names[id] })
     service.onToolStart(project, A, 'Write', { file_path: 'd0.txt', content: 'x' }, 'w0')
     service.onToolStart(project, A, 'Write', { file_path: 'd1.txt', content: 'x' }, 'w1', 's1')
     service.onToolStart(project, A, 'Write', { file_path: 'd2.txt', content: 'x' }, 'w2', 's4')
     const marks = service.marks(project)
-    expect(marks['d0.txt'].workers).toEqual([{ agentName: 'A' }])
-    expect(marks['d1.txt'].workers).toEqual([{ agentName: 'A', sub: 'Explore' }])
-    expect(marks['d2.txt'].workers).toEqual([{ agentName: 'A', sub: 'Plan' }])
+    expect(marks['d0.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a' }])
+    expect(marks['d1.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a', sub: 'Explore' }])
+    expect(marks['d2.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a', sub: 'Plan' }])
     for (const t of ['w0', 'w1', 'w2']) service.onToolEnd(t, true)
     store.addLog.mockClear()
-    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => ['A'], runningSubagents: () => subs, subagentName: (_a, id) => names[id] }) // 최근 호출 기록 초기화
+    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [{ agentName: 'A', agentId: 'a' }], runningSubagents: () => subs, subagentName: (_a, id) => names[id] }) // 최근 호출 기록 초기화
     await service.startWatch(project)
     service.onToolStart(project, A, 'Agent', { prompt: 'x' }, 'ta') // 깊이 1이 깊이 2를 띄움
     service.onToolStart(project, A, 'Bash', { command: 'echo' }, 'b2', 's4') // 깊이 2만 도구 사용, 깊이 1은 기다리는 중
@@ -395,8 +396,8 @@ describe('FileService 서브에이전트 귀속', () => {
 
   it('알 수 없음 회귀: 부모의 Agent 도구 호출(시작·종료)이 최근 호출로 잡혀도 서브가 한 변경은 서브 이름으로 기록된다', async () => {
     vi.useRealTimers()
-    const subs = [{ agentName: 'A', sub: 'Explore' }]
-    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => ['A'], runningSubagents: () => subs, subagentName: (_a, id) => names[id] })
+    const subs = [{ agentName: 'A', agentId: 'a', sub: 'Explore' }]
+    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [{ agentName: 'A', agentId: 'a' }], runningSubagents: () => subs, subagentName: (_a, id) => names[id] })
     await service.startWatch(project)
     service.onToolStart(project, A, 'Agent', { prompt: 'x' }, 'ta') // 서브 시작 직후
     service.onToolStart(project, A, 'Bash', { command: 'echo' }, 't1', 's1')
@@ -412,6 +413,31 @@ describe('FileService 서브에이전트 귀속', () => {
     expect(created.length).toBeGreaterThanOrEqual(2)
   })
 
+  it('감시기: 도구 호출 없이 바뀐 파일도 실행 중인 에이전트의 id로 로그·마지막 수정자·마지막 작업에 남는다', async () => {
+    vi.useRealTimers()
+    await service.startWatch(project)
+    fs.writeFileSync(path.join(project, 'bg.txt'), 'x')
+    await new Promise((r) => setTimeout(r, 1200))
+    service.stopWatch()
+    expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ agentName: 'A', agentId: 'a' }))
+    const mark = service.marks(project)['bg.txt']
+    expect(mark.lastById).toBe('a')
+    expect(mark.lasts).toEqual([{ agentName: 'A', agentId: 'a', at: expect.any(Number) }])
+  })
+
+  it('이름이 같은 두 에이전트는 작업 중·마지막 작업이 따로 남고, 같은 이름의 id 없는 옛 작업 위치는 새 작업이 정리한다', () => {
+    store.data.marks[project] = { 'old.txt': { lastWorks: [{ agentName: 'A', at: 1 }] } }
+    const twin = { id: 'b', name: 'A' }
+    service.onToolStart(project, A, 'Write', { file_path: 'a.txt', content: 'x' }, 't1')
+    service.onToolStart(project, twin, 'Write', { file_path: 'a.txt', content: 'x' }, 't2')
+    expect(service.marks(project)['a.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a' }, { agentName: 'A', agentId: 'b' }])
+    expect(store.data.marks[project]['old.txt']).toBeUndefined()
+    service.onToolEnd('t1', true)
+    service.onToolEnd('t2', true)
+    vi.advanceTimersByTime(2000)
+    expect(service.marks(project)['a.txt'].lasts.map((l) => l.agentId)).toEqual(['a', 'b'])
+  })
+
   it('예전 기록(sub 없는 lastWorks·lastBy)은 그대로 읽힌다', () => {
     store.data.marks[project] = { 'old.txt': { lastBy: 'A', lastAt: 1, lastWorks: [{ agentName: 'A', at: 1 }] } }
     const m = service.marks(project)['old.txt']
@@ -424,7 +450,7 @@ describe('FileService 서브에이전트 귀속', () => {
 describe('FileService.readChatImage', () => {
   let project: string
   let outside: string
-  const service = new FileService({ data: { marks: {} } } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+  const service = new FileService({ data: { marks: {} } } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [] })
   beforeEach(() => {
     project = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-chat-'))
     outside = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-chatout-'))
@@ -504,7 +530,7 @@ describe('FileService 폴더 변경 감시', () => {
     fs.writeFileSync(p('full', 'b.txt'), 'x')
     store = { data: { marks: {} }, addLog: vi.fn() }
     onFilesChange = vi.fn()
-    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange, runningAgentNames: () => ['A'] })
+    service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange, runningAgents: () => [{ agentName: 'A', agentId: 'a' }] })
   })
   afterEach(() => {
     service.stopWatch()
@@ -568,7 +594,7 @@ describe('FileService 폴더 변경 감시', () => {
     await service.startWatch(project)
     service.onToolStart(project, { id: 'a', name: 'A' }, 'Bash', { command: 'mkdir newd && rm -r empty && rm a.txt' }, 't1')
     expect(Object.keys(service.marks(project)).sort()).toEqual(['empty', 'newd'])
-    expect(service.marks(project).newd.workers).toEqual([{ agentName: 'A' }])
+    expect(service.marks(project).newd.workers).toEqual([{ agentName: 'A', agentId: 'a' }])
     fs.mkdirSync(p('newd'))
     fs.rmdirSync(p('empty'))
     service.onToolEnd('t1', true)
@@ -591,7 +617,7 @@ describe('FileService.fileSize', () => {
     fs.writeFileSync(path.join(project, 'src', 'a.txt'), '한글') // UTF-8 6바이트
     fs.writeFileSync(path.join(project, 'empty.bin'), '')
     fs.writeFileSync(path.join(outside, 'o.txt'), 'O')
-    service = new FileService({ data: { marks: {} }, addLog: vi.fn() } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+    service = new FileService({ data: { marks: {} }, addLog: vi.fn() } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [] })
   })
   afterEach(() => {
     fs.rmSync(project, { recursive: true, force: true })

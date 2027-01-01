@@ -255,6 +255,8 @@ export interface ActivityEntry {
   text: string
   /** 최상위 에이전트 이름(서브에이전트가 한 일도 그 부모 에이전트 이름) */
   agentName: string
+  /** 그 에이전트의 id(이름은 겹칠 수 있다). 사용자·외부·알 수 없음과 예전 기록은 없음 */
+  agentId?: string
   /** 기록 당시 그 에이전트의 제공자(에이전트가 지워져도 아이콘이 남도록). 예전 기록·사용자가 한 일은 없음 */
   provider?: Provider
   /** 서브에이전트가 한 일이면 그 서브에이전트 이름. 예전 기록·에이전트가 직접 한 일은 없음 */
@@ -264,6 +266,8 @@ export interface ActivityEntry {
 /** 작업 주체: 에이전트, 또는 그 에이전트의 서브에이전트(sub) */
 export interface Actor {
   agentName: string
+  /** 에이전트 id. 사용자·외부·알 수 없음과 예전 기록은 없음 */
+  agentId?: string
   sub?: string
 }
 
@@ -281,6 +285,8 @@ export interface FileMark {
   /** 지금 이 파일을 작업 중인 에이전트(서브에이전트) */
   workers: Actor[]
   lastBy?: string
+  /** lastBy 에이전트의 id */
+  lastById?: string
   /** lastBy가 에이전트이고 그 서브에이전트가 마지막으로 수정했으면 서브에이전트 이름 */
   lastSub?: string
   lastAt?: number

@@ -71,7 +71,8 @@ export class LimitHandler {
     this.d.state.store.addLog(loc.project, {
       kind: 'limit_reached',
       text: `사용량 한도 도달: ${accountLabel(account)} (초기화 예정 ${new Date(until).toLocaleString()})`,
-      agentName: loc.agent.name
+      agentName: loc.agent.name,
+      agentId: loc.agent.id
     })
     this.sweepResets() // 다음 초기화 시각에 맞춰 타이머 설정
     this.d.notify.snapshot()
@@ -121,7 +122,7 @@ export class LimitHandler {
   private switchAccount(loc: Located, accounts: AccountService, from: Account, to: Account): void {
     if (accounts.active()?.id === to.id) return
     accounts.setActive(to.id) // 대화 기록은 세션을 새로 열 때 prepareTranscript가 옮긴다
-    this.d.state.store.addLog(loc.project, { kind: 'account_switch', text: `계정 전환: ${accountLabel(from)} → ${accountLabel(to)}`, agentName: loc.agent.name })
+    this.d.state.store.addLog(loc.project, { kind: 'account_switch', text: `계정 전환: ${accountLabel(from)} → ${accountLabel(to)}`, agentName: loc.agent.name, agentId: loc.agent.id })
     this.d.notify.snapshot()
   }
 

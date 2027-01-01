@@ -1,4 +1,4 @@
-import { isAgentActor } from '../../core/actor'
+import { actorOf, isAgentActor } from '../../core/actor'
 import type { Actor, ActivityKind } from '../../shared/types'
 import { setLastWork } from '../marks'
 import type { Store } from '../store'
@@ -18,8 +18,8 @@ export interface FileServiceHooks {
   onSnapshotChange(): void
   /** 디렉토리 구조가 바뀌었을 수 있음 */
   onFilesChange(): void
-  /** 해당 프로젝트에서 실행 중인 에이전트 이름들(감시기 변경의 주체 추정용) */
-  runningAgentNames(project: string): string[]
+  /** 해당 프로젝트에서 실행 중인 에이전트들(감시기 변경의 주체 추정용) */
+  runningAgents(project: string): Actor[]
   /** 해당 프로젝트에서 실행 중인 서브에이전트들(감시기 변경의 주체 추정용). 없으면 서브 단위 추정은 도구 호출 기록만 쓴다 */
   runningSubagents?(project: string): Actor[]
   /** 에이전트(agentId)의 서브에이전트(subId) 표시 이름. 모르면 undefined */
@@ -71,6 +71,8 @@ export class ChangeLog {
       if (kind === 'folder_removed') this.dropMarksUnder(project, rel)
     } else {
       const rec = { ...this.store.data.marks[project]?.[rel], lastBy: actor.agentName, lastAt: Date.now() }
+      if (actor.agentId === undefined) delete rec.lastById
+      else rec.lastById = actor.agentId
       if (actor.sub === undefined) delete rec.lastSub
       else rec.lastSub = actor.sub
       ;(this.store.data.marks[project] ??= {})[rel] = rec
@@ -78,7 +80,7 @@ export class ChangeLog {
       if (isAgentActor(actor.agentName)) setLastWork(this.store.data.marks[project], rel, actor, Date.now())
     }
     const label = LOG_TEXT[kind as keyof typeof LOG_TEXT]
-    this.store.addLog(project, { kind, text: `${label}: ${rel}`, agentName: actor.agentName, ...(actor.sub === undefined ? {} : { sub: actor.sub }) })
+    this.store.addLog(project, { kind, text: `${label}: ${rel}`, ...actorOf(actor) })
     this.hooks.onSnapshotChange()
   }
 

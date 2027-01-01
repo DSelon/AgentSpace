@@ -27,7 +27,7 @@ describe('FileService 파일 디렉토리 편집', () => {
     service = new FileService(store as unknown as Store, {
       onSnapshotChange: () => {},
       onFilesChange: () => {},
-      runningAgentNames: () => [],
+      runningAgents: () => [],
       trashItem: async (abs) => {
         trashed.push(abs)
         fs.rmSync(abs, { recursive: true })
@@ -107,7 +107,7 @@ describe('FileService 파일 디렉토리 편집', () => {
     expect(fs.existsSync(p('dir'))).toBe(false)
     expect(logs).toContain('폴더 제거: dir')
     expect(logs.filter((l) => l.includes('c.md'))).toEqual([])
-    const bare = new FileService({ data: { marks: {} }, addLog: () => {} } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: () => [] })
+    const bare = new FileService({ data: { marks: {} }, addLog: () => {} } as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [] })
     await expect(bare.deleteEntry(project, 'src', false)).rejects.toThrow('휴지통')
     expect(fs.existsSync(p('src', 'b.ts'))).toBe(true)
   })

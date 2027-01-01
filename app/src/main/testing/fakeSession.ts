@@ -20,13 +20,13 @@ interface FakeSessionOptions {
   agent?: { id?: string; name?: string }
   /** store.data에 합칠 내용(marks, logs 등) */
   data?: Record<string, unknown>
-  /** 실제 FileService 등을 쓸 때. running은 mgr.runningNames */
-  files?: (running: (project: string) => string[], store: Store, subs: { runningSubagents(project: string): Actor[]; subagentName(agentId: string, subId: string): string | undefined }) => FileService
+  /** 실제 FileService 등을 쓸 때. running은 mgr.runningAgents */
+  files?: (running: (project: string) => Actor[], store: Store, subs: { runningSubagents(project: string): Actor[]; subagentName(agentId: string, subId: string): string | undefined }) => FileService
 }
 
 /**
  * 에이전트 1개짜리 AgentManager와 가짜 store·emitter·상시 프로세스. run(steps)은 가짜 Query 스트림으로 출력 처리(pump)를 끝까지 돌린다.
- * 관찰은 공개 API(mgr.items·metas·runningNames 등)와 가짜 store(addItem 등)·emitter(snapshot/push) 호출 기록으로 한다.
+ * 관찰은 공개 API(mgr.items·metas·runningAgents 등)와 가짜 store(addItem 등)·emitter(snapshot/push) 호출 기록으로 한다.
  */
 export function fakeSession(opts: FakeSessionOptions = {}) {
   const project = opts.project ?? 'p'
@@ -56,7 +56,7 @@ export function fakeSession(opts: FakeSessionOptions = {}) {
   }
   const notify = { snapshot: vi.fn(), push: vi.fn<(e: PushEvent) => void>() }
   const ref: { mgr?: AgentManager } = {}
-  const files = opts.files ? opts.files((p) => ref.mgr?.runningNames(p) ?? [], store as unknown as Store, { runningSubagents: (p) => ref.mgr?.runningSubagents(p) ?? [], subagentName: (a, s) => ref.mgr?.subagentName(a, s) }) : { clearAgent: vi.fn() }
+  const files = opts.files ? opts.files((p) => ref.mgr?.runningAgents(p) ?? [], store as unknown as Store, { runningSubagents: (p) => ref.mgr?.runningSubagents(p) ?? [], subagentName: (a, s) => ref.mgr?.subagentName(a, s) }) : { clearAgent: vi.fn() }
   const mgr = (ref.mgr = new AgentManager(store as unknown as Store, { active: () => account } as never, files as never, notify))
   const inner = mgr['runner'] as unknown as Inner
   /** 사용자 메시지 입력 스트림(beginTurn이 push) */

@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { actorKey } from '../../core/actor'
+import { actorKey, actorOf, sameActor } from '../../core/actor'
 import { extractBashFolderTargets, extractToolTarget } from '../../core/fileTools'
 import type { Actor, FileMark } from '../../shared/types'
 import { normalizeMarks, setLastWork } from '../marks'
@@ -31,7 +31,7 @@ interface PendingTool {
 }
 
 function pendingActor(p: PendingTool): Actor {
-  return p.sub === undefined ? { agentName: p.agentName } : { agentName: p.agentName, sub: p.sub }
+  return actorOf(p)
 }
 
 /** 에이전트 도구 호출로 파일별 '작업 중'·'마지막 작업' 표시를 만들고, 쓰기 도구가 바꾼 파일을 기록한다 */
@@ -54,15 +54,15 @@ export class FileToolTracker {
     const records = this.store.data.marks[project]
     if (records) normalizeMarks(records)
     for (const [rel, m] of Object.entries(records ?? {})) {
-      result[rel] = { workers: [], lastBy: m.lastBy, lastSub: m.lastSub, lastAt: m.lastAt, lasts: [...(m.lastWorks ?? [])] }
+      result[rel] = { workers: [], lastBy: m.lastBy, lastById: m.lastById, lastSub: m.lastSub, lastAt: m.lastAt, lasts: [...(m.lastWorks ?? [])] }
     }
     for (const p of this.pending.values()) {
       if (p.project !== project) continue
       const mark = (result[p.rel] ??= { workers: [], lasts: [] })
       const actor = pendingActor(p)
-      if (!mark.workers.some((w) => actorKey(w) === actorKey(actor))) mark.workers.push(actor)
+      if (!mark.workers.some((w) => sameActor(w, actor))) mark.workers.push(actor)
     }
-    for (const mark of Object.values(result)) mark.lasts = mark.lasts.filter((l) => !mark.workers.some((w) => actorKey(w) === actorKey(l)))
+    for (const mark of Object.values(result)) mark.lasts = mark.lasts.filter((l) => !mark.workers.some((w) => sameActor(w, l)))
     return result
   }
 
@@ -81,7 +81,7 @@ export class FileToolTracker {
   /** subId: 서브에이전트 안의 호출이면 그 서브에이전트 id(훅 입력의 agent_id) */
   onToolStart(project: string, agent: { id: string; name: string }, toolName: string, toolInput: unknown, toolUseId: string, subId?: string): void {
     const sub = subId ? (this.hooks.subagentName?.(agent.id, subId) ?? '서브에이전트') : undefined
-    const actor: Actor = sub === undefined ? { agentName: agent.name } : { agentName: agent.name, sub }
+    const actor = actorOf({ agentName: agent.name, agentId: agent.id, sub })
     if (!isSubagentLaunch(toolName)) {
       // 서브에이전트를 띄운 호출은 부모가 직접 작업한 것이 아니다. 최근 호출로 잡으면 서브가 한 변경이 '알 수 없음'이 된다
       this.callers.set(toolUseId, { project, actor })

@@ -103,3 +103,48 @@ describe('Codex 세션 기록 옮기기(계정 전환)', () => {
     expect(transferCodexSession('nope', from, to)).toBe(false)
   })
 })
+
+describe('Store: id 없는 예전 작업 기록', () => {
+  it('그 이름의 에이전트가 하나일 때만(로그는 제공자도 맞을 때만) id를 채운다', () => {
+    const file = path.join(tmp(), 'state.json')
+    const agent = (id: string, name: string, provider?: string) => ({ id, name, provider, items: [] })
+    const log = (id: string, agentName: string, provider?: string) => ({ id, ts: 1, kind: 'file_created', text: '', agentName, provider })
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        projects: ['p'],
+        agents: { p: [agent('u', '혼자', 'codex'), agent('t1', '둘'), agent('t2', '둘'), agent('x', '사용자')], q: [agent('q', '둘')] },
+        logs: { p: [log('1', '혼자'), log('2', '혼자', 'codex'), log('3', '혼자', 'claude'), log('4', '둘'), log('5', '지운'), log('6', '사용자')] },
+        marks: {
+          p: {
+            'a.txt': { lastBy: '혼자', lastAt: 1, lastWorks: [{ agentName: '혼자', at: 1 }, { agentName: '둘', at: 2 }] },
+            'b.txt': { lastBy: '둘', lastAt: 1, lastWork: { agentName: '혼자', at: 5 } }
+          }
+        }
+      })
+    )
+    const store = new Store(file)
+    expect(store.data.logs.p.map((l) => l.agentId)).toEqual(['u', 'u', undefined, undefined, undefined, undefined])
+    const { 'a.txt': a, 'b.txt': b } = store.data.marks.p
+    expect(a.lastById).toBe('u')
+    expect(a.lastWorks).toEqual([{ agentName: '둘', at: 2 }])
+    expect(b.lastById).toBeUndefined()
+    expect(b.lastWorks).toEqual([{ agentName: '혼자', agentId: 'u', at: 5 }])
+  })
+
+  it('새 로그의 제공자는 이름이 아니라 id로 찾는다', () => {
+    const store = new Store(path.join(tmp(), 'state.json'))
+    store.agentsOf('p').push({ id: 't1', name: '둘', provider: 'claude', items: [] }, { id: 't2', name: '둘', provider: 'codex', items: [] })
+    store.addLog('p', { kind: 'limit_reached', text: '', agentName: '둘', agentId: 't2' })
+    expect(store.data.logs.p[0].provider).toBe('codex')
+  })
+})
+
+describe('Store: 에이전트 이름과 겹치는 사용자 기록', () => {
+  it('id 없는 사용자 로그에는 같은 이름 에이전트의 제공자를 붙이지 않는다', () => {
+    const store = new Store(path.join(tmp(), 'state.json'))
+    store.agentsOf('p').push({ id: 'u', name: '사용자', provider: 'codex', items: [] })
+    store.addLog('p', { kind: 'account_switch', text: '', agentName: '사용자' })
+    expect(store.data.logs.p[0].provider).toBeUndefined()
+  })
+})

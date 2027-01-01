@@ -12,16 +12,17 @@
 /* 작은 배지 글자는 11px: 1x에서 맑은 고딕이 9·10px이면 글자마다 위아래가 1px씩 다르게 맞춰져 두 글자 높이가 어긋난다 */
 .agent.sub .agent-avatar, .chat-head .agent-avatar, .worker-avatar, .log-agent .ini, .detail-meta .ini, .filter-opt .ini { font-size: 11px; }
 
-.log-agent .ini, .detail-meta .ini, .filter-opt .ini { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; min-width: 24px; height: 24px; padding: 0; overflow: hidden; letter-spacing: -0.5px; box-sizing: border-box; border-radius: 50%; font-weight: 600; color: var(--ini-fg, var(--accent)); background: var(--ini-bg, var(--accent-tint)); }
-.worker-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; min-width: 24px; height: 24px; padding: 0; box-sizing: border-box; border-radius: 50%; overflow: hidden; background: var(--accent-tint); color: var(--accent); }
+.log-agent .ini, .detail-meta .ini, .filter-opt .ini { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; min-width: 24px; height: 24px; padding: 0; overflow: hidden; letter-spacing: -0.5px; box-sizing: border-box; border-radius: 50%; font-weight: 600; color: var(--ini-fg, var(--muted)); background: linear-gradient(var(--ini-bg, transparent), var(--ini-bg, transparent)), var(--panel2); } /* 반투명 색은 목록 배지와 같은 바탕(--panel2) 위에 그린다 */
+.worker-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; min-width: 24px; height: 24px; padding: 0; box-sizing: border-box; border-radius: 50%; overflow: hidden; background: var(--panel2); color: var(--muted); }
 .worker-avatar { font-weight: 600; }
-.worker-avatar.last { opacity: 0.85; }
+.worker-avatar.last .ini { opacity: 0.85; } /* 칸 전체를 옅게 하면 겹친 뒤 글자가 비친다 */
 .worker-avatar.working { animation: think-pulse 1s ease-in-out infinite; }
-.worker-avatar.solid { background: var(--accent-tint); }
+.worker-avatar.solid.user { background: var(--accent-tint); color: var(--accent); }
 .worker-avatar.solid.gone { background: var(--hover); color: var(--faint); }
+.worker-avatar.solid.sub-gone { opacity: 0.7; }
 /* 한 파일·폴더에 여러 에이전트: 원형 초상화를 왼쪽으로 일부 겹쳐 쌓는다(겹침 폭은 --stack-overlap) */
 .avatar-stack { --stack-overlap: 13px; display: inline-flex; align-items: center; padding: 1px 0; }
-.avatar-stack .worker-avatar { position: relative; box-shadow: 0 0 0 1.5px var(--bg); background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--panel); } /* 겹친 칸의 글자가 비치지 않게 불투명 바탕 */
+.avatar-stack .worker-avatar { position: relative; box-shadow: 0 0 0 1.5px var(--bg); } /* 겹친 칸은 .worker-avatar의 불투명 바탕이 뒤 글자를 가린다 */
 .avatar-stack .worker-avatar + .worker-avatar { margin-left: calc(-1 * var(--stack-overlap)); }
 .avatar-stack .worker-avatar:nth-child(1) { z-index: 1; }
 .avatar-stack .worker-avatar:nth-child(2) { z-index: 2; }

@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type AgentMeta, type Snapshot } from '../../shared/types'
 import { DialogProvider } from './Dialogs'
-import { AvatarColorContext, type AvatarColors } from './Initials'
+import { AvatarColorContext } from './Initials'
 import { LeftPanel } from './LeftPanel'
 
 const originalWindow = globalThis.window
@@ -37,14 +37,13 @@ function makeSnap(agents: AgentMeta[], over: Partial<Snapshot> = {}): Snapshot {
 
 function renderPanel(snap: Snapshot): string {
   globalThis.window = { api: {} } as never
-  const avatarColors: AvatarColors = new Map(snap.agents.map((a) => [a.name, { fg: a.avatarFg, bg: a.avatarBg, provider: a.provider }]))
   return renderToStaticMarkup(
     createElement(
       DialogProvider,
       null,
       createElement(
         AvatarColorContext.Provider,
-        { value: avatarColors },
+        { value: snap.agents },
         createElement(LeftPanel, { snap, selectedId: undefined, onSelect: () => undefined })
       )
     )

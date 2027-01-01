@@ -1,4 +1,4 @@
-import { actorKey } from '../core/actor'
+import { sameActor, sameAgent } from '../core/actor'
 import { AVATAR_COLORS, type Actor, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentStatus, type Provider, type SubagentMeta, type UsageInfo, type UsageWindow } from '../shared/types'
 import { agyShownUsage } from '../core/antigravityUsage'
 import { orderedUsage } from '../core/limits'
@@ -135,31 +135,56 @@ export function logText(entry: Pick<ActivityEntry, 'kind' | 'text'>): string {
   return entry.text.replace(/^(계정 전환|사용량 한도 (도달|초기화)):\s*/, '')
 }
 
+/** 초상화 색·아이콘을 찾는 데 필요한 에이전트 정보 */
+export type AvatarAgent = Pick<AgentMeta, 'id' | 'name' | 'provider' | 'avatarFg' | 'avatarBg'>
+
+/**
+ * 기록의 작업 주체(서브에이전트는 부모)에 해당하는 초상화 색과 제공자.
+ * id가 있으면 id로만 찾는다(목록에 없으면 삭제된 에이전트: 같은 이름의 다른 에이전트 것을 빌리지 않는다).
+ * id가 없으면 이름으로 찾되, 같은 이름의 에이전트들이 서로 다른 값은 알 수 없으므로 비운다.
+ */
+export function avatarLook(agents: AvatarAgent[], actor: Actor): { fg?: string; bg?: string; provider?: Provider } {
+  const found = agents.filter((a) => sameAgent({ agentName: a.name, agentId: a.id }, actor))
+  const first = found[0]
+  if (!first) return {}
+  const sameColors = found.every((a) => a.avatarFg === first.avatarFg && a.avatarBg === first.avatarBg)
+  return {
+    ...(sameColors ? { fg: first.avatarFg, bg: first.avatarBg } : {}),
+    ...(found.every((a) => a.provider === first.provider) ? { provider: first.provider } : {})
+  }
+}
+
 /** 로그 필터: 비어 있는 조건은 전체. from/to는 ms epoch(양 끝 포함) */
 export interface LogFilter {
   kinds: ActivityKind[]
-  agents: string[]
+  agents: Actor[]
   from?: number
   to?: number
 }
 
 export const EMPTY_LOG_FILTER: LogFilter = { kinds: [], agents: [] }
 
+/** 필터에서 고른 주체의 이름을 지금 이름으로(고른 뒤 이름이 바뀌었을 수 있다. id 없는 옛 로그는 이름으로 찾는다) */
+export function withCurrentNames(selected: Actor[], agents: { id: string; name: string }[]): Actor[] {
+  return selected.map((s) => ({ ...s, agentName: agents.find((a) => a.id === s.agentId)?.name ?? s.agentName }))
+}
+
 export function filterLogs(logs: ActivityEntry[], f: LogFilter): ActivityEntry[] {
   return logs.filter(
     (l) =>
       (f.kinds.length === 0 || f.kinds.includes(l.kind)) &&
-      (f.agents.length === 0 || f.agents.includes(actorKey(l))) &&
+      (f.agents.length === 0 || f.agents.some((a) => sameActor(a, l))) &&
       (f.from === undefined || l.ts >= f.from) &&
       (f.to === undefined || l.ts <= f.to)
   )
 }
 
 /** 에이전트 필터에 둘 선택지: 에이전트마다 그 아래에, 로그에 기록된 그 서브에이전트들(이미 끝났거나 지워진 서브도 기록 기준) */
-export function logActorOptions(agents: { name: string }[], logs: Pick<ActivityEntry, 'agentName' | 'sub'>[]): Actor[] {
+export function logActorOptions(agents: { id: string; name: string }[], logs: Pick<ActivityEntry, 'agentName' | 'agentId' | 'sub'>[]): Actor[] {
   return agents.flatMap((a) => {
-    const subs = [...new Set(logs.filter((l) => l.agentName === a.name && l.sub !== undefined).map((l) => l.sub!))]
-    return [{ agentName: a.name }, ...subs.map((sub) => ({ agentName: a.name, sub }))]
+    const self: Actor = { agentName: a.name, agentId: a.id }
+    const subs = [...new Set(logs.filter((l) => l.sub !== undefined && sameAgent(self, l)).map((l) => l.sub!))]
+    return [self, ...subs.map((sub) => ({ ...self, sub }))]
   })
 }
 

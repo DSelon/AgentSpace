@@ -1,3 +1,4 @@
+import { sameAgent } from '../../core/actor'
 import type { AgentStatus, ChatItem, Provider, PushEvent } from '../../shared/types'
 import type { AgentRecord, Store } from '../store'
 import type { Located } from './types'
@@ -96,19 +97,26 @@ export class AgentState {
   setName(agent: AgentRecord, name: string): void {
     if (agent.name === name) return
     const project = this.store.findAgent(agent.id)?.project
-    if (project) this.renameRecords(project, agent.name, name)
+    if (project) this.renameRecords(project, agent, name)
     agent.name = name
     this.saved()
   }
 
-  /** 이름은 문자열로 저장되므로, 이전 이름과 같은 작업 기록(marks, 로그)의 이름을 새 이름으로 바꾼다 */
-  private renameRecords(project: string, from: string, to: string): void {
+  /**
+   * 이름은 문자열로도 저장되므로, 그 에이전트의 작업 기록(marks, 로그) 이름을 새 이름으로 바꾼다.
+   * id 없는 예전 기록은 같은 이름의 에이전트가 더 없을 때만 그 에이전트의 것으로 본다.
+   */
+  private renameRecords(project: string, agent: AgentRecord, to: string): void {
+    const from = agent.name
+    const shared = this.store.agentsOf(project).some((a) => a.id !== agent.id && a.name === from)
+    const mine = (name: string | undefined, id: string | undefined): boolean =>
+      name !== undefined && (id !== undefined || !shared) && sameAgent({ agentName: from, agentId: agent.id }, { agentName: name, agentId: id })
     for (const m of Object.values(this.store.data.marks[project] ?? {})) {
-      if (m.lastBy === from) m.lastBy = to
-      for (const w of m.lastWorks ?? []) if (w.agentName === from) w.agentName = to
-      if (m.lastWork?.agentName === from) m.lastWork.agentName = to
+      if (mine(m.lastBy, m.lastById)) m.lastBy = to
+      for (const w of m.lastWorks ?? []) if (mine(w.agentName, w.agentId)) w.agentName = to
+      if (m.lastWork && mine(m.lastWork.agentName, m.lastWork.agentId)) m.lastWork.agentName = to
     }
-    for (const l of this.store.data.logs[project] ?? []) if (l.agentName === from) l.agentName = to
+    for (const l of this.store.data.logs[project] ?? []) if (mine(l.agentName, l.agentId)) l.agentName = to
   }
 
   /** 저장하고 화면에 알린다 */

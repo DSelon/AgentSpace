@@ -77,7 +77,7 @@ export class ProjectWatcher {
       stat = undefined
     }
     const suppressed = (r: string): boolean => this.changes.isSuppressed(r)
-    const actor = (): Actor => attributeActor(this.hooks.runningAgentNames(project), this.recentActors(project), this.hooks.runningSubagents?.(project))
+    const actor = (): Actor => attributeActor(this.hooks.runningAgents(project), this.recentActors(project), this.hooks.runningSubagents?.(project))
 
     if (stat) {
       // 새로 생긴 폴더(빈 폴더 포함)와 그 안에서 처음 보이는 상위 폴더들. 가장 위의 새 폴더 하나만 기록한다

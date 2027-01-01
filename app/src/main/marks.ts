@@ -1,4 +1,4 @@
-import { actorKey } from '../core/actor'
+import { actorKey, actorOf, sameActor } from '../core/actor'
 import type { Actor } from '../shared/types'
 import type { MarkRecord } from './store'
 
@@ -29,23 +29,22 @@ export function normalizeMarks(records: Record<string, MarkRecord>): void {
   }
   for (const { rel, w } of latest.values()) {
     const r = records[rel]
-    ;(r.lastWorks ??= []).push(w.sub === undefined ? { agentName: w.agentName, at: w.at } : { agentName: w.agentName, sub: w.sub, at: w.at })
+    ;(r.lastWorks ??= []).push({ ...actorOf(w), at: w.at })
   }
   for (const r of Object.values(records)) r.lastWorks?.sort((a, b) => a.at - b.at)
   for (const rel of Object.keys(records)) prune(records, rel)
 }
 
-/** 작업 주체의 마지막 작업 위치를 rel로 옮긴다(다른 파일의 같은 주체 기록은 제거) */
+/** 작업 주체의 마지막 작업 위치를 rel로 옮긴다(다른 파일의 같은 주체 기록은 제거. 같은 이름의 id 없는 예전 기록 포함) */
 export function setLastWork(records: Record<string, MarkRecord>, rel: string, actor: Actor, at: number): void {
-  const key = actorKey(actor)
   for (const other of Object.keys(records)) {
     if (other === rel) continue
     const r = records[other]
-    if (r.lastWorks) r.lastWorks = r.lastWorks.filter((w) => actorKey(w) !== key)
+    if (r.lastWorks) r.lastWorks = r.lastWorks.filter((w) => !sameActor(w, actor))
     prune(records, other)
   }
   const record = (records[rel] ??= {})
-  const list: LastWork[] = (record.lastWorks ?? []).filter((w) => actorKey(w) !== key)
-  list.push(actor.sub === undefined ? { agentName: actor.agentName, at } : { agentName: actor.agentName, sub: actor.sub, at })
+  const list: LastWork[] = (record.lastWorks ?? []).filter((w) => !sameActor(w, actor))
+  list.push({ ...actorOf(actor), at })
   record.lastWorks = list
 }

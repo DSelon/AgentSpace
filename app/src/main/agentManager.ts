@@ -179,13 +179,13 @@ export class AgentManager {
   }
 
   /** 감시기 변경의 주체 추정용: 턴이 실행 중이거나, 턴이 끝났어도 백그라운드 서브에이전트가 살아 있는 에이전트(백그라운드 셸만 있으면 아님) */
-  runningNames(project: string): string[] {
-    return this.store.agentsOf(project).filter((a) => this.runner.isWorking(a.id)).map((a) => a.name)
+  runningAgents(project: string): Actor[] {
+    return this.store.agentsOf(project).filter((a) => this.runner.isWorking(a.id)).map((a) => ({ agentName: a.name, agentId: a.id }))
   }
 
-  /** 감시기 변경의 주체 추정용: 지금 실행 중인 서브에이전트(부모 에이전트 이름과 함께) */
+  /** 감시기 변경의 주체 추정용: 지금 실행 중인 서브에이전트(부모 에이전트와 함께) */
   runningSubagents(project: string): Actor[] {
-    return this.store.agentsOf(project).flatMap((a) => this.subs.list(a.id).filter((s) => s.status === 'running').map((s) => ({ agentName: a.name, sub: promptSender(s, '서브에이전트') })))
+    return this.store.agentsOf(project).flatMap((a) => this.subs.list(a.id).filter((s) => s.status === 'running').map((s) => ({ agentName: a.name, agentId: a.id, sub: promptSender(s, '서브에이전트') })))
   }
 
   /** 서브에이전트 표시 이름(목록과 같은 규칙) */

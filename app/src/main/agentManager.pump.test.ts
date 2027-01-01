@@ -285,7 +285,7 @@ describe('pump: 프로세스 종료(스트림 끝)', () => {
   it('턴 도중 스트림이 끝나면 종료 안내·idle, running 서브는 stopped(대화는 남김), 대기 표시·백그라운드 목록을 비우고 세션을 지운다', async () => {
     const t = fakeSession()
     const seen: unknown[] = []
-    const look = () => void seen.push([meta(t).status, !!meta(t).awaiting, t.mgr.runningNames('p'), subs(t), t.alive()])
+    const look = () => void seen.push([meta(t).status, !!meta(t).awaiting, t.mgr.runningAgents('p').map((a) => a.agentName), subs(t), t.alive()])
     await t.run([...launchBg('tu1', 't1', 'planner', '계획해'), say('계획 중', 'tu1'), use('b1', 'Bash', { command: 'ls' }), () => t.awaiting.add('b1'), look])
     look()
     expect(seen).toEqual([
@@ -319,9 +319,9 @@ describe('pump: 프로세스 종료(스트림 끝)', () => {
 describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)', () => {
   it('메인 턴이 끝나도 살아 있는 백그라운드 서브는 작업 중이고 그 서브의 Write 작업 표시도 남는다. 서브가 끝나고 목록이 비면 정리한다', async () => {
     let service: FileService | undefined
-    const t = fakeSession({ files: (running, st, subs) => (service = new FileService(st, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: running, ...subs })) })
+    const t = fakeSession({ files: (running, st, subs) => (service = new FileService(st, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: running, ...subs })) })
     const seen: unknown[] = []
-    const look = () => void seen.push([meta(t).status, subs(t), service!.marks('p')['src/x.ts']?.workers, t.mgr.runningNames('p')])
+    const look = () => void seen.push([meta(t).status, subs(t), service!.marks('p')['src/x.ts']?.workers, t.mgr.runningAgents('p').map((a) => a.agentName)])
     const write = { file_path: 'src/x.ts', content: 'x' }
     await t.run([
       ...launchBg('tu1', 't1', 'worker', '구현해'),
@@ -336,8 +336,8 @@ describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)'
       look
     ])
     expect(seen).toEqual([
-      ['running', ['t1:running'], [{ agentName: 'A', sub: 'worker' }], ['A']],
-      ['idle', ['t1:running'], [{ agentName: 'A', sub: 'worker' }], ['A']],
+      ['running', ['t1:running'], [{ agentName: 'A', agentId: 'a', sub: 'worker' }], ['A']],
+      ['idle', ['t1:running'], [{ agentName: 'A', agentId: 'a', sub: 'worker' }], ['A']],
       ['idle', ['t1:completed'], [], []]
     ])
     expect(lines(t.mgr.items('t1'))).toEqual(['peer(A): 구현해', 'tool(Write)', 'tool(SendMessage)'])
@@ -346,7 +346,7 @@ describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)'
   it('새 메시지를 보내면 끝난 서브만 지우고, 아직 도는 백그라운드 서브는 목록·대화·연결을 유지해 이후 메시지도 그 서브 대화로 간다', async () => {
     const t = fakeSession()
     const seen: unknown[] = []
-    const look = () => void seen.push([meta(t).status, subs(t), lines(t.mgr.items('t1')), t.mgr.runningNames('p')])
+    const look = () => void seen.push([meta(t).status, subs(t), lines(t.mgr.items('t1')), t.mgr.runningAgents('p').map((a) => a.agentName)])
     await t.run([
       ...launchBg('tu1', 't1', 'worker', '구현해'),
       callAgent('tu2', 'planner', '계획해'), started('t2', 'tu2', 'planner'), notified('t2', 'tu2', 'completed'),
@@ -369,7 +369,7 @@ describe('pump: 백그라운드 서브·CLI 후속 턴의 작업 중 표시(R1)'
   it('백그라운드 서브가 끝난 뒤 CLI가 스스로 이어 가는 후속 턴은 메인 출력이 오면 작업 중, result가 오면 휴식 중', async () => {
     const t = fakeSession()
     const seen: unknown[] = []
-    const look = () => void seen.push([meta(t).status, t.mgr.runningNames('p')])
+    const look = () => void seen.push([meta(t).status, t.mgr.runningAgents('p').map((a) => a.agentName)])
     await t.run([
       ...launchBg('tu1', 't1', 'worker', '구현해'),
       ok,
@@ -554,7 +554,7 @@ describe('pump: 재개된 서브를 agent_id로 귀속(실제 SDK 채록 형식,
 
   it('B. 다시 연 뒤 재개된 서브가 띄운 하위 서브: 지시·대화·모델·보고가 각자 대화로 가고, 파일 작업은 하위 서브로 귀속된다', async () => {
     let service: FileService | undefined
-    const t = fakeSession({ files: (running, st, subs) => (service = new FileService(st, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: running, ...subs })) })
+    const t = fakeSession({ files: (running, st, subs) => (service = new FileService(st, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: running, ...subs })) })
     const write = { file_path: 'src/x.ts', content: 'x' }
     const seen: unknown[] = []
     await t.run([
@@ -570,7 +570,7 @@ describe('pump: 재개된 서브를 agent_id로 귀속(실제 SDK 채록 형식,
     expect(lines(t.mgr.items('tP'))).toEqual(['peer(A): 추가 계획', 'assistant: 워커에게 맡김', 'tool(Agent)', 'peer(worker): 구현 끝', 'assistant: 계획 끝'])
     expect(lines(t.mgr.items('tW'))).toEqual(['peer(planner): 구현해', 'tool(Write)'])
     expect(meta(t).subagents.map((s) => [s.id, s.parentId, s.model])).toEqual([['tP', undefined, SUB], ['tW', 'tP', SUB]])
-    expect(seen).toEqual([[{ agentName: 'A', sub: 'worker' }]])
+    expect(seen).toEqual([[{ agentName: 'A', agentId: 'a', sub: 'worker' }]])
     expect(lines(t.mgr.items('a'))).toEqual(['tool(SendMessage)', EXIT])
   })
 

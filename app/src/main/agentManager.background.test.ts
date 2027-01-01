@@ -17,7 +17,7 @@ describe('백그라운드 서브에이전트가 살아 있으면 실행 중으�
   it('턴이 끝나 idle이어도 백그라운드 서브에이전트가 있으면 runningNames에 포함, 빈 목록이 오면 제외. 표시 상태는 바꾸지 않는다', async () => {
     const { mgr, store, run } = fakeSession()
     const seen: [string[], string | undefined][] = []
-    const look = () => seen.push([mgr.runningNames('p'), store.runtime.get('a')?.status])
+    const look = () => seen.push([mgr.runningAgents('p').map((a) => a.agentName), store.runtime.get('a')?.status])
     await run([look, result, look, bg(sub('planner')), look, bg(sub('planner'), sub('worker')), look, bg(), look])
     expect(seen).toEqual([
       [['A'], 'running'],
@@ -31,7 +31,7 @@ describe('백그라운드 서브에이전트가 살아 있으면 실행 중으�
   it('백그라운드 셸만 살아 있으면 턴이 끝난 뒤 실행 중이 아니고, 서브에이전트가 섞이면 실행 중이다', async () => {
     const { mgr, store, run } = fakeSession()
     const seen: [string[], string | undefined][] = []
-    const look = () => seen.push([mgr.runningNames('p'), store.runtime.get('a')?.status])
+    const look = () => seen.push([mgr.runningAgents('p').map((a) => a.agentName), store.runtime.get('a')?.status])
     await run([result, bg(shell('npm run dev')), look, bg(shell('npm run dev'), sub('planner')), look, bg(shell('npm run dev')), look])
     expect(seen).toEqual([
       [[], 'idle'],
@@ -43,15 +43,15 @@ describe('백그라운드 서브에이전트가 살아 있으면 실행 중으�
   it('프로세스가 끝나면 남은 백그라운드 서브에이전트 목록을 비운다', async () => {
     const { mgr, run } = fakeSession()
     const seen: string[][] = []
-    await run([result, bg(sub('planner')), () => void seen.push(mgr.runningNames('p'))])
+    await run([result, bg(sub('planner')), () => void seen.push(mgr.runningAgents('p').map((a) => a.agentName))])
     expect(seen).toEqual([['A']])
-    expect(mgr.runningNames('p')).toEqual([])
+    expect(mgr.runningAgents('p').map((a) => a.agentName)).toEqual([])
   })
 
   it('세션을 닫으면(재시작·계정 전환·삭제) 목록을 비운다', async () => {
     const { mgr, run, closeSession } = fakeSession()
     const seen: string[][] = []
-    await run([result, bg(sub('planner')), () => { closeSession('a'); seen.push(mgr.runningNames('p')) }])
+    await run([result, bg(sub('planner')), () => { closeSession('a'); seen.push(mgr.runningAgents('p').map((a) => a.agentName)) }])
     expect(seen).toEqual([[]])
   })
 })
@@ -71,7 +71,7 @@ describe('감시기 변경의 행위자: 상위 턴이 끝난 뒤 백그라운�
   async function longBash(background: 'sub' | 'shell' | 'none'): Promise<string[]> {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentspace-bg-'))
     project = dir
-    const { store, run } = fakeSession({ project: dir, files: (running, st) => (service = new FileService(st, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgentNames: running })) })
+    const { store, run } = fakeSession({ project: dir, files: (running, st) => (service = new FileService(st, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: running })) })
     await service!.startWatch(dir)
     vi.useFakeTimers({ toFake: ['Date'] })
     await run([

@@ -24,7 +24,7 @@ const pushSnapshot = coalesce(() => push({ type: 'snapshot', snapshot: buildSnap
 const files: FileService = new FileService(store, {
   onSnapshotChange: pushSnapshot,
   onFilesChange: () => push({ type: 'files' }),
-  runningAgentNames: (project) => agents.runningNames(project),
+  runningAgents: (project) => agents.runningAgents(project),
   runningSubagents: (project) => agents.runningSubagents(project),
   subagentName: (agentId, subId) => agents.subagentName(agentId, subId),
   trashItem: (abs) => shell.trashItem(abs)
