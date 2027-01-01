@@ -322,10 +322,11 @@ export class SessionRunner {
       }
     } catch (e) {
       if (!handler.limit && !s.closing) {
-        this.state.item(loc, 'system', `오류: ${(e as Error).message}`)
+        if (!handler.flushError()) this.state.item(loc, 'system', `오류: ${(e as Error).message}`)
         this.state.setStatus(agent.id, 'error')
       }
     } finally {
+      if (!s.closing) handler.flushError() // 결과 없이 끝나도 실행 오류는 남긴다
       if (this.sessions.get(agent.id) === s) {
         this.backgroundAgents.delete(agent.id) // 닫은 경우는 close가 비웠고, 새 프로세스 것일 수 있다
         this.d.onStopped(agent.id) // 프로세스가 스스로 끝남

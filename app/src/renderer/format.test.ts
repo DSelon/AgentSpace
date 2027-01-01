@@ -36,6 +36,11 @@ describe('shownUsage', () => {
 describe('usageView', () => {
   const now = new Date(2026, 10, 15, 14, 0).getTime()
   const w = (o: Partial<UsageWindow>): UsageWindow => ({ status: 'allowed', updatedAt: now - 60_000, ...o })
+  it('조회 실패 뒤의 구간은 미확인으로 두고, 초기화 시각이 지났으면 0%로 보지 않고 비운다', () => {
+    expect(usageView(w({ utilizationPercent: 40, resetsAt: now + 3_600_000 }), now, now)).toMatchObject({ percent: '40%', unconfirmed: true, updated: expect.stringContaining('조회 실패') })
+    expect(usageView(w({ utilizationPercent: 91, resetsAt: now - 1 }), now, now)).toMatchObject({ percent: '', value: undefined, reset: '', unconfirmed: true })
+    expect(usageView(w({ utilizationPercent: 91, resetsAt: now - 1 }), now, now - 120_000)).toMatchObject({ percent: '0%' })
+  })
   it('값이 있으면 반올림한 사용률과 초기화 시각', () => {
     expect(usageView(w({ utilizationPercent: 37.6, resetsAt: now + 3_600_000 }), now)).toMatchObject({ percent: '38%', value: 38, reset: '15:00' })
   })

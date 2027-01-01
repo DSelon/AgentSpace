@@ -31,7 +31,8 @@ export type AgentEvent =
   | { kind: 'subName'; sub: string; description: string; type?: string; parentId?: string }
   /** 서브 안 메시지의 agent_id(그 서브의 task_id, 재개해도 같다)와 그 메시지의 parent_tool_use_id(sub). 같은 메시지의 다른 이벤트보다 먼저 낸다 */
   | { kind: 'subLink'; sub: string; agentId: string }
-  | { kind: 'assistantError'; error: string }
+  /** text: CLI가 만든 합성 메시지(model '<synthetic>')의 오류 안내. 답변이 아니라 결과 줄에서 한 번만 알린다(rate_limit 제외) */
+  | { kind: 'assistantError'; error: string; text?: string }
   | { kind: 'rateLimit'; info: RawRateLimit }
   | { kind: 'result'; ok: boolean; text: string; sessionId?: string }
   /** 최상위 assistant 메시지의 입력 토큰 합(input + cache_read + cache_creation) = 지금 컨텍스트가 차지하는 양 */
@@ -251,6 +252,10 @@ export function normalizeSdkMessage(msg: unknown): AgentEvent[] {
       const content = isObj(message) && Array.isArray(message.content) ? message.content : []
       const sub = subOf(msg)
       if (sub && isObj(message) && typeof message.model === 'string' && message.model) out.push({ kind: 'subModel', sub, model: message.model })
+      if (!sub && isObj(message) && message.model === '<synthetic>' && typeof msg.error === 'string' && msg.error !== 'rate_limit') {
+        out.push({ kind: 'assistantError', error: msg.error, text: resultText(content) })
+        break
+      }
       for (const block of content) {
         if (!isObj(block)) continue
         if (block.type === 'text' && typeof block.text === 'string' && block.text.trim() !== '') {

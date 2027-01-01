@@ -44,6 +44,13 @@
 .usage-group .meter-bar i { background: var(--prov); }
 .usage-group .meter.mid .meter-bar i { background: var(--warn); }
 .usage-group .meter.high .meter-bar i { background: var(--err); }
+/* 구독 만료는 오류색, 조회 실패(받은 구간 없음)는 경고색. 확인되지 않은 구간은 값과 막대를 흐리게 하고 경고 아이콘을 붙인다 */
+.meter.blocked { color: var(--err); font-size: 12px; font-weight: 600; min-height: 23px; box-sizing: border-box; }
+.meter.failed { color: var(--warn); font-size: 12px; font-weight: 600; min-height: 23px; box-sizing: border-box; }
+.meter.unconfirmed :is(.meter-bar, .meter-pct, .meter-reset), .usage-chip.unconfirmed :is(b, .chip-reset) { opacity: 0.45; }
+/* 경고 아이콘은 모서리에 겹쳐 칸 폭을 바꾸지 않는다 */
+.meter.unconfirmed, .usage-chip.unconfirmed { position: relative; }
+.usage-warn { position: absolute; top: -4px; right: -4px; color: var(--warn); }
 /* 창이 좁으면 먼저 초기화 시각 글자를, 더 좁으면 게이지 막대를 숨긴다(값은 툴팁에 남는다) */
 @media (max-width: 1620px) {
   .usage-group .meter-reset { display: none; }

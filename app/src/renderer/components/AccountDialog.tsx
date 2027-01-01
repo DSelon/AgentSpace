@@ -2,21 +2,32 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { stripIpcError } from '../../core/ipcError'
 import { PROVIDER_LABEL } from '../../shared/providers'
 import type { Account, Provider, Snapshot } from '../../shared/types'
-import { accountLabel, levelClass, shownUsage, usageView } from '../format'
+import { accountLabel, blockedTitle, failedTitle, levelClass, shownUsage, usageView } from '../format'
 import { Modal } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
 import { UsageLabel } from './UsageLabel'
 
 const UsageChips = ({ provider, account, now }: { provider: Provider; account: Account; now: number }) => {
+  const { subscriptionBlockedAt: blocked, usageFailedAt: failed } = account
   const windows = shownUsage(provider, account.usage)
   const labels = windows.map((w) => w.label)
+  if (blocked !== undefined || (windows.length === 0 && failed !== undefined)) {
+    return (
+      <span className="account-usage">
+        <span className={`usage-chip ${blocked !== undefined ? 'blocked' : 'failed'}`} title={blocked !== undefined ? blockedTitle(blocked) : failedTitle(failed!)}>
+          <Icon name="alert" size={12} />{blocked !== undefined ? '구독 만료' : '조회 실패'}
+        </span>
+      </span>
+    )
+  }
   return (
     <span className="account-usage">
       {windows.map(({ key, label, window }) => {
-        const v = usageView(window, now)
+        const v = usageView(window, now, failed)
         return (
-          <span key={key} className={`usage-chip${levelClass(v.value)}`} title={`${label} · ${v.updated}`}>
+          <span key={key} className={`usage-chip${levelClass(v.value)}${v.unconfirmed ? ' unconfirmed' : ''}`} title={`${label} · ${v.updated}`}>
             <UsageLabel label={label} all={labels} className="chip-label" /><b>{v.percent}</b>
+            {v.unconfirmed && <Icon name="alert" size={10} className="usage-warn" />}
             <span className="chip-reset"><Icon name="clock" size={10} /><span className="reset-time">{v.reset}</span></span>
           </span>
         )

@@ -32,7 +32,7 @@ export function fakeSession(opts: FakeSessionOptions = {}) {
   const project = opts.project ?? 'p'
   const agent: AgentRecord = { id: opts.agent?.id ?? 'a', name: opts.agent?.name ?? 'A', items: [] }
   // loggedIn이 없어 새 프로세스를 시작하지 않는다(프로세스 종료 뒤 자동 재시작 타이머가 아무것도 하지 않게)
-  const account = { id: 'acc' }
+  const account: { id: string; subscriptionBlockedAt?: number } = { id: 'acc' }
   let seq = 0
   const data = { settings: {}, marks: {}, logs: {}, ...opts.data, agents: { [project]: [agent] } as Record<string, AgentRecord[]> }
   const store = {
@@ -57,7 +57,8 @@ export function fakeSession(opts: FakeSessionOptions = {}) {
   const notify = { snapshot: vi.fn(), push: vi.fn<(e: PushEvent) => void>() }
   const ref: { mgr?: AgentManager } = {}
   const files = opts.files ? opts.files((p) => ref.mgr?.runningAgents(p) ?? [], store as unknown as Store, { runningSubagents: (p) => ref.mgr?.runningSubagents(p) ?? [], subagentName: (a, s) => ref.mgr?.subagentName(a, s) }) : { clearAgent: vi.fn() }
-  const mgr = (ref.mgr = new AgentManager(store as unknown as Store, { active: () => account } as never, files as never, notify))
+  const accounts = { active: () => account, setBlocked: (_id: string, at: number | undefined) => void (account.subscriptionBlockedAt = at) }
+  const mgr = (ref.mgr = new AgentManager(store as unknown as Store, accounts as never, files as never, notify))
   const inner = mgr['runner'] as unknown as Inner
   /** 사용자 메시지 입력 스트림(beginTurn이 push) */
   const input = { end: vi.fn(), push: vi.fn() }
@@ -85,6 +86,7 @@ export function fakeSession(opts: FakeSessionOptions = {}) {
   return {
     mgr,
     store,
+    account,
     agent,
     notify,
     files,

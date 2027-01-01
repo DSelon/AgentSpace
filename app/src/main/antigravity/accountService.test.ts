@@ -215,6 +215,10 @@ describe('AntigravityAccountService 사용량·모델', () => {
     result = ok('not json')
     await svc.fetchUsage('a1')
     expect(store.data['antigravityAccounts'][0].usage).toBe(prev)
+    expect(store.data['antigravityAccounts'][0].usageFailedAt).toBeGreaterThan(0)
+    result = ok(USAGE)
+    await svc.fetchUsage('a1')
+    expect(store.data['antigravityAccounts'][0].usageFailedAt).toBeUndefined()
   })
 
   it('로그인되지 않은 계정은 조회하지 않는다', async () => {

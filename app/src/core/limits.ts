@@ -166,6 +166,25 @@ export function usageFromReport(report: Record<string, unknown> | null | undefin
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+/**
+ * 서버가 답한 응답인지: limits 또는 model_scoped가 배열이다(60초 안에 다시 물어 서버에 가지 않은 답에도 model_scoped가 있다).
+ * 서버 조회에 실패해 CLI가 이전 값으로 답하면 둘 다 없다. 모델 행이 가려진 정상 응답에는 model_scoped가 없다
+ */
+export function isFreshReport(rateLimits: object | null | undefined): boolean {
+  const r = rateLimits as { limits?: unknown; model_scoped?: unknown } | null | undefined
+  return Array.isArray(r?.limits) || Array.isArray(r?.model_scoped)
+}
+
+/** usage 조회가 실패인지: 한도가 있는 요금제인데 서버가 답한 값이 없다(API 키처럼 한도가 없으면 실패가 아니다) */
+export function isReportFailed(report: { rate_limits?: object | null; rate_limits_available?: boolean }): boolean {
+  return report.rate_limits_available !== false && !isFreshReport(report.rate_limits)
+}
+
+/** 그 구간을 마지막으로 받은 뒤에 조회가 실패했으면 지금 값은 확인되지 않은 것이다 */
+export function isUnconfirmed(w: Pick<UsageWindow, 'updatedAt'>, failedAt: number | undefined): boolean {
+  return failedAt !== undefined && failedAt > w.updatedAt
+}
+
 /** 조회 결과에 없는 구간 중 이벤트로만 오는 것(추가 사용 등)은 조회가 와도 지우지 않는다 */
 export function mergeReportUsage(prev: UsageInfo | undefined, report: UsageInfo): UsageInfo {
   const eventOnly = Object.fromEntries(Object.entries(prev ?? {}).filter(([k]) => k === 'overage' || k === 'seven_day_overage_included'))

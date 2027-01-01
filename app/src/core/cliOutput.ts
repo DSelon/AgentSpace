@@ -184,6 +184,7 @@ function claudeEntries(messages: Obj[]): CliEntry[] {
     if (msg.parent_tool_use_id) continue // 그 CLI의 하위 서브 안의 메시지
     for (const ev of normalizeSdkMessage(msg)) {
       if (ev.kind === 'text') out.push(...answer(ev.text))
+      else if (ev.kind === 'assistantError' && ev.text) out.push(...answer(ev.text)) // 다른 CLI의 출력에서는 오류 안내도 응답이다
       else if (ev.kind === 'tool') out.push({ kind: 'tool', name: ev.name, summary: ev.summary, input: ev.input })
       else if (ev.kind === 'result') {
         // stream-json의 result는 마지막 응답과 같은 글이다

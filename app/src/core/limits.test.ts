@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FALLBACK_WAIT_MS, applyRateLimit, isLimited, limitedUntilFor, mergeReportUsage, migrateUsage, nearestRanks, nextUsageReset, normalizeResetsAtMs, normalizeUtilizationPercent, orderedUsage, toUsageWindow, usageFromReport, usageLabel } from './limits'
+import { FALLBACK_WAIT_MS, applyRateLimit, isFreshReport, isLimited, isReportFailed, isUnconfirmed, limitedUntilFor, mergeReportUsage, migrateUsage, nearestRanks, nextUsageReset, normalizeResetsAtMs, normalizeUtilizationPercent, orderedUsage, toUsageWindow, usageFromReport, usageLabel } from './limits'
 
 describe('limits', () => {
   it('resetsAt: 초 단위는 ms로, ms 단위는 그대로', () => {
@@ -137,5 +137,25 @@ describe('mergeReportUsage', () => {
 describe('nearestRanks', () => {
   it('사용률이 높은 구간이 앞 순위이고 값이 없으면 뒤로 간다(상단 바에서 남길 구간)', () => {
     expect(nearestRanks([10, 90, undefined, 90])).toEqual([2, 0, 3, 1])
+  })
+})
+
+describe('조회 결과 판정', () => {
+  it('limits나 model_scoped가 배열이면 서버가 답한 응답, 둘 다 없으면 이전 값', () => {
+    expect(isFreshReport({ limits: [] })).toBe(true)
+    expect(isFreshReport({ model_scoped: [] })).toBe(true)
+    expect(isFreshReport({ five_hour: null })).toBe(false)
+    expect(isFreshReport(null)).toBe(false)
+  })
+  it('한도가 있는 요금제인데 서버의 답이 없으면 실패, 한도가 없으면(API 키) 실패가 아니다', () => {
+    expect(isReportFailed({ rate_limits: null, rate_limits_available: true })).toBe(true)
+    expect(isReportFailed({ rate_limits: { five_hour: null }, rate_limits_available: true })).toBe(true)
+    expect(isReportFailed({ rate_limits: null, rate_limits_available: false })).toBe(false)
+    expect(isReportFailed({ rate_limits: { limits: [] }, rate_limits_available: true })).toBe(false)
+  })
+  it('실패가 마지막 갱신보다 나중이면 미확인', () => {
+    expect(isUnconfirmed({ updatedAt: 10 }, undefined)).toBe(false)
+    expect(isUnconfirmed({ updatedAt: 10 }, 9)).toBe(false)
+    expect(isUnconfirmed({ updatedAt: 10 }, 11)).toBe(true)
   })
 })

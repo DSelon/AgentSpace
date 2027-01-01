@@ -74,6 +74,10 @@ export interface Account {
   /** 한도 도달 상태이면 초기화 예정 시각(ms epoch) */
   limitedUntil?: number
   usage?: UsageInfo
+  /** (Claude) 구독을 쓸 수 없다고 확인한 시각(ms). 새로 받은 사용량이나 성공한 턴이 지운다 */
+  subscriptionBlockedAt?: number
+  /** 사용량 조회에 마지막으로 실패한 시각(ms). 조회에 성공하면 지운다 */
+  usageFailedAt?: number
 }
 
 export type AgentStatus = 'idle' | 'running' | 'waiting_limit' | 'limited' | 'error'

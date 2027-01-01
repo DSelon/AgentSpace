@@ -5,7 +5,7 @@ import { resolveClaudePath } from './claude/claudePath'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { randomUUID } from 'node:crypto'
 import { releaseDue } from '../core/resets'
-import { applyRateLimit, limitedUntilFor, mergeReportUsage, usageFromReport, type RawRateLimit } from '../core/limits'
+import { applyRateLimit, isFreshReport, isReportFailed, limitedUntilFor, mergeReportUsage, usageFromReport, type RawRateLimit } from '../core/limits'
 import type { Account, Provider, UsageInfo } from '../shared/types'
 import type { Store } from './store'
 import { syncAccountSkills } from './userSkills'
@@ -13,6 +13,9 @@ import { removeSafeSync } from './safeRemove'
 
 /** 구독 계정 로그인이 API 키/토큰 환경변수에 가려지지 않도록, 에이전트와 CLI 실행 환경에서 제거할 변수 */
 const AUTH_ENV_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']
+
+/** 만료를 기록한 지 이만큼 안의 사용량 응답은 오류 전에 받은 값일 수 있다(CLI는 60초 안에는 서버에 다시 묻지 않는다) */
+const BLOCKED_HOLD_MS = 60_000
 
 /**
  * 컨텍스트 창(자동 압축 기준) 기본값. Agent SDK 0.3.355부터 1M 모델도 400K에서 압축하도록 바뀌어, 이전(0.3.325)과 같은 1M으로 되돌린다.
@@ -33,6 +36,9 @@ export interface PendingLogin {
  */
 export class AccountService {
   private pending: PendingLogin | undefined
+  /** 사용량 조회가 성공한 횟수와 계정별 마지막 성공의 순번: 늦게 끝난 실패가 더 새로운 성공을 덮지 않게 한다 */
+  protected usageSuccesses = 0
+  private lastUsageSuccess = new Map<string, number>()
 
   constructor(
     protected store: Store,
@@ -210,11 +216,12 @@ export class AccountService {
   /**
    * 에이전트를 실행하지 않고 사용량(요금제의 모든 구간)을 조회한다.
    * 입력이 오지 않는 세션을 열어 SDK의 usage_EXPERIMENTAL...(/usage의 데이터)만 호출한다. 모델 호출은 없다.
-   * 실험적 API라 SDK 업데이트 때 바뀔 수 있다. 실패하면 기존 값을 유지한다.
+   * 실험적 API라 SDK 업데이트 때 바뀔 수 있다. 실패하면 기존 값을 유지하고 실패 시각을 남긴다.
    */
   async fetchUsage(id: string): Promise<void> {
     const account = this.get(id)
     if (!account?.loggedIn) return
+    const since = this.usageSuccesses
     const idle = (async function* (): AsyncGenerator<never> {
       await new Promise(() => undefined)
     })()
@@ -228,13 +235,19 @@ export class AccountService {
           timer = setTimeout(() => reject(new Error('시간 초과')), 30000)
         })
       ])
-      const info = usageFromReport(report.rate_limits, Date.now())
+      // 실패하면 CLI가 돌려준 이전 값은 반영하지 않는다
+      const failed = isReportFailed(report)
+      const info = failed ? undefined : usageFromReport(report.rate_limits, Date.now())
       if (info && this.get(id)) {
         account.usage = mergeReportUsage(account.usage, info)
         this.store.save()
       }
+      this.noteUsageResult(id, !failed, since)
+      const blockedAt = account.subscriptionBlockedAt
+      if (isFreshReport(report.rate_limits) && blockedAt !== undefined && Date.now() - blockedAt > BLOCKED_HOLD_MS) this.setBlocked(id, undefined)
     } catch (e) {
       console.error('사용량 조회 실패', (e as Error).message)
+      this.noteUsageResult(id, false, since)
     } finally {
       clearTimeout(timer)
       q.close()
@@ -246,6 +259,27 @@ export class AccountService {
     const account = this.get(id)
     if (!account) return
     account.usage = replace ? usage : { ...account.usage, ...usage }
+    this.store.save()
+  }
+
+  /**
+   * 사용량 조회의 성공 여부를 남긴다(세 AI 공통). 실패 시각보다 먼저 받은 구간은 화면에 '조회 실패'로 보인다.
+   * since: 조회를 시작할 때의 usageSuccesses. 그 뒤에 성공한 조회가 있으면 이 실패는 버린다
+   */
+  protected noteUsageResult(id: string, ok: boolean, since: number): void {
+    const account = this.get(id)
+    if (ok) this.lastUsageSuccess.set(id, ++this.usageSuccesses)
+    else if ((this.lastUsageSuccess.get(id) ?? 0) > since) return
+    if (!account || (ok && account.usageFailedAt === undefined)) return
+    account.usageFailedAt = ok ? undefined : Date.now()
+    this.store.save()
+  }
+
+  /** 구독 사용 불가 상태를 남기거나(시각) 지운다(undefined) */
+  setBlocked(id: string, at: number | undefined): void {
+    const account = this.get(id)
+    if (!account || (at === undefined && account.subscriptionBlockedAt === undefined)) return
+    account.subscriptionBlockedAt = at
     this.store.save()
   }
 

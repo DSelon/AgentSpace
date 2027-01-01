@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS } from '../../shared/types'
 /** 가짜 claude: 입력마다 init(첫 번째)·답·result를 낸다 */
 /** 실제 CLI의 supportedModels처럼 별칭마다 자동 모드 지원 */
 const ALIASES = ['opus', 'sonnet', 'fable', 'haiku'].map((value) => ({ value, supportsAutoMode: true }))
-const claude: { options: any[]; model: string; answer: string; supported: () => Promise<any[]>; setMode: (mode: string) => Promise<void> } = { options: [], model: 'claude-opus-5-6', answer: 'CLAUDE-ANSWER', supported: async () => ALIASES, setMode: async () => undefined }
+const claude: { options: any[]; model: string; answer: string; /** 있으면 답 대신 합성 오류 메시지(실제 CLI 모양) */ error?: string; supported: () => Promise<any[]>; setMode: (mode: string) => Promise<void> } = { options: [], model: 'claude-opus-5-6', answer: 'CLAUDE-ANSWER', supported: async () => ALIASES, setMode: async () => undefined }
 vi.mock('@anthropic-ai/claude-agent-sdk', async (orig) => ({
   ...(await orig<typeof import('@anthropic-ai/claude-agent-sdk')>()),
   query: ({ prompt, options }: { prompt: AsyncIterable<unknown>; options: any }) => {
@@ -15,8 +15,8 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (orig) => ({
     const gen = (async function* () {
       for await (const _ of prompt) {
         yield { type: 'system', subtype: 'init', session_id: options.resume ?? `claude-sess-${claude.options.length}`, model: claude.model }
-        yield { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: claude.answer }] }, parent_tool_use_id: null }
-        yield { type: 'result', subtype: 'success', is_error: false, result: claude.answer }
+        yield { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: claude.answer }], ...(claude.error ? { model: '<synthetic>' } : {}) }, parent_tool_use_id: null, ...(claude.error ? { error: claude.error } : {}) }
+        yield { type: 'result', subtype: 'success', is_error: !!claude.error, result: claude.answer }
       }
     })()
     return Object.assign(gen, { close: () => undefined, interrupt: async () => undefined, getContextUsage: async () => ({}), supportedModels: () => claude.supported(), setPermissionMode: (mode: string) => claude.setMode(mode), setModel: async () => undefined })
@@ -42,6 +42,8 @@ afterEach(() => {
   vi.useRealTimers()
   managers.splice(0).forEach((m) => m.shutdown())
   claude.options = []
+  claude.error = undefined
+  claude.answer = 'CLAUDE-ANSWER'
   claude.model = 'claude-opus-5-6'
   claude.supported = async () => ALIASES
   claude.setMode = async () => undefined
@@ -150,6 +152,21 @@ describe('run_subagent: 세 AI를 서브로 실행', () => {
     expect(c.text).toContain('AI: Claude Code · 모델: Opus 5.6 · 강도: medium\n\nCLAUDE-ANSWER')
     expect(t.subs().map((s) => [s.type, s.provider, s.status])).toEqual([['Antigravity', 'antigravity', 'completed'], ['Claude Code', 'claude', 'completed']])
     expect(claude.options[0].allowedTools).toContain('mcp__agentspace__run_subagent')
+  })
+
+  it('Claude의 실행 오류는 서브 창과 결과 글에 한 번만 남고, 구독 사용 불가는 계정에 남긴다', async () => {
+    const t = await setup()
+    claude.error = 'oauth_org_not_allowed'
+    claude.answer = "Claude Code can't use your Claude subscription"
+    const r = await t.run('m', { ai: 'claude', model: 'Opus 5.6', prompt: '클로드 일' })
+    const id = t.sessionOf(r.text)
+    const message = t.mgr.items(id).at(-1)!.text
+    expect(t.talk(id).map((i) => i[0])).toEqual(['peer', 'system'])
+    expect(message).toMatch(/^실행 실패: c1 계정의 Claude 구독을 사용할 수 없습니다/)
+    expect(r.ok).toBe(false)
+    expect(r.text.split('\n\n').slice(1)).toEqual([message.replace('실행 실패: ', '')])
+    expect(t.store.data.accounts[0].subscriptionBlockedAt).toBeDefined()
+    expect(t.mgr.items('m')).toEqual([])
   })
 
   it('role_file은 앱이 읽어 지시 앞에 붙이고, 말풍선에는 경로만 남긴다', async () => {

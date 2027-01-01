@@ -5,7 +5,7 @@ import { orderStrings } from '../../core/agentOrder'
 import { nearestRanks } from '../../core/limits'
 import { useDragReorder } from '../useDragReorder'
 import { useFitTopBar } from '../useFitTopBar'
-import { levelClass, shownUsage, usageView } from '../format'
+import { blockedTitle, failedTitle, levelClass, shownUsage, usageView } from '../format'
 import { useDialogs } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
 import { Popover } from './Popover'
@@ -30,21 +30,31 @@ function splitPath(p: string): { name: string; parent: string } {
 
 /** 제공자 하나의 현재 계정 사용량: 요금제가 가진 구간마다(있는 것만) 게이지, 사용률, 초기화 시각. 제공자 아이콘·색으로 다른 제공자와 구분한다 */
 function Usage({ provider, account, now }: { provider: Provider; account: Account; now: number }) {
-  const windows = shownUsage(provider, account.usage)
+  const blocked = account.subscriptionBlockedAt
+  const failed = account.usageFailedAt
+  const windows = blocked === undefined ? shownUsage(provider, account.usage) : []
   const labels = windows.map((w) => w.label)
-  const views = windows.map((w) => usageView(w.window, now))
+  const views = windows.map((w) => usageView(w.window, now, failed))
   const ranks = nearestRanks(views.map((v) => v.value))
   return (
     <div className={`usage-group ${provider}`}>
       <ProviderIcon provider={provider} size={15} tint className="usage-mark" />
       <div className="usage-main">
+      {/* data-rank 0: 좁은 폭(data-fit 3·4)에서도 남는다 */}
+      {blocked !== undefined && (
+        <div data-rank={0} className="meter blocked" title={`${PROVIDER_LABEL[provider]} · ${blockedTitle(blocked)}`}><Icon name="alert" size={12} />구독 만료</div>
+      )}
+      {blocked === undefined && windows.length === 0 && failed !== undefined && (
+        <div data-rank={0} className="meter failed" title={`${PROVIDER_LABEL[provider]} · ${failedTitle(failed)}`}><Icon name="alert" size={12} />조회 실패</div>
+      )}
       {windows.map((w, i) => {
         const v = views[i]
         return (
-          <div key={w.key} data-rank={ranks[i]} className={`meter${levelClass(v.value)}`} title={`${PROVIDER_LABEL[provider]} ${w.label} · ${v.updated} · 초기화 ${v.reset}`}>
+          <div key={w.key} data-rank={ranks[i]} className={`meter${levelClass(v.value)}${v.unconfirmed ? ' unconfirmed' : ''}`} title={`${PROVIDER_LABEL[provider]} ${w.label} · ${v.updated} · 초기화 ${v.reset}`}>
             <UsageLabel label={w.label} all={labels} className="meter-label" />
             <span className="meter-bar"><i style={{ width: `${v.value ?? 0}%` }} /></span>
             <b className="meter-pct">{v.percent}</b>
+            {v.unconfirmed && <Icon name="alert" size={11} className="usage-warn" />}
             <span className="meter-reset"><Icon name="clock" size={11} /><span className="reset-time">{v.reset}</span></span>
           </div>
         )

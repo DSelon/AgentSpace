@@ -1,7 +1,7 @@
 import { sameActor, sameAgent } from '../core/actor'
 import { AVATAR_COLORS, type Actor, type ActivityEntry, type ActivityKind, type AgentMeta, type AgentStatus, type Provider, type SubagentMeta, type UsageInfo, type UsageWindow } from '../shared/types'
 import { agyShownUsage } from '../core/antigravityUsage'
-import { orderedUsage } from '../core/limits'
+import { isUnconfirmed, orderedUsage } from '../core/limits'
 import type { IconName } from './components/Icons'
 import { accountLabel } from '../core/accountLabel'
 
@@ -88,6 +88,8 @@ export interface UsageView {
   reset: string
   /** 마지막 갱신 시각 설명(tooltip용) */
   updated: string
+  /** 마지막으로 받은 뒤의 조회가 실패해 지금 값인지 알 수 없다 */
+  unconfirmed?: boolean
 }
 
 /** 화면(상단 바·계정 팝업)에 보일 사용량 구간. 제공자별로 보일 구간과 이름은 여기서만 정한다 */
@@ -104,18 +106,30 @@ export function levelClass(value: number | undefined): string {
 
 /**
  * 한 구간의 표시값. 값이 없는 칸은 빈 문자열(자리표시 문자 없이 칸만 남긴다). 초기화 시각이 이미 지났으면 새 구간이 시작된 것이므로 0%로 보이고,
- * 새 초기화 시각은 다음 조회로 채운다(지나는 즉시 다시 조회한다).
+ * 새 초기화 시각은 다음 조회로 채운다(지나는 즉시 다시 조회한다). 그 조회가 실패했으면(failedAt) 확인하지 못한 것이라 지난 구간은 값을 비운다.
  */
-export function usageView(w: UsageWindow | undefined, now: number): UsageView {
+export function usageView(w: UsageWindow | undefined, now: number, failedAt?: number): UsageView {
   if (!w) return { percent: '', reset: '', updated: '아직 받은 정보 없음' }
   const stale = w.resetsAt !== undefined && w.resetsAt <= now
-  const value = stale ? 0 : w.utilizationPercent !== undefined ? Math.round(w.utilizationPercent) : undefined
+  const unconfirmed = isUnconfirmed(w, failedAt)
+  const value = stale ? (unconfirmed ? undefined : 0) : w.utilizationPercent !== undefined ? Math.round(w.utilizationPercent) : undefined
   return {
     percent: value === undefined ? '' : `${value}%`,
     value,
     reset: stale || w.resetsAt === undefined ? '' : formatReset(w.resetsAt, now),
-    updated: `갱신 ${formatWhen(w.updatedAt)}`
+    updated: unconfirmed ? `조회 실패 · 마지막 확인 ${formatWhen(w.updatedAt)}` : `갱신 ${formatWhen(w.updatedAt)}`,
+    ...(unconfirmed ? { unconfirmed } : {})
   }
+}
+
+/** 구독 만료 표시의 툴팁 */
+export function blockedTitle(at: number): string {
+  return `구독을 사용할 수 없습니다. 요금제가 끝났거나 결제가 밀렸을 때입니다. 확인 ${formatWhen(at)}`
+}
+
+/** 받은 구간이 하나도 없는데 조회가 실패했을 때의 툴팁 */
+export function failedTitle(at: number): string {
+  return `사용량을 조회하지 못했습니다. 마지막 시도 ${formatWhen(at)}`
 }
 
 /** 활동 로그 이벤트 유형(요구사항 문서의 기록 대상 순서, 폴더 생성·제거는 뒤에 붙인다) */

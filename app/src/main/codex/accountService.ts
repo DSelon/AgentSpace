@@ -141,18 +141,21 @@ export class CodexAccountService extends AccountService {
     }
   }
 
-  /** account/rateLimits/read로 전 한도 버킷의 사용량을 조회한다(모델 호출 없음). 실패하면 기존 값을 유지한다. */
+  /** account/rateLimits/read로 전 한도 버킷의 사용량을 조회한다(모델 호출 없음). 실패하면 기존 값을 유지하고 실패 시각을 남긴다. */
   override async fetchUsage(id: string): Promise<void> {
     const account = this.get(id)
     if (!account?.loggedIn) return
+    const since = this.usageSuccesses
     let rpc: CodexRpc | undefined
     try {
       rpc = await this.open(account)
       const res = await rpc.request<Parameters<typeof usageFromCodexRead>[0]>('account/rateLimits/read')
       const usage = usageFromCodexRead(res, Date.now())
       if (usage && this.get(id)) this.setUsage(id, usage, true)
+      this.noteUsageResult(id, !!usage, since)
     } catch (e) {
       console.error('Codex 사용량 조회 실패', (e as Error).message)
+      this.noteUsageResult(id, false, since)
     } finally {
       rpc?.close()
     }

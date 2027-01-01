@@ -94,6 +94,24 @@ describe('CodexAccountService', () => {
     expect(usage.five_hour).toMatchObject({ utilizationPercent: 12, resetsAt: 1_900_000_000_000 })
   })
 
+  it('사용량 조회가 실패하면 값은 두고 실패 시각을 남기며, 성공하면 지운다', async () => {
+    let fail = true
+    const { svc, store } = setup((s) => {
+      s.handlers['account/rateLimits/read'] = () => {
+        if (fail) throw new Error('offline')
+        return { rateLimits: { primary: { usedPercent: 1, windowDurationMins: 300, resetsAt: 2_000_000_000 } } }
+      }
+    })
+    const prev = { five_hour: { status: 'allowed', updatedAt: 1 } }
+    store.data['codexAccounts'] = [{ id: 'c1', name: '계정 1', configDir: path.join(os.tmpdir(), 'zz'), loggedIn: true, usage: prev }]
+    await svc.fetchUsage('c1')
+    expect(store.data['codexAccounts'][0].usage).toBe(prev)
+    expect(store.data['codexAccounts'][0].usageFailedAt).toBeGreaterThan(1)
+    fail = false
+    await svc.fetchUsage('c1')
+    expect(store.data['codexAccounts'][0].usageFailedAt).toBeUndefined()
+  })
+
   it('상태 새로고침: 로그아웃 상태면 loggedIn=false', async () => {
     const { svc, store } = setup((s) => {
       s.handlers['account/read'] = () => ({ account: null, userId: null, requiresOpenaiAuth: true })

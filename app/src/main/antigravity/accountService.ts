@@ -160,16 +160,19 @@ export class AntigravityAccountService extends AccountService {
     return parseAgyModels(r.stdout)
   }
 
-  /** `agy usage --json`으로 사용량을 조회한다(모델 호출 없음). 실패하면 기존 값을 유지한다 */
+  /** `agy usage --json`으로 사용량을 조회한다(모델 호출 없음). 실패하면 기존 값을 유지하고 실패 시각을 남긴다 */
   override async fetchUsage(id: string): Promise<void> {
     const account = this.get(id)
     if (!account?.loggedIn) return
+    const since = this.usageSuccesses
     const r = await this.run(account, ['usage', '--json'])
     if (r.error || r.code !== 0) {
       if (r.error) console.error('Antigravity 사용량 조회 실패', r.error.message)
+      this.noteUsageResult(id, false, since)
       return
     }
     const usage = usageFromAgy(r.stdout, Date.now())
     if (usage && this.get(id)) this.setUsage(id, usage, true)
+    this.noteUsageResult(id, !!usage, since)
   }
 }

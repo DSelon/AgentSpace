@@ -85,7 +85,7 @@ export class Execution {
       {
         ...deps,
         selfTurn: () => this.resume(),
-        endTurn: () => this.endTurn(),
+        endTurn: (_loc, _s, failure) => this.endTurn(failure),
         setBackground: (_id, _s, ids) => this.setBackground(ids)
       },
       adapter,
@@ -107,17 +107,23 @@ export class Execution {
             if (!adapter.initOnFirstTurn) this.send(session)
             continue
           }
-          if (ev.kind === 'result') this.failure = ev.ok ? undefined : ev.text || '알 수 없는 오류'
           const pending = handler.handle(ev)
           if (pending) await pending
           if (this.finished) return
         }
         if (handler.limit) return this.finish({ status: 'failed', error: '사용량 한도에 도달했습니다.', limit: handler.limit })
       }
-      this.finish({ status: 'failed', error: '에이전트 프로세스가 종료되었습니다.' })
+      this.fail(handler, '에이전트 프로세스가 종료되었습니다.')
     } catch (e) {
-      this.finish({ status: 'failed', error: (e as Error).message })
+      this.fail(handler, (e as Error).message)
     }
+  }
+
+  /** 결과 없이 출력이 끝남: 아직 알리지 않은 실행 오류가 있으면 그것이 사유다 */
+  private fail(handler: StreamHandler, error: string): void {
+    if (this.finished) return
+    const shown = handler.flushError()
+    this.finish(shown ? { status: 'failed', error: shown, shown: true } : { status: 'failed', error })
   }
 
   /** init 전의 이벤트. 요청대로 열렸으면 true, 실패면 끝낸다 */
@@ -139,7 +145,8 @@ export class Execution {
     clearTimeout(this.followUp)
   }
 
-  private endTurn(): void {
+  private endTurn(failure: string | undefined): void {
+    this.failure = failure
     this.turnEnded = true
     if (this.background.length === 0) this.complete()
   }
