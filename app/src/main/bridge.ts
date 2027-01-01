@@ -5,12 +5,12 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import { BRIDGE_SERVER, RUN_TOOL, WAIT_TOOL } from '../core/bridgeTools'
+import { APP_VERSION } from './appVersion'
 
 export { BRIDGE_SERVER, RUN_TOOL, WAIT_TOOL }
 
 /** 도구 이름. Claude에서는 mcp__agentspace__send_to_agent로 보인다 */
 export const BRIDGE_TOOL = 'send_to_agent'
-export const CLAUDE_BRIDGE_TOOL = `mcp__${BRIDGE_SERVER}__${BRIDGE_TOOL}`
 export const LIST_TOOL = 'list_agents'
 /** 앱이 만든 도구 전부. 승인 없이 허용하는 목록(Claude allowedTools·canUseTool, Codex approval_mode, agy 승인 요청)은 모두 이것을 쓴다 */
 export const BRIDGE_TOOLS = [BRIDGE_TOOL, LIST_TOOL, RUN_TOOL, WAIT_TOOL] as const
@@ -160,7 +160,7 @@ export class McpHub {
       res.writeHead(405, { Allow: 'POST' }).end() // stateless: 서버가 먼저 보내는 스트림(GET)·세션 종료(DELETE)는 쓰지 않는다
       return
     }
-    const server = new McpServer({ name: BRIDGE_SERVER, version: '1.9.0' })
+    const server = new McpServer({ name: BRIDGE_SERVER, version: APP_VERSION })
     server.registerTool(BRIDGE_TOOL, { description: DESCRIPTION, inputSchema: { to: z.string().describe('받을 에이전트 이름'), message: z.string().describe('보낼 내용') }, _meta: ALWAYS_LOAD }, async (args) => textResult(this.tools.relay(agentId, args.to, args.message)))
     server.registerTool(LIST_TOOL, { description: LIST_DESCRIPTION, _meta: ALWAYS_LOAD }, async () => textResult(this.tools.list(agentId)))
     server.registerTool(RUN_TOOL, { description: RUN_DESCRIPTION, inputSchema: RUN_INPUT, _meta: ALWAYS_LOAD }, async (args, extra) => textResult(await this.tools.run(agentId, args, callOf(extra))))

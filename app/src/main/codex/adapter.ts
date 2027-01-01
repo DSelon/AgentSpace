@@ -2,10 +2,11 @@ import { codexCommandList, parseSlash } from '../../core/codexCommands'
 import { codexRejectedResetsAt } from '../../core/codexUsage'
 import { narrowerPermission } from '../../core/delegatePermission'
 import { codexModelName } from '../../core/modelName'
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { AgentEvent } from '../../core/agentEvent'
 import type { Account, AgentPatch, CodexModelInfo, CommandInfo } from '../../shared/types'
 import type { AccountService } from '../accountService'
-import { assertAllowed, CLIENT_VERSION, permissionOf } from '../agents/common'
+import { APP_VERSION } from '../appVersion'
+import { assertAllowed, modelUsageText, permissionOf } from '../agents/common'
 import { StreamTools } from '../agents/streamTools'
 import { prepareTranscript } from '../agents/transcripts'
 import type { AgentHost, Connection, Located, Outgoing, ProviderAdapter, Session } from '../agents/types'
@@ -53,7 +54,7 @@ export class CodexAdapter implements ProviderAdapter {
   }
 
   begin(_loc: Located, s: Session, pump: () => void, fail: (text: string) => void): void {
-    void queryOf(s).start(CLIENT_VERSION).catch((e: Error) => fail(`Codex를 시작하지 못했습니다: ${e.message}`))
+    void queryOf(s).start(APP_VERSION).catch((e: Error) => fail(`Codex를 시작하지 못했습니다: ${e.message}`))
     pump()
   }
 
@@ -128,8 +129,7 @@ export class CodexAdapter implements ProviderAdapter {
         this.host.update(loc.agent.id, { model: cmd.arg })
         state.item(loc, 'system', `모델을 ${this.models.find((m) => m.id === cmd.arg)?.name ?? codexModelName(cmd.arg) ?? cmd.arg}(으)로 바꿨습니다. 다음 턴부터 적용됩니다.`)
       } else {
-        const list = this.models.map((m) => m.id).join(', ')
-        state.item(loc, 'system', `모델 id를 함께 입력하세요(/model <모델 id>). 사용 가능: ${list || '목록을 아직 받지 못했습니다'}`)
+        state.item(loc, 'system', modelUsageText(this.models))
       }
       return true
     }

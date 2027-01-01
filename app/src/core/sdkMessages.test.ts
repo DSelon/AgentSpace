@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeSdkMessage, summarizeToolInput } from './sdkMessages'
+import { normalizeSdkMessage } from './sdkMessages'
+import { summarizeToolInput } from './toolDetail'
 
 describe('normalizeSdkMessage', () => {
   it('init에서 session_id 추출', () => {

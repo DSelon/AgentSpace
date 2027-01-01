@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { AccountService } from '../accountService'
+import { ClaudeAccountService } from '../claude/accountService'
 import { FakeCodexServer } from '../testing/fakeCodex'
 import { CodexAccountService } from './accountService'
 import { CodexRpc } from './rpc'
@@ -139,8 +139,8 @@ describe('Claude/Codex 계정 분리', () => {
   it('같은 저장소에서 두 서비스의 목록·활성 계정·순서·삭제가 서로 영향을 주지 않는다', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as-sep-'))
     const store = { data: { accounts: [], codexAccounts: [] } as Record<string, any>, save: () => undefined }
-    const claude = new AccountService(store as never, path.join(root, 'claude'))
-    const codex = new AccountService(store as never, path.join(root, 'codex'), 'codex')
+    const claude = new ClaudeAccountService(store as never, path.join(root, 'claude'))
+    const codex = new CodexAccountService(store as never, path.join(root, 'codex'), { openUrl: () => undefined })
     store.data['accounts'].push({ id: 'c1', name: 'C1', configDir: path.join(root, 'claude', 'c1') }, { id: 'c2', name: 'C2', configDir: path.join(root, 'claude', 'c2') })
     store.data['codexAccounts'].push({ id: 'x1', name: 'X1', configDir: path.join(root, 'codex', 'x1') }, { id: 'x2', name: 'X2', configDir: path.join(root, 'codex', 'x2') })
     claude.setActive('c2')

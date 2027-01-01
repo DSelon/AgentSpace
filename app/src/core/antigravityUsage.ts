@@ -1,10 +1,7 @@
 import type { AntigravityModelInfo, UsageInfo, UsageWindow } from '../shared/types'
 import { groupAgyModels } from './antigravityModels'
+import { isObj, str, type Obj } from './guards'
 import { normalizeResetsAtMs } from './limits'
-
-type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
-const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 /** 구간 종류(agy usage의 window)의 길이(분)와 한국어 이름 */
 const WINDOWS: Record<string, { mins: number; label: string }> = {

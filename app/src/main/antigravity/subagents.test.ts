@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { AgentEvent } from '../../core/agentEvent'
 import { AgySubagents } from './subagents'
 
 // 파일 모양은 agy 1.6.4 brain 기록 그대로(쓰지 않는 필드는 뺌)

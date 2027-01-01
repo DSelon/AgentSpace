@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { AgentEvent } from '../../core/agentEvent'
 import { FakeCodexServer } from '../testing/fakeCodex'
 import { CodexRpc } from './rpc'
 import { ROOT_AGENT_HINT, SUBAGENT_HINT } from './multiAgentHint'
-import { CodexQuery, type CodexPrompter } from './session'
+import type { CodexPrompter } from './serverRequests'
+import { CodexQuery } from './session'
 
 function setup(opts: Partial<ConstructorParameters<typeof CodexQuery>[1]> = {}, prompter?: Partial<CodexPrompter>) {
   const server = new FakeCodexServer()

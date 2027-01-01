@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { hideIncompleteImage, splitTables } from '../../chatTable'
-import { splitSkill } from '../../format'
+import { splitSkill } from '../../composerText'
 import { isExternalLink, renderMarkdown } from '../../markdown'
 import { Icon } from '../Icons'
 import { zoomable } from '../ImageLightbox'

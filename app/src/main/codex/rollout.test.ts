@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { AgentEvent } from '../../core/agentEvent'
 import { CodexRollouts, UNREAD } from './rollout'
 
 // 줄 모양은 codex 0.172 rollout에서 그대로(쓰지 않는 필드는 뺌). 본문은 가짜 서버의 글, 암호문은 실제 모양(gAAAA…)의 가짜

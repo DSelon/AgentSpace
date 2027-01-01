@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { AccountService } from './accountService'
+import { ClaudeAccountService } from './claude/accountService'
 import { AgentManager } from './agentManager'
 
 describe('한도 초기화 때 사용량(R4)', () => {
@@ -7,7 +7,7 @@ describe('한도 초기화 때 사용량(R4)', () => {
     const usage = { five_hour: { status: 'rejected' as const, resetsAt: Date.now() - 1, utilizationPercent: 100, updatedAt: 1 } }
     const account = { id: 'acc', name: '계정 1', configDir: 'x', loggedIn: true, limitedUntil: Date.now() - 1, usage }
     const store = { data: { accounts: [account] }, save: vi.fn() }
-    const accounts = new AccountService(store as never, 'root')
+    const accounts = new ClaudeAccountService(store as never, 'root')
     let done: () => void = () => undefined
     const fetchUsage = vi.spyOn(accounts, 'fetchUsage').mockImplementation(() => new Promise<void>((r) => (done = r)))
     const notify = { snapshot: vi.fn(), push: vi.fn() }

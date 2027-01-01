@@ -2,10 +2,11 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { AgentEvent } from '../../core/agentEvent'
 import { CodexRpc } from '../codex/rpc'
 import { FakeAcpServer } from '../testing/fakeAcp'
-import { AntigravityQuery, type AgyPrompter } from './session'
+import type { AgyPrompter } from './serverRequests'
+import { AntigravityQuery } from './session'
 
 function setup(opts: Partial<ConstructorParameters<typeof AntigravityQuery>[1]> = {}, prompter?: Partial<AgyPrompter>) {
   const server = new FakeAcpServer()

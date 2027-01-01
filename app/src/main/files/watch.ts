@@ -81,7 +81,8 @@ export class ProjectWatcher {
 
     if (stat) {
       // 새로 생긴 폴더(빈 폴더 포함)와 그 안에서 처음 보이는 상위 폴더들. 가장 위의 새 폴더 하나만 기록한다
-      const dirs = stat.isDirectory() ? [...rel.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/')), rel] : rel.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))
+      const parents = rel.split('/').slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join('/'))
+      const dirs = stat.isDirectory() ? [...parents, rel] : parents
       const fresh = dirs.filter((d) => d !== '' && !this.changes.dirs.has(d))
       if (fresh.length > 0) {
         for (const d of fresh) this.changes.dirs.add(d)

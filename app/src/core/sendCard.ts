@@ -1,6 +1,6 @@
 import type { Provider } from '../shared/types'
 import { agyToolOf } from './acpMessages'
-import { summarizeToolInput } from './sdkMessages'
+import { summarizeToolInput } from './toolDetail'
 
 /**
  * 전송 명령 없이 호출자에게 전달되는 보고를 보낸 쪽 대화에 남기는 도구 카드. 모양은 그 AI의 전송 도구와 같다.

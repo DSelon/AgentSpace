@@ -2,7 +2,7 @@ import { vi } from 'vitest'
 import type { Actor, ChatItem, PushEvent } from '../../shared/types'
 import { AgentManager } from '../agentManager'
 import type { FileService } from '../fileService'
-import type { AgentRecord, Store } from '../store'
+import type { AgentRecord, ItemExtra, Store } from '../store'
 import { AwaitingTracker } from '../toolHooks'
 
 /** 메시지는 상시 프로세스 출력으로 차례로 처리되고, 함수 단계는 그 앞 메시지까지 처리된 시점에 실행된다. 스트림이 끝나면 프로세스가 끝난 것이다. */
@@ -47,7 +47,7 @@ export function fakeSession(opts: FakeSessionOptions = {}) {
       return undefined
     },
     save: vi.fn(),
-    addItem: vi.fn((a: AgentRecord, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[], from?: string, input?: unknown, fromProvider?: 'claude' | 'codex', fullImages?: string[]): ChatItem => {
+    addItem: vi.fn((a: AgentRecord, kind: ChatItem['kind'], text: string, { tool, files, images, from, input, fromProvider, fullImages }: ItemExtra = {}): ChatItem => {
       const item = { id: `i${++seq}`, ts: 0, kind, text, tool, files, images, ...(fullImages ? { fullImages } : {}), from, input, ...(fromProvider ? { fromProvider } : {}) }
       a.items.push(item)
       return item

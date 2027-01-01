@@ -3,11 +3,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS } from '../shared/types'
-import { AccountService } from './accountService'
+import { ClaudeAccountService } from './claude/accountService'
 import { AgentManager } from './agentManager'
 import { AntigravityAccountService, type AgyRunResult } from './antigravity/accountService'
 import { AgySubagents } from './antigravity/subagents'
-import { CodexRpc } from './codex/rpc'
 import { Store } from './store'
 import { FakeAcpServer } from './testing/fakeAcp'
 
@@ -30,7 +29,7 @@ function setup(settings: Partial<typeof DEFAULT_SETTINGS> = {}, usage: () => str
     return args[0] === 'usage' ? { code: 0, stdout: await usage(), stderr: '' } : { code: 0, stdout: '', stderr: '' }
   }
   const agy = new AntigravityAccountService(store, path.join(dir, 'agy'), { run, resolve: () => 'agy', realHome: path.join(dir, 'home'), transport: (args, env) => { const s = new FakeAcpServer(args, env); servers.push(s); return s } })
-  const claude = new AccountService(store, path.join(dir, 'claude'))
+  const claude = new ClaudeAccountService(store, path.join(dir, 'claude'))
   store.data.antigravityAccounts = [
     { id: 'g1', name: '계정 1', configDir: path.join(dir, 'agy', 'g1'), loggedIn: true },
     { id: 'g2', name: '계정 2', configDir: path.join(dir, 'agy', 'g2'), loggedIn: true }
@@ -461,7 +460,7 @@ describe('Antigravity 시작 실패', () => {
     store.data.antigravityAccounts = [{ id: 'g1', name: '계정 1', configDir: path.join(dir, 'g1'), loggedIn: true }]
     store.data.activeAntigravityAccountId = 'g1'
     const agy = new AntigravityAccountService(store, dir, { resolve: () => undefined, realHome: dir })
-    const mgr = new AgentManager(store, new AccountService(store, dir), { onToolStart: vi.fn(), onToolEnd: vi.fn(), clearAgent: vi.fn() } as never, { snapshot: vi.fn(), push: vi.fn() }, undefined, undefined, { urlFor: async () => '', forget: vi.fn(), close: vi.fn() }, agy, (a, cwd) => agy.connect(a, cwd))
+    const mgr = new AgentManager(store, new ClaudeAccountService(store, dir), { onToolStart: vi.fn(), onToolEnd: vi.fn(), clearAgent: vi.fn() } as never, { snapshot: vi.fn(), push: vi.fn() }, undefined, undefined, { urlFor: async () => '', forget: vi.fn(), close: vi.fn() }, agy, (a, cwd) => agy.connect(a, cwd))
     const id = mgr.create(project, '', 'antigravity')
     await vi.waitFor(() => expect(mgr.metas(project)[0].status).toBe('error'))
     expect(mgr.items(id).some((i) => i.text.includes('설치 필요'))).toBe(true)

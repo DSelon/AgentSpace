@@ -2,9 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CodexAccountService } from './codex/accountService'
-import { AccountService } from './accountService'
+import { ClaudeAccountService } from './claude/accountService'
 import { AntigravityAccountService } from './antigravity/accountService'
-import { syncAccountSkills, syncUserSkills } from './userSkills'
+import { syncAccountSkills } from './userSkills'
 
 let base: string
 let home: string
@@ -110,7 +110,7 @@ describe('계정 삭제', () => {
   it('연결된 스킬의 원본을 지우지 않는다', () => {
     syncAccountSkills(cfg, '.claude', home)
     const store = { data: { accounts: [{ id: 'a1', name: 'a', configDir: cfg }], activeAccountId: 'a1' }, save: () => undefined }
-    new AccountService(store as never, accounts, 'claude', home).remove('a1')
+    new ClaudeAccountService(store as never, accounts, home).remove('a1')
     expect(fs.existsSync(cfg)).toBe(false)
     expect(fs.readFileSync(user('graphify', 'SKILL.md'), 'utf8')).toBe('v1')
   })
@@ -119,14 +119,14 @@ describe('계정 삭제', () => {
 describe('envFor', () => {
   it('Claude 계정 envFor가 사용자 스킬을 연결한다', () => {
     const store = { data: { accounts: [], activeAccountId: undefined }, save: () => undefined }
-    new AccountService(store as never, accounts, 'claude', home).envFor({ id: 'a1', name: 'a', configDir: cfg } as never)
+    new ClaudeAccountService(store as never, accounts, home).envFor({ id: 'a1', name: 'a', configDir: cfg } as never)
     expect(fs.existsSync(acc('graphify', 'SKILL.md'))).toBe(true)
   })
 
   it('컨텍스트 창 기본값(1M)은 Claude에만 넣고, 사용자가 정한 환경변수는 그대로 둔다', () => {
     const store = { data: { accounts: [], activeAccountId: undefined }, save: () => undefined }
     const account = { id: 'a1', name: 'a', configDir: cfg } as never
-    const claude = new AccountService(store as never, accounts, 'claude', home)
+    const claude = new ClaudeAccountService(store as never, accounts, home)
     const codex = new CodexAccountService(store as never, accounts, { openUrl: () => undefined }, home)
     const agy = new AntigravityAccountService(store as never, accounts, { realHome: home, resolve: () => undefined })
     const key = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW'

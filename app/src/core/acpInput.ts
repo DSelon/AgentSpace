@@ -1,15 +1,13 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Attachment } from '../shared/types'
+import { EMPTY_TEXT, IMAGE_TYPES } from './attachments'
 
 /** ACP 턴 입력(ContentBlock) */
 export type AcpContentBlock =
   | { type: 'text'; text: string }
   | { type: 'image'; data: string; mimeType: string }
   | { type: 'resource_link'; uri: string; name: string; mimeType?: string }
-
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
-const EMPTY_TEXT = '첨부한 파일을 확인해 주세요.'
 
 /**
  * 사용자 메시지를 ACP 프롬프트 블록으로 만든다. 이미지는 base64 데이터(디스크 파일이면 data가 없어 경로 링크)로,

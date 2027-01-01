@@ -3,8 +3,10 @@ import type { Attachment } from '../shared/types'
 
 export type ContentBlock = { type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } }
 
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
-const EMPTY_TEXT = '첨부한 파일을 확인해 주세요.'
+/** 세 AI에 이미지로 보내는 형식. 그 밖의 첨부는 파일 경로로 보낸다 */
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+/** 첨부만 보냈을 때의 본문 */
+export const EMPTY_TEXT = '첨부한 파일을 확인해 주세요.'
 
 /**
  * 사용자 메시지를 SDK 메시지 content로 만든다. 이미지(data 있음)는 이미지 블록으로,

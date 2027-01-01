@@ -95,6 +95,16 @@ interface Prepared {
 const STATUS_LABEL = { completed: '완료', failed: '실패', stopped: '중단', running: '실행 중' }
 const fail = (text: string): RelayResult => ({ ok: false, text })
 
+/** 역할 지침 파일(프로젝트 안)을 읽는다. 읽을 수 없으면 사유, 프로젝트 밖이면 던진다 */
+async function readRole(project: string, rel: string): Promise<{ text: string } | { error: string }> {
+  const file = resolveInside(project, rel)
+  await assertRealInside(project, file)
+  const stat = await fs.promises.stat(file).catch(() => undefined)
+  if (!stat?.isFile()) return { error: `역할 지침 파일이 없습니다: ${rel}` }
+  if (stat.size > MAX_ROLE_BYTES) return { error: `역할 지침 파일이 너무 큽니다: ${rel}` }
+  return { text: (await fs.promises.readFile(file, 'utf-8')).trim() }
+}
+
 /** run_subagent·wait_subagent: 다른 AI를 서브에이전트로 실행하고 결과를 돌려준다 */
 export class Delegator {
   private runs = new Map<string, Run>()
@@ -218,12 +228,9 @@ export class Delegator {
     let prompt = args.prompt.trim()
     let shown = prompt
     if (args.role_file) {
-      const file = resolveInside(run.project, args.role_file)
-      await assertRealInside(run.project, file)
-      const stat = await fs.promises.stat(file).catch(() => undefined)
-      if (!stat?.isFile()) return `역할 지침 파일이 없습니다: ${args.role_file}`
-      if (stat.size > MAX_ROLE_BYTES) return `역할 지침 파일이 너무 큽니다: ${args.role_file}`
-      prompt = `${(await fs.promises.readFile(file, 'utf-8')).trim()}\n\n${prompt}`
+      const role = await readRole(run.project, args.role_file)
+      if ('error' in role) return role.error
+      prompt = `${role.text}\n\n${prompt}`
       shown = `${shown}\n\n(역할 지침: ${args.role_file})`
     }
     if (run.cancelled) return '작업을 중단했습니다.'
@@ -243,19 +250,7 @@ export class Delegator {
     const abort = new AbortController()
     const files = new RunFiles(this.d.files, { id, owner: caller.main })
     let session: Session | undefined
-    const adapter = this.d.createAdapter(provider, {
-      state,
-      files,
-      subs: this.d.subs,
-      ...runPrompts(this.d.approvals, this.d.questions, { id, owner: run.owner, role, signal: abort.signal, noAlways: provider === 'antigravity' }),
-      tools: this.d.tools,
-      noteRunCall: (toolUseId, subId, mode) => this.noteCall(toolUseId, subId ?? id, mode),
-      mcpUrl: (agentId) => this.d.mcpUrl(agentId),
-      sessionOf: () => session,
-      permissionChanged: (agentId) => this.permissionChanged(agentId),
-      update: () => undefined,
-      snapshot: () => this.d.notify.snapshot()
-    })
+    const adapter = this.d.createAdapter(provider, this.runHost(run, { state, files, role, signal: abort.signal, sessionOf: () => session }))
     let init: { model?: string; effort?: string } = {}
     const execution = new Execution({
       adapter,
@@ -304,6 +299,24 @@ export class Delegator {
       settle(r)
     })
     return undefined
+  }
+
+  /** 실행의 어댑터에 빌려주는 것: 대화·파일 표시는 서브 창으로, 승인·질문은 호출자의 대기열로 */
+  private runHost(run: Run, own: { state: RunState; files: RunFiles; role: string; signal: AbortSignal; sessionOf(): Session | undefined }): AgentHost {
+    const id = run.record.id
+    return {
+      state: own.state,
+      files: own.files,
+      subs: this.d.subs,
+      ...runPrompts(this.d.approvals, this.d.questions, { id, owner: run.owner, role: own.role, signal: own.signal, noAlways: run.provider === 'antigravity' }),
+      tools: this.d.tools,
+      noteRunCall: (toolUseId, subId, mode) => this.noteCall(toolUseId, subId ?? id, mode),
+      mcpUrl: (agentId) => this.d.mcpUrl(agentId),
+      sessionOf: own.sessionOf,
+      permissionChanged: (agentId) => this.permissionChanged(agentId),
+      update: () => undefined,
+      snapshot: () => this.d.notify.snapshot()
+    }
   }
 
   /** 호출자가 지금 실제로 가진 권한 이하로 */

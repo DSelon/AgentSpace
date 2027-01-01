@@ -7,10 +7,7 @@
  * - exec 안의 JS에서 호출(앱이 여는 thread의 설정, main/codex/session): 본문이 input_text에 평문, 보낸 쪽에 function_call이 없다
  * - 모델이 직접 호출(이 설정 없이 시작한 옛 thread): 본문이 암호문(encrypted_content), 보낸 쪽에 function_call이 있다
  */
-
-type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
-const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+import { isObj, str, type Obj } from './guards'
 
 const HIDDEN = '(암호화되어 볼 수 없습니다. 이전에 시작한 대화라면 /clear 후 보입니다)'
 

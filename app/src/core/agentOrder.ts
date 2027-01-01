@@ -17,12 +17,12 @@ export function orderStrings(list: readonly string[], order: readonly string[]):
   return next
 }
 
-/** 끌고 있는 id를 y 좌표에 맞는 자리로 옮긴 순서. mids는 id별 행 중앙 y. 자신보다 중앙이 위에 있는 행 수가 새 위치다. */
-export function dragOrder(ids: readonly string[], dragId: string, mids: ReadonlyMap<string, number>, y: number): string[] {
+/** 끌고 있는 id를 포인터 위치에 맞는 자리로 옮긴 순서. mids는 id별 중앙 좌표(세로 목록은 y, 가로 탭은 x). 자신보다 중앙이 앞에 있는 항목 수가 새 위치다. */
+export function dragOrder(ids: readonly string[], dragId: string, mids: ReadonlyMap<string, number>, at: number): string[] {
   const others = ids.filter((x) => x !== dragId)
   const target = others.filter((o) => {
     const m = mids.get(o)
-    return m !== undefined && y > m
+    return m !== undefined && at > m
   }).length
   return [...others.slice(0, target), dragId, ...others.slice(target)]
 }

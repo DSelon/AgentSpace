@@ -7,12 +7,10 @@ import type { Provider } from '../shared/types'
 import { agyToolOf } from './acpMessages'
 import { toolOf as codexToolOf } from './codexMessages'
 import { normalizeSdkMessage } from './sdkMessages'
+import { isObj, str, type Obj } from './guards'
 
 export type CliEntry = { kind: 'assistant'; text: string } | { kind: 'tool'; name: string; summary: string; input: unknown }
 
-type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
-const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 /** 출력에 든 CLI 실행 하나. started: AI 세션이 시작됨. prompt: 그 세션이 받은 지시(agy 기록으로만 안다) */
 export interface CliSession {

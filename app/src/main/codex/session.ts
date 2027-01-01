@@ -1,21 +1,16 @@
-import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
 import { buildCodexInput, type CodexUserInput } from '../../core/codexInput'
 import { isBuiltinCommand, parseSlash, type CodexSkill } from '../../core/codexCommands'
 import { BRIDGE_SERVER, BRIDGE_TOOLS } from '../bridge'
 import { CodexNormalizer, codexSubName } from '../../core/codexMessages'
+import { isObj, type Obj } from '../../core/guards'
 import { InputStream } from '../../core/inputStream'
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { AgentEvent } from '../../core/agentEvent'
 import { CODEX_PERMISSION_MODES, DEFAULT_CODEX_PERMISSION } from '../../shared/providers'
 import type { Attachment } from '../../shared/types'
 import { ROOT_AGENT_HINT, SUBAGENT_HINT } from './multiAgentHint'
 import { CodexRollouts } from './rollout'
 import type { CodexRpc } from './rpc'
-
-/** 승인·질문을 사용자에게 올리는 쪽(AgentManager의 대기열). 결과는 Claude와 같은 PermissionResult로 받는다 */
-export interface CodexPrompter {
-  approval(tool: string, input: Record<string, unknown>, opts: { canAlways: boolean }): Promise<PermissionResult>
-  question(input: Record<string, unknown>): Promise<PermissionResult>
-}
+import { answerServerRequest, type CodexPrompter } from './serverRequests'
 
 export interface CodexSessionOptions {
   cwd: string
@@ -41,9 +36,6 @@ export interface CodexSessionOptions {
  */
 export const WINDOWS_SANDBOX_CONFIG = { windows: { sandbox: 'unelevated' } } as const
 
-type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
-
 function permissionOf(id: string | undefined): (typeof CODEX_PERMISSION_MODES)[number] {
   return CODEX_PERMISSION_MODES.find((m) => m.id === id) ?? CODEX_PERMISSION_MODES.find((m) => m.id === DEFAULT_CODEX_PERMISSION)!
 }
@@ -51,19 +43,6 @@ function permissionOf(id: string | undefined): (typeof CODEX_PERMISSION_MODES)[n
 /** 턴마다 보내는 샌드박스 정책(SandboxPolicy). 작업 폴더는 cwd(thread의 cwd)가 기본 쓰기 가능 영역이다 */
 function sandboxPolicyOf(mode: (typeof CODEX_PERMISSION_MODES)[number]): Obj {
   return mode.sandbox === 'read-only' ? { type: 'readOnly', networkAccess: false } : { type: 'workspaceWrite', writableRoots: [], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false }
-}
-
-/** 질문 도구의 답(QuestionQueue 결과)을 Codex 응답(질문 id별 답 목록)으로 */
-function answersFrom(result: PermissionResult, questions: Obj[]): Obj {
-  const updated = result.behavior === 'allow' && isObj(result.updatedInput) ? result.updatedInput : undefined
-  const answers = updated && isObj(updated.answers) ? updated.answers : {}
-  const out: Record<string, { answers: string[] }> = {}
-  for (const q of questions) {
-    const text = String(q.question ?? '')
-    const joined = typeof answers[text] === 'string' ? (answers[text] as string) : ''
-    out[String(q.id)] = { answers: joined ? joined.split(', ').filter(Boolean) : [] }
-  }
-  return { answers: out }
 }
 
 /** 알림이 없는 동안 rollout(메시지·도구 기록)을 다시 읽는 간격 */
@@ -101,7 +80,7 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
     this.effort = opts.effort || undefined
     this.permission = opts.permission
     rpc.onNotification((method, params) => this.onNotification(method, params))
-    rpc.onRequest((method, params) => this.onServerRequest(method, params))
+    rpc.onRequest((method, params) => answerServerRequest(this.prompter, this.summaries, method, params))
     rpc.onClose(() => {
       clearInterval(this.rolloutScan)
       this.events.end()
@@ -315,47 +294,5 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
       }
     }
     this.rollouts.notice(method, params) // 새 서브가 등록된 뒤에 보낸 쪽 카드를 만든다
-  }
-
-  /** 서버가 보낸 요청: 승인·질문은 사용자에게 올리고, 그 밖은 지원하지 않는다고 답한다 */
-  private async onServerRequest(method: string, params: unknown): Promise<unknown> {
-    const p = isObj(params) ? params : {}
-    switch (method) {
-      case 'item/commandExecution/requestApproval': {
-        const r = await this.prompter.approval('Bash', { command: String(p.command ?? ''), ...(p.reason ? { description: String(p.reason) } : {}) }, { canAlways: true })
-        return { decision: r.behavior === 'deny' ? 'decline' : r.updatedPermissions ? 'acceptForSession' : 'accept' }
-      }
-      case 'item/fileChange/requestApproval': {
-        const files = this.summaries.get(String(p.itemId ?? ''))
-        const r = await this.prompter.approval('apply_patch', { ...(files ? { path: files } : {}), ...(p.reason ? { description: String(p.reason) } : {}) }, { canAlways: true })
-        return { decision: r.behavior === 'deny' ? 'decline' : r.updatedPermissions ? 'acceptForSession' : 'accept' }
-      }
-      case 'item/permissions/requestApproval': {
-        const perms = isObj(p.permissions) ? p.permissions : {}
-        const r = await this.prompter.approval('permissions', { description: [p.reason, JSON.stringify(perms)].filter(Boolean).join('\n') }, { canAlways: true })
-        if (r.behavior === 'deny') return { permissions: {}, scope: 'turn' }
-        const granted: Obj = {}
-        if (isObj(perms.network)) granted.network = perms.network
-        if (isObj(perms.fileSystem)) granted.fileSystem = perms.fileSystem
-        return { permissions: granted, scope: r.updatedPermissions ? 'session' : 'turn' }
-      }
-      case 'item/tool/requestUserInput': {
-        const qs = (Array.isArray(p.questions) ? p.questions : []).filter(isObj)
-        const input = {
-          questions: qs.map((q) => ({
-            question: String(q.question ?? ''),
-            header: String(q.header ?? ''),
-            multiSelect: false,
-            options: (Array.isArray(q.options) ? q.options : []).filter(isObj).map((o) => ({ label: String(o.label ?? ''), description: String(o.description ?? '') }))
-          }))
-        }
-        return answersFrom(await this.prompter.question(input), qs)
-      }
-      case 'mcpServer/elicitation/request':
-        // 앱이 연 에이전트 간 메시지 도구의 호출 승인만 허용한다. 그 밖의 MCP 요청은 거절
-        return p.serverName === BRIDGE_SERVER ? { action: 'accept', content: null, _meta: null } : { action: 'decline', content: null, _meta: null }
-      default:
-        throw new Error(`지원하지 않는 요청입니다: ${method}`)
-    }
   }
 }

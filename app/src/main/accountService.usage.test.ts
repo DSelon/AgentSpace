@@ -11,7 +11,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   query: () => ({ usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () => answer.report(), close: () => undefined })
 }))
 vi.mock('./claude/claudePath', () => ({ resolveClaudePath: () => 'claude' }))
-const { AccountService } = await import('./accountService')
+const { ClaudeAccountService } = await import('./claude/accountService')
 
 // claude 2.1.355의 응답 모양: 서버가 답하면 limits가 있고, 조회에 실패해 이전 값으로 답하면 limits·model_scoped가 없다
 const win = (utilization: number, resets_at = '2099-01-01T00:00:00Z') => ({ utilization, resets_at })
@@ -22,7 +22,7 @@ const snapshot = (utilization: number, resets_at?: string) => reply({ five_hour:
 function setup(extra: Partial<Account> = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-'))
   const account: Account = { id: 'a', name: '계정 1', configDir: path.join(root, 'a'), loggedIn: true, ...extra }
-  const svc = new AccountService({ data: { accounts: [account] }, save: () => undefined } as unknown as Store, root, 'claude', root)
+  const svc = new ClaudeAccountService({ data: { accounts: [account] }, save: () => undefined } as unknown as Store, root, root)
   return { account, fetch: () => svc.fetchUsage('a') }
 }
 

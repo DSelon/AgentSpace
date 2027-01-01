@@ -1,4 +1,4 @@
-import type { UsageInfo, UsageWindow, UsageWindowKey } from '../shared/types'
+import type { UsageInfo, UsageWindow } from '../shared/types'
 
 /** 한도 도달인데 초기화 시각을 모를 때 다시 시도하기까지의 기본 대기(ms) */
 export const FALLBACK_WAIT_MS = 30 * 60 * 1000

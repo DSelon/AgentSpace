@@ -1,21 +1,23 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useState } from 'react'
+import { accountLabel } from '../../core/accountLabel'
 import { stripIpcError } from '../../core/ipcError'
 import { PROVIDER_LABEL } from '../../shared/providers'
 import type { Account, Provider, Snapshot } from '../../shared/types'
-import { accountLabel, blockedTitle, failedTitle, levelClass, shownUsage, usageView } from '../format'
+import { levelClass, shownUsage, usageProblem, usageView } from '../usage'
+import { useDragReorder } from '../useDragReorder'
 import { Modal } from './Dialogs'
 import { Icon, ProviderIcon } from './Icons'
 import { UsageLabel } from './UsageLabel'
 
 const UsageChips = ({ provider, account, now }: { provider: Provider; account: Account; now: number }) => {
-  const { subscriptionBlockedAt: blocked, usageFailedAt: failed } = account
   const windows = shownUsage(provider, account.usage)
   const labels = windows.map((w) => w.label)
-  if (blocked !== undefined || (windows.length === 0 && failed !== undefined)) {
+  const problem = usageProblem(account, windows.length)
+  if (problem) {
     return (
       <span className="account-usage">
-        <span className={`usage-chip ${blocked !== undefined ? 'blocked' : 'failed'}`} title={blocked !== undefined ? blockedTitle(blocked) : failedTitle(failed!)}>
-          <Icon name="alert" size={12} />{blocked !== undefined ? '구독 만료' : '조회 실패'}
+        <span className={`usage-chip ${problem.kind}`} title={problem.title}>
+          <Icon name="alert" size={12} />{problem.label}
         </span>
       </span>
     )
@@ -23,7 +25,7 @@ const UsageChips = ({ provider, account, now }: { provider: Provider; account: A
   return (
     <span className="account-usage">
       {windows.map(({ key, label, window }) => {
-        const v = usageView(window, now, failed)
+        const v = usageView(window, now, account.usageFailedAt)
         return (
           <span key={key} className={`usage-chip${levelClass(v.value)}${v.unconfirmed ? ' unconfirmed' : ''}`} title={`${label} · ${v.updated}`}>
             <UsageLabel label={label} all={labels} className="chip-label" /><b>{v.percent}</b>
@@ -52,51 +54,14 @@ interface SectionProps {
 function AccountSection({ provider, accounts: saved, activeId, adding, now, refreshing, onRefresh, installed = true }: SectionProps) {
   const api = window.api
   const [notice, setNotice] = useState<string>()
-  const [order, setOrder] = useState<string[]>() // 드래그 중/저장 반영 전의 표시 순서
-  const [dragId, setDragId] = useState<string>()
-  const rows = useRef(new Map<string, HTMLLIElement>())
-  const run = (p: Promise<unknown>): void => void p.catch((e: Error) => setNotice(stripIpcError(e.message)))
-
-  const savedIds = saved.map((a) => a.id).join(',')
-  useEffect(() => {
-    if (!dragId && order?.join(',') === savedIds) setOrder(undefined)
-  }, [savedIds, order, dragId])
-
-  const accounts = order ? order.flatMap((id) => saved.find((a) => a.id === id) ?? []) : saved
-
-  // 순서가 바뀌면 DOM 노드가 이동해 포인터 캡처가 풀리므로, 이동/종료는 window에서 받는다.
-  const dragStart = (e: PointerEvent<HTMLElement>, id: string): void => {
-    e.preventDefault() // 드래그 중 텍스트 선택 방지
-    let current = saved.map((a) => a.id)
-    setDragId(id)
-    setOrder(current)
-    const move = (ev: globalThis.PointerEvent): void => {
-      const others = current.filter((x) => x !== id)
-      const target = others.filter((o) => {
-        const r = rows.current.get(o)?.getBoundingClientRect()
-        return r && ev.clientY > r.top + r.height / 2
-      }).length
-      const next = [...others.slice(0, target), id, ...others.slice(target)]
-      if (next.join(',') !== current.join(',')) {
-        current = next
-        setOrder(next)
-      }
-    }
-    const up = (): void => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
-      setDragId(undefined)
-      if (current.join(',') !== savedIds) run(api.reorderAccounts(current, provider).catch((e) => { setOrder(undefined); throw e }))
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
-  }
+  const showError = (e: Error): void => setNotice(stripIpcError(e.message))
+  const run = (p: Promise<unknown>): void => void p.catch(showError)
+  const drag = useDragReorder(saved.map((a) => a.id), (ids) => api.reorderAccounts(ids, provider), showError)
+  const accounts = drag.order ? drag.order.flatMap((id) => saved.find((a) => a.id === id) ?? []) : saved
 
   const add = (): void => {
     setNotice(undefined)
-    void api.addAccount(provider).then((err) => setNotice(err || undefined)).catch((e: Error) => setNotice(stripIpcError(e.message)))
+    void api.addAccount(provider).then((err) => setNotice(err || undefined)).catch(showError)
   }
 
   return (
@@ -104,11 +69,11 @@ function AccountSection({ provider, accounts: saved, activeId, adding, now, refr
       <h4 className="acct-title"><ProviderIcon provider={provider} size={16} tint />{PROVIDER_LABEL[provider]}</h4>
       <ul className="account-list">
         {accounts.map((a, i) => (
-          <li key={a.id} ref={(el) => { if (el) rows.current.set(a.id, el); else rows.current.delete(a.id) }} className={a.id === dragId ? 'dragging' : undefined}>
+          <li key={a.id} ref={drag.rowRef(a.id)} className={a.id === drag.dragId ? 'dragging' : undefined}>
             <span
               className="drag-handle"
               title="끌어서 순서 변경"
-              onPointerDown={(e) => dragStart(e, a.id)}
+              onPointerDown={(e) => drag.startFromHandle(e, a.id)}
             >
               <Icon name="grip" size={16} />
             </span>

@@ -1,11 +1,9 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { rolloutEntry } from '../../core/codexRollout'
-import type { AgentEvent } from '../../core/sdkMessages'
+import { isObj } from '../../core/guards'
+import type { AgentEvent } from '../../core/agentEvent'
 import { sendCard } from '../../core/sendCard'
-
-type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
 
 interface Thread {
   file?: string

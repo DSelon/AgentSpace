@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
-import type { ShellKind } from '../../core/agentCli'
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { ShellKind } from '../../core/shellWords'
+import type { AgentEvent } from '../../core/agentEvent'
 import type { Account, AgentPatch, Attachment, Provider } from '../../shared/types'
 import type { AccountService } from '../accountService'
 import type { ApprovalQueue } from '../approvals'

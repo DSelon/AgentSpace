@@ -16,7 +16,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (orig) => ({
 }))
 
 const { AgentManager } = await import('./agentManager')
-const { AccountService } = await import('./accountService')
+const { ClaudeAccountService } = await import('./claude/accountService')
 const { Store } = await import('./store')
 
 describe('Claude 에이전트의 에이전트 간 메시지 도구', () => {
@@ -29,7 +29,7 @@ describe('Claude 에이전트의 에이전트 간 메시지 도구', () => {
     store.data.settings = { ...DEFAULT_SETTINGS }
     store.data.accounts = [{ id: 'c1', name: '계정 1', configDir: path.join(dir, 'c1'), loggedIn: true }]
     store.data.activeAccountId = 'c1'
-    const claude = new AccountService(store, path.join(dir, 'claude'))
+    const claude = new ClaudeAccountService(store, path.join(dir, 'claude'))
     const mgr = new AgentManager(store, claude, { clearAgent: vi.fn() } as never, { snapshot: vi.fn(), push: vi.fn() })
     const relay = vi.spyOn(mgr, 'relay').mockReturnValue({ ok: true, text: '전달함' })
     const id = mgr.create(project, '리뷰어', 'claude')

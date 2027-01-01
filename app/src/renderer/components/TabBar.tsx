@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { dragOrder } from '../../core/agentOrder'
 import type { AgentMeta } from '../../shared/types'
 import { Icon } from './Icons'
 import { ProviderMark } from './Initials'
 import { statusView } from '../format'
 import { wheelToScrollLeft } from '../tabWheel'
+import { trackPointer } from '../trackPointer'
 
 export type Row = 'chat' | 'file'
 
@@ -62,31 +64,25 @@ export function TabBar(p: Props) {
         setDragKey(key)
       }
       const tabs = Array.from(row.querySelectorAll<HTMLElement>('[data-tab]'))
-      const others = current.filter((k) => k !== key)
-      const target = others.filter((o) => {
+      const mids = new Map<string, number>()
+      for (const o of current) {
         const r = tabs.find((t) => t.dataset['tab'] === o)?.getBoundingClientRect()
-        return r && ev.clientX > r.left + r.width / 2
-      }).length
-      const next = [...others.slice(0, target), key, ...others.slice(target)]
+        if (r) mids.set(o, r.left + r.width / 2)
+      }
+      const next = dragOrder(current, key, mids, ev.clientX)
       if (next.join('|') !== current.join('|')) {
         current = next
         onReorder(next)
       }
     }
-    const up = (): void => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
+    trackPointer(move, () => {
       if (!dragging) return
       setDragKey(undefined)
       // 드래그를 놓을 때 뒤따르는 click(탭 선택)은 막는다
       const block = (ev: Event): void => ev.stopPropagation()
       window.addEventListener('click', block, { capture: true, once: true })
       setTimeout(() => window.removeEventListener('click', block, { capture: true }), 0)
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
+    })
   }
 
   const agentTabs = p.openAgents.map((id) => p.agents.find((a) => a.id === id)).filter((a): a is AgentMeta => !!a)
@@ -96,9 +92,10 @@ export function TabBar(p: Props) {
         <span className="tab-kind" title="에이전트 대화"><Icon name="chat" /></span>
         {agentTabs.map((a) => {
           const cls = (a.id === p.activeAgent ? (p.shown === 'chat' ? 'tab current' : 'tab') : 'tab') + (dragKey === a.id ? ' dragging' : '')
+          const status = statusView(a.status, a.awaiting)
           return (
             <div key={a.id} data-tab={a.id} className={cls} title={a.name} onPointerDown={(e) => startDrag(e, a.id, p.openAgents, p.onReorderAgents)} onClick={() => p.onPickAgent(a.id)} onAuxClick={(e) => e.button === 1 && p.onCloseAgent(a.id)}>
-              {(() => { const s = statusView(a.status, a.awaiting); return <span className={`tab-status ${s.tone}`} title={s.label} /> })()}
+              <span className={`tab-status ${status.tone}`} title={status.label} />
               <ProviderMark provider={a.provider} />
               <span className="tab-label">{a.name}</span>
               <button className="icon-btn tab-close" title="닫기" aria-label="닫기" onClick={(e) => { e.stopPropagation(); p.onCloseAgent(a.id) }}><Icon name="close" size={12} /></button>

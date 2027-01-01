@@ -1,4 +1,4 @@
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { AgentEvent } from '../../core/agentEvent'
 import type { Account } from '../../shared/types'
 import { disconnect, endConnection } from '../agents/runner'
 import { StreamHandler, type StreamDeps } from '../agents/stream'

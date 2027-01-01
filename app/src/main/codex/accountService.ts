@@ -3,15 +3,14 @@ import path from 'node:path'
 import { codexModelName } from '../../core/modelName'
 import { usageFromCodexRead } from '../../core/codexUsage'
 import type { Account, CodexModelInfo } from '../../shared/types'
-import { AccountService, type PendingLogin } from '../accountService'
+import { AccountService, LOGIN_TIMEOUT_MESSAGE, LOGIN_TIMEOUT_MS, type PendingLogin } from '../accountService'
+import { APP_VERSION } from '../appVersion'
 import type { Store } from '../store'
 import { syncAccountSkills } from '../userSkills'
 import { CodexRpc, spawnCodexTransport } from './rpc'
 
 /** 구독 로그인이 API 키 환경변수에 가려지지 않도록 Codex 실행 환경에서 제거할 변수 */
 const AUTH_ENV_VARS = ['OPENAI_API_KEY', 'CODEX_API_KEY']
-const CLIENT_VERSION = '1.9.0'
-const LOGIN_TIMEOUT_MS = 10 * 60 * 1000
 
 export interface CodexAccountOptions {
   /** 로그인 주소를 기본 브라우저로 연다 */
@@ -49,7 +48,7 @@ export class CodexAccountService extends AccountService {
     const env = this.envFor(account as Account) as NodeJS.ProcessEnv
     const rpc = this.codex.connect ? this.codex.connect(env) : new CodexRpc(spawnCodexTransport(env))
     try {
-      await rpc.initialize(CLIENT_VERSION)
+      await rpc.initialize(APP_VERSION)
     } catch (e) {
       rpc.close()
       throw e
@@ -71,7 +70,7 @@ export class CodexAccountService extends AccountService {
     }
     try {
       const done = new Promise<string | undefined>((resolve) => {
-        const timer = setTimeout(() => resolve('로그인 시간이 초과되었습니다.'), LOGIN_TIMEOUT_MS)
+        const timer = setTimeout(() => resolve(LOGIN_TIMEOUT_MESSAGE), LOGIN_TIMEOUT_MS)
         timer.unref?.()
         rpc.onNotification((method, params) => {
           if (method !== 'account/login/completed') return

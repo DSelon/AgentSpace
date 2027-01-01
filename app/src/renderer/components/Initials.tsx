@@ -1,6 +1,6 @@
 import { createContext, useContext, type CSSProperties } from 'react'
 import type { Actor, Provider } from '../../shared/types'
-import { avatarLook, initials, isLatin, type AvatarAgent } from '../format'
+import { avatarLook, initials, isLatin, type AvatarAgent } from '../avatar'
 import { ProviderIcon } from './Icons'
 
 /** 현재 프로젝트의 에이전트들. 로그·파일처럼 기록만 아는 곳에서 배지 색과 제공자를 찾는다(찾는 규칙은 avatarLook) */

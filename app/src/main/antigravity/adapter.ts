@@ -3,10 +3,11 @@ import { agySelection, splitAgyModel } from '../../core/antigravityModels'
 import { agyRejectedResetsAt } from '../../core/antigravityUsage'
 import { narrowerPermission } from '../../core/delegatePermission'
 import { parseSlash } from '../../core/codexCommands'
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { AgentEvent } from '../../core/agentEvent'
 import type { Account, AgentPatch, AntigravityModelInfo, CommandInfo } from '../../shared/types'
 import type { AccountService } from '../accountService'
-import { CLIENT_VERSION, permissionOf } from '../agents/common'
+import { APP_VERSION } from '../appVersion'
+import { modelUsageText, permissionOf } from '../agents/common'
 import { StreamTools } from '../agents/streamTools'
 import { prepareTranscript } from '../agents/transcripts'
 import type { AgentHost, Connection, Located, Outgoing, ProviderAdapter, Session } from '../agents/types'
@@ -70,7 +71,7 @@ export class AntigravityAdapter implements ProviderAdapter {
   /** 출력 스트림은 세션이 열린 뒤에 읽는다(이벤트는 그동안 쌓인다). 시작 실패(agy 없음 등)가 '프로세스 종료' 처리보다 먼저 오류로 표시되게 한다 */
   begin(_loc: Located, s: Session, pump: () => void, fail: (text: string, skipRepeat?: boolean) => void): void {
     // 앱을 켤 때마다 같은 오류가 쌓이지 않게 한다(skipRepeat)
-    void queryOf(s).start(CLIENT_VERSION).then(pump, (e: Error) => fail(`Antigravity를 시작하지 못했습니다: ${e.message}`, true))
+    void queryOf(s).start(APP_VERSION).then(pump, (e: Error) => fail(`Antigravity를 시작하지 못했습니다: ${e.message}`, true))
   }
 
   startTurn(s: Session, out: Outgoing): void {
@@ -156,8 +157,7 @@ export class AntigravityAdapter implements ProviderAdapter {
       if (s) void queryOf(s).applied().then((m) => notice(m.model === picked))
       else notice(true)
     } else {
-      const list = this.models.map((m) => m.id).join(', ')
-      state.item(loc, 'system', `모델 id를 함께 입력하세요(/model <모델 id>). 사용 가능: ${list || '목록을 아직 받지 못했습니다'}`)
+      state.item(loc, 'system', modelUsageText(this.models))
     }
     return true
   }

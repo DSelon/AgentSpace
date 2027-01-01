@@ -63,6 +63,9 @@ interface PersistedState {
   tabs?: Record<string, TabState>
 }
 
+/** 대화 한 줄의 종류별 추가 정보 */
+export type ItemExtra = Pick<ChatItem, 'tool' | 'files' | 'images' | 'from' | 'input' | 'fromProvider' | 'fullImages'>
+
 const MAX_LOGS = 500
 const MAX_ITEMS = 1000
 
@@ -157,7 +160,7 @@ export class Store {
     return undefined
   }
 
-  addItem(agent: AgentRecord, kind: ChatItem['kind'], text: string, tool?: string, files?: string[], images?: string[], from?: string, input?: unknown, fromProvider?: Provider, fullImages?: string[]): ChatItem {
+  addItem(agent: AgentRecord, kind: ChatItem['kind'], text: string, { tool, files, images, from, input, fromProvider, fullImages }: ItemExtra = {}): ChatItem {
     const item: ChatItem = { id: randomUUID(), ts: Date.now(), kind, text, tool, files, images, ...(fullImages ? { fullImages } : {}), from, input, ...(fromProvider ? { fromProvider } : {}) }
     agent.items.push(item)
     if (agent.items.length > MAX_ITEMS) agent.items.splice(0, agent.items.length - MAX_ITEMS)

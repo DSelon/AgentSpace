@@ -1,12 +1,8 @@
-import type { AgentEvent } from './sdkMessages'
+import type { AgentEvent } from './agentEvent'
+import { isObj, str, type Obj } from './guards'
 import { codexLimitState, usageFromCodex, type CodexRateLimits } from './codexUsage'
 import { compactInput } from './toolDetail'
 import { callsAgentCli } from './agentCli'
-
-type Obj = Record<string, unknown>
-
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
-const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 /** 사용량 한도(구독 한도)에 도달했음을 뜻하는 CodexErrorInfo. rateLimitExceeded는 잠깐의 요청 제한이라 한도로 보지 않는다 */
 const LIMIT_ERRORS = new Set(['usageLimitExceeded', 'sessionBudgetExceeded'])

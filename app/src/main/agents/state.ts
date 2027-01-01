@@ -1,15 +1,12 @@
 import { sameAgent } from '../../core/actor'
 import type { AgentStatus, ChatItem, Provider, PushEvent } from '../../shared/types'
-import type { AgentRecord, Store } from '../store'
+import type { AgentRecord, ItemExtra, Store } from '../store'
 import type { Located } from './types'
 
 export interface Notify {
   snapshot(): void
   push(e: PushEvent): void
 }
-
-/** 대화 한 줄의 종류별 추가 정보 */
-type ItemExtra = Pick<ChatItem, 'tool' | 'files' | 'images' | 'from' | 'input' | 'fromProvider' | 'fullImages' | 'callId'>
 
 /** 에이전트의 저장 기록(이름·모델·컨텍스트·대화)과 실행 상태를 바꾸고, 바뀌었으면 저장·화면 갱신을 알린다 */
 export class AgentState {
@@ -29,9 +26,8 @@ export class AgentState {
   }
 
   /** 대화 창에 한 줄을 남긴다 */
-  item(loc: Located, kind: ChatItem['kind'], text: string, extra: ItemExtra = {}): void {
-    const { tool, files, images, from, input, fromProvider, fullImages, callId } = extra
-    const item = this.store.addItem(loc.agent, kind, text, tool, files, images, from, input, fromProvider, fullImages)
+  item(loc: Located, kind: ChatItem['kind'], text: string, { callId, ...extra }: ItemExtra & Pick<ChatItem, 'callId'> = {}): void {
+    const item = this.store.addItem(loc.agent, kind, text, extra)
     if (callId) item.callId = callId // 저장은 잠시 뒤에 하므로 함께 남는다
     this.notify.push({ type: 'item', agentId: loc.agent.id, item })
   }

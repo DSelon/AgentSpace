@@ -17,12 +17,12 @@ vi.mock('node:child_process', () => ({
     cb(null, JSON.stringify(fake.loggedIn ? { authMethod: 'claude.ai', email: 'a@b.c' } : { authMethod: 'none' }))
 }))
 
-const { AccountService } = await import('./accountService')
+const { ClaudeAccountService } = await import('./claude/accountService')
 
 function setup() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'as-acc-'))
   const store = { data: { accounts: [] as { id: string; name: string; configDir: string }[], activeAccountId: undefined as string | undefined }, save: () => undefined }
-  const service = new AccountService(store as never, root)
+  const service = new ClaudeAccountService(store as never, root)
   return { root, store, service }
 }
 const finishLogin = async (): Promise<void> => {

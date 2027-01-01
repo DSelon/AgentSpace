@@ -1,12 +1,8 @@
 import type { CommandInfo } from '../shared/types'
-import type { AgentEvent } from './sdkMessages'
+import type { AgentEvent } from './agentEvent'
+import { isObj, str, type Obj } from './guards'
 import { compactInput, toolInput } from './toolDetail'
 import { callsAgentCli, shellCommandOf } from './agentCli'
-
-type Obj = Record<string, unknown>
-
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
-const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 /** agy의 서브에이전트 도구 호출 id는 '<서브 conversationId>:<호출 id>'다(상위 호출은 접두사가 없다) */
 const SUB_CALL = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):./i

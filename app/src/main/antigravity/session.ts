@@ -1,24 +1,18 @@
-import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
-import { acpCommands, acpToolOf, AcpNormalizer } from '../../core/acpMessages'
+import { acpCommands, AcpNormalizer } from '../../core/acpMessages'
 import { buildAcpPrompt } from '../../core/acpInput'
 import { splitAgyModel } from '../../core/antigravityModels'
+import { isObj, str, type Obj } from '../../core/guards'
 import { isAgyLimitMessage } from '../../core/antigravityUsage'
 import { InputStream } from '../../core/inputStream'
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { AgentEvent } from '../../core/agentEvent'
 import type { Attachment, CommandInfo } from '../../shared/types'
-import { BRIDGE_SERVER, BRIDGE_TOOLS } from '../bridge'
+import { BRIDGE_SERVER } from '../bridge'
 import type { CodexRpc } from '../codex/rpc'
+import { answerServerRequest, type AgyPrompter } from './serverRequests'
 import { AgySubagents } from './subagents'
 
 /** 턴 중에 서브에이전트 기록을 다시 읽는 간격 */
 const SUB_SCAN_MS = 700
-
-/** 승인을 사용자에게 올리는 쪽(AgentManager의 대기열). 결과는 Claude와 같은 PermissionResult로 받는다 */
-export interface AgyPrompter {
-  approval(tool: string, input: Record<string, unknown>, opts: { canAlways: boolean }): Promise<PermissionResult>
-  /** 파일 쓰기를 사용자에게 묻지 않고 허용할지 */
-  allowWrite?(paths: string[]): Promise<boolean>
-}
 
 export interface AgySessionOptions {
   cwd: string
@@ -38,10 +32,6 @@ export interface AgySessionOptions {
   brainDir?: string
 }
 
-type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
-const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-
 /** 앱의 권한 모드 id -> agy가 알려 줄 수 있는 모드 id 후보 */
 const MODE_ALIASES: Record<string, string[]> = {
   default: ['default', 'ask', 'manual'],
@@ -52,23 +42,6 @@ const MODE_ALIASES: Record<string, string[]> = {
 
 const AUTH_ERROR = /authentication required|auth_required|not signed in|not logged in/i
 const AUTH_MESSAGE = '로그인이 필요합니다. 계정 창에서 계정을 새로 추가한 뒤 전환하세요. 기존 계정은 전환 전에 제거하지 마세요.'
-
-/**
- * 에이전트 간 메시지 도구(앱 소유)의 호출인지. 실제 agy의 두 형태만 인정한다: 바로 부르는 `mcp_agentspace_send_to_agent`(kind other)와
- * 늦게 불러오는 `call_mcp_tool`(kind execute, rawInput의 ServerName·ToolName). 제목은 보지 않는다(명령 문자열에 도구 이름이 있을 수 있다).
- */
-function isBridgeCall(toolCall: Obj): boolean {
-  const tools: readonly string[] = BRIDGE_TOOLS
-  const name = str(toolCall.name)
-  if (name === 'call_mcp_tool') {
-    const raw = isObj(toolCall.rawInput) ? toolCall.rawInput : {}
-    return str(raw.ServerName) === BRIDGE_SERVER && tools.includes(str(raw.ToolName))
-  }
-  return tools.some((t) => name === `mcp_${BRIDGE_SERVER}_${t}`)
-}
-
-/** rawInput.Path에 쓰는 agy의 파일 도구 */
-const WRITE_TOOLS = ['write_file', 'edit_file']
 
 /** session의 configOptions에서 읽은 현재 모델·추론 강도 */
 interface ModelConfig {
@@ -131,7 +104,7 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
     this.permission = opts.permission
     this.subagents = new AgySubagents(opts.brainDir, (ev) => this.events.push(ev))
     rpc.onNotification((method, params) => this.onNotification(method, params))
-    rpc.onRequest((method, params) => this.onServerRequest(method, params))
+    rpc.onRequest((method, params) => answerServerRequest(this.prompter, method, params))
     rpc.onClose(() => this.events.end())
   }
 
@@ -380,31 +353,5 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
       }
       this.events.push(ev)
     }
-  }
-
-  /** 서버가 보낸 요청: 승인은 사용자에게 올리고, 그 밖은 지원하지 않는다고 답한다 */
-  private async onServerRequest(method: string, params: unknown): Promise<unknown> {
-    if (method !== 'session/request_permission') throw new Error(`지원하지 않는 요청입니다: ${method}`)
-    const p = isObj(params) ? params : {}
-    const call = isObj(p.toolCall) ? p.toolCall : {}
-    const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
-    const pick = (...kinds: string[]): string | undefined => {
-      for (const k of kinds) {
-        const o = options.find((x) => x.kind === k)
-        if (o && typeof o.optionId === 'string') return o.optionId
-      }
-      return undefined
-    }
-    const selected = (id: string | undefined): Obj => ({ outcome: id ? { outcome: 'selected', optionId: id } : { outcome: 'cancelled' } })
-    if (isBridgeCall(call)) return selected(pick('allow_once', 'allow_always')) // 앱이 연 에이전트 간 메시지 도구는 묻지 않는다
-    const target = isObj(call.rawInput) ? str(call.rawInput.Path) : ''
-    if (call.kind === 'edit' && WRITE_TOOLS.includes(str(call.name)) && target && this.prompter.allowWrite) {
-      const locations = (Array.isArray(call.locations) ? call.locations : []).filter(isObj).map((l) => str(l.path)).filter(Boolean)
-      if (await this.prompter.allowWrite([target, ...locations])) return selected(pick('allow_once'))
-    }
-    const tool = acpToolOf(call)
-    const r = await this.prompter.approval(tool.name, tool.input, { canAlways: !!pick('allow_always') })
-    if (r.behavior === 'deny') return selected(pick('reject_once', 'reject_always'))
-    return selected(r.updatedPermissions ? pick('allow_always', 'allow_once') : pick('allow_once', 'allow_always'))
   }
 }

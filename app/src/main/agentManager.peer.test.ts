@@ -30,7 +30,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (orig) => ({
 }))
 
 const { AgentManager } = await import('./agentManager')
-const { AccountService } = await import('./accountService')
+const { ClaudeAccountService } = await import('./claude/accountService')
 const { AntigravityAccountService } = await import('./antigravity/accountService')
 const { CodexAccountService } = await import('./codex/accountService')
 const { CodexRpc } = await import('./codex/rpc')
@@ -54,7 +54,7 @@ function setup() {
     return new CodexRpc(s)
   }
   const agyServers: InstanceType<typeof FakeAcpServer>[] = []
-  const claude = new AccountService(store, path.join(dir, 'claude'))
+  const claude = new ClaudeAccountService(store, path.join(dir, 'claude'))
   const codex = new CodexAccountService(store, path.join(dir, 'codex'), { openUrl: () => undefined, connect })
   const agy = new AntigravityAccountService(store, path.join(dir, 'agy'), { run: async () => ({ code: 0, stdout: '', stderr: '' }), resolve: () => 'agy', realHome: path.join(dir, 'home'), transport: (args, env) => { const s = new FakeAcpServer(args, env); agyServers.push(s); return s } })
   store.data.accounts = [{ id: 'c1', name: '계정', configDir: path.join(dir, 'c1'), loggedIn: true }]

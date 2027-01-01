@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS } from '../shared/types'
-import { AccountService } from './accountService'
+import { ClaudeAccountService } from './claude/accountService'
 import { AgentManager, MAX_RELAYS } from './agentManager'
 import { CodexAccountService } from './codex/accountService'
 import { CodexRpc } from './codex/rpc'
@@ -30,7 +30,7 @@ function setup() {
     return new CodexRpc(s)
   }
   const codex = new CodexAccountService(store, path.join(dir, 'codex'), { openUrl: () => undefined, connect })
-  const claude = new AccountService(store, path.join(dir, 'claude'))
+  const claude = new ClaudeAccountService(store, path.join(dir, 'claude'))
   store.data.codexAccounts = [{ id: 'x1', name: '계정 1', configDir: path.join(dir, 'codex', 'x1'), loggedIn: true }]
   store.data.activeCodexAccountId = 'x1'
   // 활성 Claude 계정이 없어 실제 claude 프로세스를 띄우지 않는다

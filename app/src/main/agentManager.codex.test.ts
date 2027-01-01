@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS } from '../shared/types'
-import { AccountService } from './accountService'
+import { ClaudeAccountService } from './claude/accountService'
 import { AgentManager } from './agentManager'
 import { CodexAccountService } from './codex/accountService'
 import { CodexRpc } from './codex/rpc'
@@ -33,7 +33,7 @@ function setup(settings: Partial<typeof DEFAULT_SETTINGS> = {}) {
     return new CodexRpc(s)
   }
   const codex = new CodexAccountService(store, path.join(dir, 'codex'), { openUrl: () => undefined, connect })
-  const claude = new AccountService(store, path.join(dir, 'claude'))
+  const claude = new ClaudeAccountService(store, path.join(dir, 'claude'))
   store.data.codexAccounts = [
     { id: 'x1', name: '계정 1', configDir: path.join(dir, 'codex', 'x1'), loggedIn: true },
     { id: 'x2', name: '계정 2', configDir: path.join(dir, 'codex', 'x2'), loggedIn: true }
@@ -417,7 +417,7 @@ describe('Codex 이미지 생성 결과', () => {
     Object.assign(files, { readImageFile: async (p: string) => `data:${p}` })
     const id = mgr.create(project, '', 'codex')
     const saved = path.join(dir, 'x', 'ig_2.png')
-    store.addItem(store.findAgent(id)!.agent, 'tool', 'ig_2.png', 'ImageGeneration', undefined, undefined, undefined, { savedPath: saved })
+    store.addItem(store.findAgent(id)!.agent, 'tool', 'ig_2.png', { tool: 'ImageGeneration', input: { savedPath: saved } })
     expect(await mgr.readGeneratedImage(saved)).toBe(`data:${saved}`)
   })
 })

@@ -1,4 +1,4 @@
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { AgentEvent } from '../../core/agentEvent'
 import type { ToolTracker } from '../toolHooks'
 import type { SubagentTracker } from '../subagentTracker'
 import type { Located } from './types'

@@ -3,7 +3,8 @@ import * as path from 'node:path'
 import { AGY_NOT_RUN, agyToolOf } from '../../core/acpMessages'
 import { callsAgentCli, shellCommandOf } from '../../core/agentCli'
 import { splitAgyModel } from '../../core/antigravityModels'
-import type { AgentEvent } from '../../core/sdkMessages'
+import { isObj, str, type Obj } from '../../core/guards'
+import type { AgentEvent } from '../../core/agentEvent'
 import { sendCard } from '../../core/sendCard'
 
 /**
@@ -14,10 +15,6 @@ import { sendCard } from '../../core/sendCard'
  * - logs/transcript_full.jsonl: 응답 본문(PLANNER_RESPONSE.content)·모델·도구 호출(tool_calls)과 그 결과(GENERIC)
  *   ACP는 승인이 필요한 서브의 호출만 보내므로(agy 1.6.4) 나머지 서브 도구는 여기서 읽는다
  */
-
-type Obj = Record<string, unknown>
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null
-const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 const IDLE = "This was the subagent's most recent response: "
 /** agy가 백그라운드 작업을 모두 멈췄다는 알림(sender = system) */

@@ -5,14 +5,12 @@ export interface DiffLine {
   text: string
 }
 
+import { isObj } from './guards'
+
 /** 저장·전송하는 입력의 문자열 하나당 최대 길이 */
 const MAX_FIELD = 6000
 /** LCS 표 크기 상한(넘으면 통째 삭제+추가로 표시) */
 const MAX_CELLS = 4_000_000
-
-function isObj(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null
-}
 
 /** 입력 객체를 보존하되, 긴 문자열은 잘라 저장 용량을 제한한다 */
 export function compactInput(input: unknown): unknown {
@@ -34,6 +32,23 @@ export function toolInput(name: string, input: unknown): unknown {
 export function sentBody(name: string | undefined, input: unknown): string | undefined {
   if (!name || !SEND_TOOLS.has(name) || !isObj(input)) return undefined
   return str(input.message) ?? str(input.Message)
+}
+
+function truncate(s: string, max: number): string {
+  return s.length > max ? s.slice(0, max) + '…' : s
+}
+
+/** 도구 호출을 사람이 읽을 한 줄로 */
+export function summarizeToolInput(name: string, input: unknown): string {
+  if (!isObj(input)) return ''
+  const pick = (key: string): string | undefined => (typeof input[key] === 'string' ? (input[key] as string) : undefined)
+  const primary = pick('file_path') ?? pick('notebook_path') ?? pick('command') ?? pick('pattern') ?? pick('path') ?? pick('url')
+  if (primary !== undefined) return truncate(primary, 160)
+  try {
+    return truncate(JSON.stringify(input), 160)
+  } catch {
+    return name
+  }
 }
 
 /** 입력 전체를 들여쓴 JSON으로 */

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
 import type { CommandInfo } from '../../../shared/types'
-import { matchCommands, slashQuery, splitSkill } from '../../format'
+import { matchCommands, slashQuery, splitSkill } from '../../composerText'
 import { useDialogs } from '../Dialogs'
 import { Icon } from '../Icons'
 import { toPending, type Pending } from './attachFile'

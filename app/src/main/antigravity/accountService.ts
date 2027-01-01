@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { parseAgyEmail, parseAgyModels, usageFromAgy } from '../../core/antigravityUsage'
 import type { Account, AntigravityModelInfo } from '../../shared/types'
-import { AccountService, type PendingLogin } from '../accountService'
+import { AccountService, LOGIN_TIMEOUT_MESSAGE, LOGIN_TIMEOUT_MS, type PendingLogin } from '../accountService'
 import { CodexRpc, spawnLineTransport, type RpcTransport } from '../codex/rpc'
 import type { Store } from '../store'
 import { syncUserSkills } from '../userSkills'
@@ -17,7 +17,6 @@ const AUTH_ENV_VARS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY']
  * 이 변수가 있으면 <USERPROFILE>/.gemini/antigravity-cli/antigravity-oauth-token 파일만 쓴다(agy 1.6.3·1.6.4로 확인, 공식 도움말에 없는 변수).
  */
 const FILE_TOKEN_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: 'true' }
-const LOGIN_TIMEOUT_MS = 10 * 60 * 1000
 const CMD_TIMEOUT_MS = 30_000
 
 export interface AgyRunResult {
@@ -127,7 +126,7 @@ export class AntigravityAccountService extends AccountService {
       const env = this.envFor(candidate) as NodeJS.ProcessEnv
       const timer = setTimeout(() => {
         pending.child?.kill()
-        resolve('로그인 시간이 초과되었습니다.')
+        resolve(LOGIN_TIMEOUT_MESSAGE)
       }, LOGIN_TIMEOUT_MS)
       timer.unref?.()
       const child = this.agy.launchLogin ? this.agy.launchLogin(env) : spawn(this.exe()!, ['login'], { env, windowsHide: true, stdio: 'ignore' })

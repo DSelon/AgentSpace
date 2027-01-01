@@ -1,5 +1,6 @@
 import path from 'node:path'
 import type { Attachment } from '../shared/types'
+import { EMPTY_TEXT, IMAGE_TYPES } from './attachments'
 
 /** Codex app-server 턴 입력(UserInput) */
 export type CodexUserInput =
@@ -7,9 +8,6 @@ export type CodexUserInput =
   | { type: 'localImage'; path: string }
   | { type: 'image'; url: string }
   | { type: 'skill'; name: string; path: string }
-
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
-const EMPTY_TEXT = '첨부한 파일을 확인해 주세요.'
 
 /**
  * 사용자 메시지를 Codex 입력 아이템으로 만든다. 디스크에 있는 이미지는 localImage(path)로,

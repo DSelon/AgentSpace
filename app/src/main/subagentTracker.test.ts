@@ -24,7 +24,7 @@ describe('SubagentTracker: 전송 명령 없이 끝난 Claude 내장 서브', ()
     const t = new SubagentTracker({ snapshot: () => {}, push: () => {} }, () => provider)
     t.onSubagent('a', { kind: 'subagent', phase: 'started', id: 'p', toolUseId: 'tp', description: '', type: 'orchestrator' }, 'A')
     t.onSubagent('a', { kind: 'subagent', phase: 'started', id: 's', toolUseId: 'ts', description: 'sub', parentId: 'p' }, 'A')
-    if (handback) t.subItem('ts', 'tool', 'x', 'SubagentHandback', { message: 'DONE' })
+    if (handback) t.subItem('ts', 'tool', 'x', { tool: 'SubagentHandback', input: { message: 'DONE' } })
     t.subItem('ts', 'assistant', 'DONE')
     const toMain = ['s', 's', 'p', 'p'].map((id) => t.onSubagent('a', { kind: 'subagent', phase: 'ended', id, status }, 'A'))
     return Object.assign(t, { toMain })
@@ -73,7 +73,7 @@ describe('SubagentTracker: handback_report·재개와 보고 중복', () => {
       t.subItem('ts', 'assistant', 'DONE')
       for (const report of order) {
         end(t, report)
-        t.subItem('tp', 'tool', 'x', 'Read', {}) // 사이에 부모의 다른 줄이 끼어도 같다
+        t.subItem('tp', 'tool', 'x', { tool: 'Read', input: {} }) // 사이에 부모의 다른 줄이 끼어도 같다
       }
       expect(peers(t)).toHaveLength(1)
     }
@@ -81,11 +81,11 @@ describe('SubagentTracker: handback_report·재개와 보고 중복', () => {
 
   it('첫 실행에서 SubagentHandback을 불렀어도 재개 뒤 호출 없이 끝나면 카드·peer를 넣는다', () => {
     const t = start()
-    t.subItem('ts', 'tool', 'x', 'SubagentHandback', { message: 'FIRST' })
+    t.subItem('ts', 'tool', 'x', { tool: 'SubagentHandback', input: { message: 'FIRST' } })
     t.subItem('ts', 'assistant', 'FIRST')
     end(t)
     expect(peers(t)).toEqual([])
-    t.subItem('ts', 'peer', '다시 해', undefined, undefined, 'A')
+    t.subItem('ts', 'peer', '다시 해', { from: 'A' })
     t.subItem('ts', 'assistant', 'SECOND')
     end(t)
     end(t)
@@ -99,9 +99,9 @@ describe('SubagentTracker: 호출자에게 보고한 답변은 전송 카드로�
     const push = vi.fn()
     const t = new SubagentTracker({ snapshot: () => {}, push }, () => 'codex')
     t.onSubagent('a', { kind: 'subagent', phase: 'started', id: 's', toolUseId: 's', description: 'alpha' }, 'A')
-    t.subItem('s', 'peer', '지시', undefined, undefined, 'A')
+    t.subItem('s', 'peer', '지시', { from: 'A' })
     const say = (text: string) => t.subItem('s', 'assistant', text)
-    const send = (message: string) => t.subItem('s', 'tool', '/root', 'send_message', { target: '/root', message })
+    const send = (message: string) => t.subItem('s', 'tool', '/root', { tool: 'send_message', input: { target: '/root', message } })
     const shown = () => t.items('s')!.slice(1).map((i) => (i.kind === 'tool' ? `${i.tool}:${(i.input as { message?: string }).message ?? ''}` : i.text))
     return { t, push, say, send, shown }
   }
@@ -135,7 +135,7 @@ describe('SubagentTracker: 호출자에게 보고한 답변은 전송 카드로�
   })
 
   it('호출자의 새 지시를 넘어 짝짓지 않는다(답변 먼저·카드 먼저). 다른 상대의 메시지는 턴을 나누지 않는다', () => {
-    const next = (t: ReturnType<typeof start>['t']) => t.subItem('s', 'peer', '다시', undefined, undefined, 'A')
+    const next = (t: ReturnType<typeof start>['t']) => t.subItem('s', 'peer', '다시', { from: 'A' })
     const a = start()
     a.say('OK')
     next(a.t)
@@ -149,7 +149,7 @@ describe('SubagentTracker: 호출자에게 보고한 답변은 전송 카드로�
     expect(b.t.items('s')!.at(-1)).toMatchObject({ kind: 'assistant', text: 'OK' })
     const c = start()
     c.say('OK')
-    c.t.subItem('s', 'peer', '하위 보고', undefined, undefined, 'child')
+    c.t.subItem('s', 'peer', '하위 보고', { from: 'child' })
     c.send('OK')
     expect(c.t.items('s')!.some((i) => i.kind === 'assistant')).toBe(false)
   })
@@ -171,7 +171,7 @@ describe('SubagentTracker: 호출자에게 보고한 답변은 전송 카드로�
     const { t, say, shown } = start()
     say('중간')
     say('OK')
-    t.subItem('s', 'peer', '다시', undefined, undefined, 'A')
+    t.subItem('s', 'peer', '다시', { from: 'A' })
     t.subCard('s', 'amsg_1#send', '/root', 'send_message', { target: '/root', message: 'OK' })
     say('OK')
     expect(shown()).toEqual(['중간', '다시', 'send_message:OK', 'OK'])
@@ -180,7 +180,7 @@ describe('SubagentTracker: 호출자에게 보고한 답변은 전송 카드로�
   it('형제에게 같은 글을 먼저 보낸 Claude 서브의 최종 답도 호출자에게 보고된다', () => {
     const t = new SubagentTracker({ snapshot: () => {}, push: () => {} })
     t.onSubagent('a', { kind: 'subagent', phase: 'started', id: 's', toolUseId: 'ts', description: 'sub' }, 'A')
-    t.subItem('ts', 'tool', 'x', 'SendMessage', { to: 'sibling', message: 'DONE' })
+    t.subItem('ts', 'tool', 'x', { tool: 'SendMessage', input: { to: 'sibling', message: 'DONE' } })
     t.subItem('ts', 'assistant', 'DONE')
     expect(t.onSubagent('a', { kind: 'subagent', phase: 'ended', id: 's', status: 'completed' }, 'A')).toMatchObject({ text: 'DONE' })
     expect(t.items('s')!.map((i) => (i.input as { to: string }).to)).toEqual(['sibling', 'A'])

@@ -4,9 +4,10 @@ import { detectAgentClis, shellCommandOf } from '../../core/agentCli'
 import { normalizeResetsAtMs } from '../../core/limits'
 import { runErrorText, SUBSCRIPTION_ERROR } from '../../core/runError'
 import { compactInput } from '../../core/toolDetail'
-import type { AgentEvent } from '../../core/sdkMessages'
+import type { AgentEvent } from '../../core/agentEvent'
 import { savedImagePath } from '../imageGeneration'
-import type { CliReport, SubagentTracker } from '../subagentTracker'
+import type { CliReport } from '../subagents/report'
+import type { SubagentTracker } from '../subagentTracker'
 import type { AwaitingTracker } from '../toolHooks'
 import type { AgentState, Notify } from './state'
 import type { Located, ProviderAdapter, Session } from './types'
@@ -209,7 +210,7 @@ export class StreamHandler {
     // 전송 도구의 본문은 서브 대화에서만 전문을 둔다(메인 대화는 저장한다)
     if (!ev.sub) state.item(this.loc, 'tool', ev.summary, { tool: ev.name, input: compactInput(ev.input), ...(ev.passive ? { callId: ev.id } : {}) })
     else if (ev.passive && ev.id) subs.subCard(ev.sub, ev.id, ev.summary, ev.name, ev.input)
-    else subs.subItem(ev.sub, 'tool', ev.summary, ev.name, ev.input)
+    else subs.subItem(ev.sub, 'tool', ev.summary, { tool: ev.name, input: ev.input })
     if (ev.name === 'Agent' && ev.id) subs.onAgentCall(agent, ev.id, ev.sub, ev.input)
     if (ev.name === 'SendMessage' && ev.id) subs.onSendMessage(agent, ev.id, ev.sub, ev.input)
     this.onShell(ev)
@@ -231,7 +232,7 @@ export class StreamHandler {
       return
     }
     if (subs.isEcho(ev.sub, ev.text) || (!ev.unique && ev.fromTool && subs.endsWithPeer(ev.sub, ev.text))) return // 이미 보이는 메시지의 사본
-    subs.subItem(ev.sub, 'peer', ev.text, undefined, undefined, ev.fromTool ? subs.subagentLabel(agent.id, ev.fromTool, ev.from) : ev.from || agent.name)
+    subs.subItem(ev.sub, 'peer', ev.text, { from: ev.fromTool ? subs.subagentLabel(agent.id, ev.fromTool, ev.from) : ev.from || agent.name })
   }
 
   private async onResult(ev: Extract<AgentEvent, { kind: 'result' }>): Promise<void> {

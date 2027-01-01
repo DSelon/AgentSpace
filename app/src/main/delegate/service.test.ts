@@ -24,7 +24,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (orig) => ({
 }))
 
 const { AgentManager } = await import('../agentManager')
-const { AccountService } = await import('../accountService')
+const { ClaudeAccountService } = await import('../claude/accountService')
 const { AntigravityAccountService } = await import('../antigravity/accountService')
 const { CodexAccountService } = await import('../codex/accountService')
 const { CodexRpc } = await import('../codex/rpc')
@@ -108,7 +108,7 @@ async function setup(o: { codexAnswer?: boolean; agyAnswer?: boolean; agyModes?:
   const files = { onToolStart: vi.fn(), onToolEnd: vi.fn(), clearAgent: vi.fn() }
   const notify = { snapshot: vi.fn(), push: vi.fn() }
   const hub = { urlFor: vi.fn(async () => 'http://127.0.0.1:1/mcp/tok'), forget: vi.fn(), close: vi.fn() }
-  const mgr = new AgentManager(store, new AccountService(store, path.join(dir, 'claude')), files as never, notify, codex, connectCodex, hub, agy, (a, cwd, extra) => agy.connect(a, cwd, extra))
+  const mgr = new AgentManager(store, new ClaudeAccountService(store, path.join(dir, 'claude')), files as never, notify, codex, connectCodex, hub, agy, (a, cwd, extra) => agy.connect(a, cwd, extra))
   managers.push(mgr)
   mgr.setCodexModels([{ id: 'gpt-6-luna', name: 'Luna 6', efforts: ['low', 'high'], defaultEffort: 'low', isDefault: true }])
   mgr.setAntigravityModels([{ id: 'gemini-helium', name: 'Helium', efforts: ['medium', 'high'], defaultEffort: 'medium' }])
