@@ -5,7 +5,7 @@ import { Icon } from '../Icons'
 export function ApprovalCard({ req, onAnswer }: { req: ApprovalRequest; onAnswer(decision: ApprovalDecision): void }) {
   return (
     <div className="approval">
-      <div className="approval-head"><Icon name="alert" size={13} /><b>{req.tool}</b><span>승인 요청</span></div>
+      <div className="approval-head"><Icon name="alert" size={13} /><b>{req.tool}</b><span>{req.from ? `${req.from} ` : ''}승인 요청</span></div>
       {req.detail && <pre className="approval-detail">{req.detail}</pre>}
       <div className="approval-actions">
         <button className="primary" onClick={() => onAnswer('allow')}>이번만 허용</button>

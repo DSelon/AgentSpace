@@ -1,5 +1,5 @@
 import type { AgentEvent } from '../../core/sdkMessages'
-import type { FileService } from '../fileService'
+import type { ToolTracker } from '../toolHooks'
 import type { SubagentTracker } from '../subagentTracker'
 import type { Located } from './types'
 
@@ -9,7 +9,7 @@ export class StreamTools {
   private calls = new Map<string, string[]>()
 
   constructor(
-    private files: FileService,
+    private files: ToolTracker,
     private subs: SubagentTracker
   ) {}
 

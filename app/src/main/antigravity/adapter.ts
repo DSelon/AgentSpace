@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { agySelection, splitAgyModel } from '../../core/antigravityModels'
 import { agyRejectedResetsAt } from '../../core/antigravityUsage'
+import { narrowerPermission } from '../../core/delegatePermission'
 import { parseSlash } from '../../core/codexCommands'
 import type { AgentEvent } from '../../core/sdkMessages'
 import type { Account, AgentPatch, AntigravityModelInfo, CommandInfo } from '../../shared/types'
@@ -11,6 +12,7 @@ import { prepareTranscript } from '../agents/transcripts'
 import type { AgentHost, Connection, Located, Outgoing, ProviderAdapter, Session } from '../agents/types'
 import type { CodexRpc } from '../codex/rpc'
 import { hasAgySession, transferAgySession } from '../sessionTransfer'
+import { RUN_CLI_DIR, writeRunSettings, writesInside } from './runPermissions'
 import type { AgentRecord } from '../store'
 import { AntigravityQuery } from './session'
 
@@ -26,6 +28,9 @@ export class AntigravityAdapter implements ProviderAdapter {
   readonly shell = process.platform === 'win32' ? ('powershell' as const) : ('posix' as const)
   /** Antigravity가 제공하는 모델 목록(agy models). 비어 있으면 서버 기본값만 쓴다 */
   models: AntigravityModelInfo[] = []
+  /** 도구로 부른 서브의 어댑터: auto가 아니면 파일 쓰기도 묻게 연다(runPermissions) */
+  guardRun = false
+  private guarded = new WeakSet<AntigravityQuery>()
   /** 계정별 마지막 사용량 조회 시각 */
   private usageAt = new Map<string, number>()
   private tools: StreamTools
@@ -34,7 +39,7 @@ export class AntigravityAdapter implements ProviderAdapter {
     private host: AgentHost,
     readonly accounts: AccountService | undefined,
     /** agy acp 연결을 연다 */
-    private connect: (account: Account, cwd: string) => CodexRpc
+    private connect: (account: Account, cwd: string, extraArgs?: string[]) => CodexRpc
   ) {
     this.tools = new StreamTools(host.files, host.subs)
   }
@@ -44,14 +49,21 @@ export class AntigravityAdapter implements ProviderAdapter {
     const { host } = this
     prepareTranscript(host.state, loc, account, this.accounts!, { has: hasAgySession, transfer: transferAgySession })
     agent.lastAccountId = account.id
-    const rpc = this.connect(account, project)
+    const guard = this.guardRun && permissionOf(agent) !== 'auto'
+    if (guard) writeRunSettings(account.configDir)
+    const rpc = this.connect(account, project, guard ? ['--cli_dir_name', RUN_CLI_DIR] : [])
     // 화면에 보인 값(selection, 권한 모드는 고른 적이 없으면 기본값)을 그대로 적용한다
     const { model, effort } = this.selection(agent)
     const q = new AntigravityQuery(
       rpc,
-      { cwd: project, brainDir: path.join(account.configDir, '.gemini', 'antigravity-cli', 'brain'), resumeSessionId: agent.sessionId, model, effort, permission: permissionOf(agent), mcpUrl: () => host.mcpUrl(agent.id) },
-      { approval: (tool, input, o) => host.approvals.request(agent.id, tool, input, o) }
+      { cwd: project, brainDir: path.join(account.configDir, '.gemini', 'antigravity-cli', 'brain'), resumeSessionId: agent.sessionId, model, effort, permission: permissionOf(agent), mcpUrl: () => host.mcpUrl(agent.id), onMode: () => host.permissionChanged(agent.id) },
+      {
+        approval: (tool, input, o) => host.approvals.request(agent.id, tool, input, o),
+        // 편집 자동 수락: 작업 폴더 안의 파일 쓰기만 앱이 허용한다(묻는 규칙은 모드와 무관하게 걸린다)
+        allowWrite: async (paths) => guard && permissionOf(agent) === 'accept-edits' && (await writesInside(project, paths))
+      }
     )
+    if (guard) this.guarded.add(q)
     return { q, proc: { pid: rpc.pid } }
   }
 
@@ -98,6 +110,25 @@ export class AntigravityAdapter implements ProviderAdapter {
       void queryOf(s).setModel(model, effort)
     }
     if (patch.permission !== undefined) void queryOf(s).setPermissionMode(permissionOf(agent))
+  }
+
+  /** 턴 중의 set_mode가 그 턴의 승인에 적용되는지 확인할 수 없어(agy), 턴이 시작된 뒤에는 이미 그 이하일 때만 true */
+  async narrowPermission(_loc: Located, s: Session, mode: string): Promise<boolean> {
+    const q = queryOf(s)
+    // 묻는 규칙 없이 연 실행(auto로 시작)은 좁혀도 파일 쓰기를 묻지 않는다
+    if (this.guardRun && mode !== 'auto' && !this.guarded.has(q)) return false
+    const within = (): boolean => q.appliedPermission !== undefined && narrowerPermission('antigravity', q.appliedPermission, mode) === q.appliedPermission
+    if (q.turnStarted) {
+      const ok = within()
+      void q.setPermissionMode(mode)
+      return ok
+    }
+    await q.setPermissionMode(mode)
+    return within()
+  }
+
+  appliedPermission(s: Session): string | undefined {
+    return queryOf(s).appliedPermission
   }
 
   /** 고른 값이 있으면 agy에 실제로 적용된 값과 같게 맞춰, 화면과 agy가 어긋나지 않게 한다 */

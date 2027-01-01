@@ -11,6 +11,8 @@ interface ToolHookInput {
   tool_input?: unknown
   tool_use_id?: string
   effort?: { level?: string }
+  /** 이 호출 시점에 CLI가 쓰는 권한 모드 */
+  permission_mode?: string
   /** 서브에이전트 안에서 발생한 호출이면 존재 */
   agent_id?: string
 }
@@ -42,7 +44,9 @@ export function buildToolHooks(
   agent: { id: string; name: string },
   onEffort?: (level: string) => void,
   onSubEffort?: (subagentId: string, level: string) => void,
-  awaiting?: AwaitingTracker
+  awaiting?: AwaitingTracker,
+  /** 도구가 실행되기 전에 누가(서브면 subId) 어떤 호출을 어떤 권한 모드에서 했는지 */
+  onCall?: (toolName: string, toolUseId: string, subId?: string, mode?: string) => void
 ): NonNullable<Options['hooks']> {
   const hook =
     (fn: (input: ToolHookInput, toolUseId?: string) => void): HookCallback =>
@@ -64,6 +68,7 @@ export function buildToolHooks(
               if (i.agent_id) onSubEffort?.(i.agent_id, i.effort.level)
               else onEffort?.(i.effort.level)
             }
+            onCall?.(i.tool_name, i.tool_use_id, i.agent_id || undefined, i.permission_mode)
             tracker.onToolStart(project, agent, i.tool_name, i.tool_input, i.tool_use_id, i.agent_id || undefined)
           })
         ]

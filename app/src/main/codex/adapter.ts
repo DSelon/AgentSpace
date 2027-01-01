@@ -1,5 +1,6 @@
 import { codexCommandList, parseSlash } from '../../core/codexCommands'
 import { codexRejectedResetsAt } from '../../core/codexUsage'
+import { narrowerPermission } from '../../core/delegatePermission'
 import { codexModelName } from '../../core/modelName'
 import type { AgentEvent } from '../../core/sdkMessages'
 import type { Account, AgentPatch, CodexModelInfo, CommandInfo } from '../../shared/types'
@@ -89,6 +90,18 @@ export class CodexAdapter implements ProviderAdapter {
     if (patch.model !== undefined) void q.setModel(agent.modelSetting)
     if (patch.effort !== undefined) void q.setEffort(agent.effortSetting)
     if (patch.permission !== undefined) void q.setPermissionMode(permissionOf(agent))
+  }
+
+  /** app-server는 진행 중인 턴의 승인 정책·샌드박스를 바꾸지 못한다(turn/settings/update에 없다) */
+  async narrowPermission(_loc: Located, s: Session, mode: string): Promise<boolean> {
+    const q = queryOf(s)
+    await q.setPermissionMode(mode)
+    const turn = q.turnPermission
+    return turn === undefined || narrowerPermission('codex', turn, mode) === turn
+  }
+
+  appliedPermission(s: Session): string | undefined {
+    return queryOf(s).turnPermission
   }
 
   modelReported(agent: AgentRecord, model: string | undefined): void {

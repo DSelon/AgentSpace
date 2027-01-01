@@ -1,7 +1,7 @@
 import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk'
 import { buildCodexInput, type CodexUserInput } from '../../core/codexInput'
 import { isBuiltinCommand, parseSlash, type CodexSkill } from '../../core/codexCommands'
-import { BRIDGE_SERVER, BRIDGE_TOOL, LIST_TOOL } from '../bridge'
+import { BRIDGE_SERVER, BRIDGE_TOOLS } from '../bridge'
 import { CodexNormalizer, codexSubName } from '../../core/codexMessages'
 import { InputStream } from '../../core/inputStream'
 import type { AgentEvent } from '../../core/sdkMessages'
@@ -136,7 +136,8 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
       features: { multi_agent_v2: { non_code_mode_only: false, root_agent_usage_hint_text: ROOT_AGENT_HINT, subagent_usage_hint_text: SUBAGENT_HINT } },
       ...(windows ? WINDOWS_SANDBOX_CONFIG : {}),
       // 앱 소유 도구라 호출 승인을 묻지 않게 한다(승인 요청이 와도 아래 elicitation 처리에서 허용)
-      ...(mcp ? { mcp_servers: { [BRIDGE_SERVER]: { url: mcp, default_tools_approval_mode: 'approve', tools: { [BRIDGE_TOOL]: { approval_mode: 'approve' }, [LIST_TOOL]: { approval_mode: 'approve' } } } } } : {})
+      // tool_timeout_sec: 서브에이전트 실행은 기본 300초를 넘는다. supports_parallel_tool_calls: 없으면 두 호출이 차례로 실행된다
+      ...(mcp ? { mcp_servers: { [BRIDGE_SERVER]: { url: mcp, default_tools_approval_mode: 'approve', tool_timeout_sec: 86400, supports_parallel_tool_calls: true, tools: Object.fromEntries(BRIDGE_TOOLS.map((t) => [t, { approval_mode: 'approve' }])) } } } : {})
     }
     const base = { cwd: this.opts.cwd, approvalPolicy: mode.approval, sandbox: mode.sandbox, config, ...(this.model ? { model: this.model } : {}) }
     let res: { thread?: { id?: string; path?: string | null }; model?: string } | undefined
@@ -162,6 +163,9 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
     this.events.push({ kind: 'init', sessionId: id, model: typeof res?.model === 'string' ? res.model : undefined })
   }
 
+  /** 지금 턴에 보낸 권한 모드(설정을 바꿔도 다음 턴부터 적용된다) */
+  turnPermission: string | undefined
+
   /** 사용자 메시지를 새 턴으로 보낸다. 결과는 이벤트로 온다 */
   startTurn(text: string, attachments: Attachment[]): void {
     if (!this.ready) throw new Error('Codex가 아직 시작되지 않았습니다.')
@@ -169,6 +173,7 @@ export class CodexQuery implements AsyncIterable<AgentEvent> {
     this.interruptPending = false
     // 보내는 시점의 설정으로 고정한다(thread가 열리기를 기다리는 동안 바뀌어도 이 턴에는 영향 없음)
     const mode = permissionOf(this.permission)
+    this.turnPermission = mode.id
     const { model, effort } = this
     void this.ready
       .then(async () =>

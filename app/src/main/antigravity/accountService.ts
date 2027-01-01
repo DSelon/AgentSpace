@@ -101,9 +101,9 @@ export class AntigravityAccountService extends AccountService {
   }
 
   /** 계정 폴더로 ACP 서버를 연다(에이전트 세션이 쓴다) */
-  connect(account: Account, cwd: string): CodexRpc {
+  connect(account: Account, cwd: string, extraArgs: string[] = []): CodexRpc {
     fs.mkdirSync(path.join(account.configDir, '.gemini'), { recursive: true })
-    const args = ['acp']
+    const args = ['acp', ...extraArgs]
     const env = this.envFor(account) as NodeJS.ProcessEnv
     const exe = this.exe()
     const transport = this.agy.transport ? this.agy.transport(args, env, cwd) : exe ? spawnLineTransport(exe, args, env, cwd, 'agy') : missingTransport()

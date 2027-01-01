@@ -6,7 +6,7 @@ import { isAgyLimitMessage } from '../../core/antigravityUsage'
 import { InputStream } from '../../core/inputStream'
 import type { AgentEvent } from '../../core/sdkMessages'
 import type { Attachment, CommandInfo } from '../../shared/types'
-import { BRIDGE_SERVER, LIST_TOOL, BRIDGE_TOOL } from '../bridge'
+import { BRIDGE_SERVER, BRIDGE_TOOLS } from '../bridge'
 import type { CodexRpc } from '../codex/rpc'
 import { AgySubagents } from './subagents'
 
@@ -16,6 +16,8 @@ const SUB_SCAN_MS = 700
 /** 승인을 사용자에게 올리는 쪽(AgentManager의 대기열). 결과는 Claude와 같은 PermissionResult로 받는다 */
 export interface AgyPrompter {
   approval(tool: string, input: Record<string, unknown>, opts: { canAlways: boolean }): Promise<PermissionResult>
+  /** 파일 쓰기를 사용자에게 묻지 않고 허용할지 */
+  allowWrite?(paths: string[]): Promise<boolean>
 }
 
 export interface AgySessionOptions {
@@ -30,6 +32,8 @@ export interface AgySessionOptions {
   permission?: string
   /** 에이전트 간 메시지 도구(MCP 서버)의 주소를 얻는다. 없으면 도구를 등록하지 않는다 */
   mcpUrl?: () => Promise<string>
+  /** 적용된 권한 모드가 바뀜 */
+  onMode?(): void
   /** agy가 대화 기록을 두는 폴더(<계정 폴더>/.gemini/antigravity-cli/brain). 서브에이전트 이름·응답·종료를 여기서 읽는다 */
   brainDir?: string
 }
@@ -54,7 +58,7 @@ const AUTH_MESSAGE = '로그인이 필요합니다. 계정 창에서 계정을 �
  * 늦게 불러오는 `call_mcp_tool`(kind execute, rawInput의 ServerName·ToolName). 제목은 보지 않는다(명령 문자열에 도구 이름이 있을 수 있다).
  */
 function isBridgeCall(toolCall: Obj): boolean {
-  const tools = [BRIDGE_TOOL, LIST_TOOL]
+  const tools: readonly string[] = BRIDGE_TOOLS
   const name = str(toolCall.name)
   if (name === 'call_mcp_tool') {
     const raw = isObj(toolCall.rawInput) ? toolCall.rawInput : {}
@@ -62,6 +66,9 @@ function isBridgeCall(toolCall: Obj): boolean {
   }
   return tools.some((t) => name === `mcp_${BRIDGE_SERVER}_${t}`)
 }
+
+/** rawInput.Path에 쓰는 agy의 파일 도구 */
+const WRITE_TOOLS = ['write_file', 'edit_file']
 
 /** session의 configOptions에서 읽은 현재 모델·추론 강도 */
 interface ModelConfig {
@@ -109,6 +116,8 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
   private commands: CommandInfo[] = []
   private availableModes: string[] | undefined
   private startMode: string | undefined
+  /** agy가 지금 쓰는 모드 id(세션을 열 때 알려 준 값, 바꾸기에 성공한 값) */
+  private modeId: string | undefined
   private subagents: AgySubagents
   private subScan: ReturnType<typeof setInterval> | undefined
 
@@ -192,6 +201,7 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
     const models = isObj(res.models) ? res.models : undefined
     this.currentId = (models ? str(models.currentModelId) : '') || undefined
     this.config = readConfig(res.configOptions)
+    this.modeId = this.startMode
     await this.applyMode(this.permission, true)
     await this.applyModel()
     this.events.push({ kind: 'init', sessionId: id, ...this.currentModel() })
@@ -215,7 +225,22 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
     if (!permission || !this.sessionId) return
     const modeId = this.modeIdFor(permission)
     if (!modeId || (atStart && modeId === this.startMode)) return // 세션을 열 때 이미 그 모드면 보내지 않는다
-    await this.rpc.request('session/set_mode', { sessionId: this.sessionId, modeId }).catch(() => undefined)
+    await this.rpc.request('session/set_mode', { sessionId: this.sessionId, modeId }).then(() => this.modeChanged(modeId), () => undefined)
+  }
+
+  private modeChanged(modeId: string): void {
+    if (modeId === this.modeId) return
+    this.modeId = modeId
+    this.opts.onMode?.()
+  }
+
+  /** 프롬프트를 보낸 적이 있다(턴이 시작됐다) */
+  turnStarted = false
+
+  /** 지금 적용된 모드를 앱의 모드 id로. agy가 모드를 알려 주지 않았거나 모르는 값이면 undefined */
+  get appliedPermission(): string | undefined {
+    const id = this.modeId
+    return id === undefined ? undefined : Object.keys(MODE_ALIASES).find((k) => MODE_ALIASES[k].includes(id))
   }
 
   /** 모델을 먼저, 추론 강도를 나중에 적용한다(모델을 바꾸면 agy가 강도를 바꾼다). 실패하면 agy가 알려 준 값이 그대로 남는다 */
@@ -240,6 +265,7 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
     if (!this.ready) throw new Error('Antigravity가 아직 시작되지 않았습니다.')
     this.interruptPending = false
     this.promptSent = false
+    this.turnStarted = true
     this.stopSubScan()
     this.subScan = setInterval(() => this.subagents.scan(), SUB_SCAN_MS)
     this.subScan.unref?.()
@@ -332,6 +358,7 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
     if (this.closing || method !== 'session/update' || !isObj(params) || this.loading) return
     if (this.sessionId && typeof params.sessionId === 'string' && params.sessionId !== this.sessionId) return
     const update = params.update
+    if (isObj(update) && update.sessionUpdate === 'current_mode_update' && str(update.currentModeId)) this.modeChanged(str(update.currentModeId))
     if (isObj(update) && update.sessionUpdate === 'available_commands_update') {
       this.commands = acpCommands(update.availableCommands)
       return
@@ -370,6 +397,11 @@ export class AntigravityQuery implements AsyncIterable<AgentEvent> {
     }
     const selected = (id: string | undefined): Obj => ({ outcome: id ? { outcome: 'selected', optionId: id } : { outcome: 'cancelled' } })
     if (isBridgeCall(call)) return selected(pick('allow_once', 'allow_always')) // 앱이 연 에이전트 간 메시지 도구는 묻지 않는다
+    const target = isObj(call.rawInput) ? str(call.rawInput.Path) : ''
+    if (call.kind === 'edit' && WRITE_TOOLS.includes(str(call.name)) && target && this.prompter.allowWrite) {
+      const locations = (Array.isArray(call.locations) ? call.locations : []).filter(isObj).map((l) => str(l.path)).filter(Boolean)
+      if (await this.prompter.allowWrite([target, ...locations])) return selected(pick('allow_once'))
+    }
     const tool = acpToolOf(call)
     const r = await this.prompter.approval(tool.name, tool.input, { canAlways: !!pick('allow_always') })
     if (r.behavior === 'deny') return selected(pick('reject_once', 'reject_always'))

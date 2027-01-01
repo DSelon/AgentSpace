@@ -29,6 +29,27 @@ interface RunnerDeps {
   noteSender(agentId: string, from: { id: string; name: string }): void
   /** 이미지 생성 카드의 파일 경로 */
   onImage(file: string): void
+  /** 이 에이전트의 세션이 중단되거나 끝난다: 그 에이전트가 도구로 부른 실행을 멈춘다 */
+  onStopped(agentId: string): void
+}
+
+/** 연결을 닫는다(입력 종료 → 출력 스트림 종료) */
+export function endConnection(s: Session): void {
+  s.closing = true
+  s.input?.end()
+  try {
+    s.q.close()
+  } catch {
+    /* 무시 */
+  }
+}
+
+/** 연결을 닫고 프로세스를 트리째 정리한다 */
+export function disconnect(s: Session): void {
+  endConnection(s)
+  const child = s.proc.child
+  if (s.proc.pid) killTree(s.proc.pid) // Codex·Antigravity: 대화 기록은 항목마다 디스크에 남으므로 곧바로 트리째 정리한다
+  else if (child?.pid) setTimeout(() => child.exitCode === null && killTree(child.pid), 3000).unref()
 }
 
 /** 에이전트마다 상시 프로세스(세션) 하나의 수명과, 메시지를 턴으로 보내는 순서(대기열)를 맡는다 */
@@ -101,7 +122,7 @@ export class SessionRunner {
     const last = agent.items.at(-1)
     if (!skipRepeat || last?.kind !== 'system' || last.text !== text) this.state.item(loc, 'system', text)
     this.state.setStatus(agent.id, 'error')
-    this.endConnection(s)
+    endConnection(s)
     killTree(s.proc.pid)
   }
 
@@ -123,16 +144,14 @@ export class SessionRunner {
 
   /** 프로세스를 종료한다(입력 종료 → 잠시 뒤에도 살아 있으면 프로세스 트리 강제 종료). */
   close(agentId: string): void {
+    this.d.onStopped(agentId)
     this.d.approvals.clear(agentId)
     this.d.questions.clear(agentId)
     this.backgroundAgents.delete(agentId)
     const s = this.sessions.get(agentId)
     if (!s) return
     this.sessions.delete(agentId)
-    this.endConnection(s)
-    const child = s.proc.child
-    if (s.proc.pid) killTree(s.proc.pid) // Codex·Antigravity: 대화 기록은 항목마다 디스크에 남으므로 곧바로 트리째 정리한다
-    else if (child?.pid) setTimeout(() => child.exitCode === null && killTree(child.pid), 3000).unref()
+    disconnect(s)
   }
 
   /** 앱 종료 시 실행 중인 세션과 타이머를 정리 */
@@ -140,20 +159,10 @@ export class SessionRunner {
     this.limits.shutdown()
     for (const id of this.sessions.keys()) { this.d.approvals.clear(id); this.d.questions.clear(id) }
     for (const s of this.sessions.values()) {
-      this.endConnection(s)
+      endConnection(s)
       killTreeSync(s.proc.child?.pid ?? s.proc.pid) // 종료 중에는 기다릴 수 없으니 즉시 트리째 정리
     }
     this.sessions.clear()
-  }
-
-  private endConnection(s: Session): void {
-    s.closing = true
-    s.input?.end()
-    try {
-      s.q.close()
-    } catch {
-      /* 무시 */
-    }
   }
 
   // ---------- 보내기·중단 ----------
@@ -185,6 +194,7 @@ export class SessionRunner {
     this.queue.delete(agentId)
     this.d.approvals.clear(agentId)
     this.d.questions.clear(agentId)
+    this.d.onStopped(agentId)
     const s = this.sessions.get(agentId)
     if (s?.busy && !s.interrupted) {
       s.interrupted = true
@@ -278,7 +288,9 @@ export class SessionRunner {
 
   /** 턴이 끝나 남은 작업 표시 정리: 아직 '작업 중'인 파일 표시를 지우고 running 서브는 중지로 표시 */
   private finishWork(id: string, keepCli = false): void {
-    this.d.files.clearAgent(id)
+    const live = this.d.subs.liveRuns()
+    if (live.size > 0) this.d.files.clearAgent(id, live)
+    else this.d.files.clearAgent(id)
     this.d.subs.stopSubagents(id, keepCli)
   }
 
@@ -314,7 +326,10 @@ export class SessionRunner {
         this.state.setStatus(agent.id, 'error')
       }
     } finally {
-      if (this.sessions.get(agent.id) === s) this.backgroundAgents.delete(agent.id) // 닫은 경우는 close가 비웠고, 새 프로세스 것일 수 있다
+      if (this.sessions.get(agent.id) === s) {
+        this.backgroundAgents.delete(agent.id) // 닫은 경우는 close가 비웠고, 새 프로세스 것일 수 있다
+        this.d.onStopped(agent.id) // 프로세스가 스스로 끝남
+      }
       this.finishWork(agent.id)
       this.d.approvals.clear(agent.id)
       this.d.questions.clear(agent.id)

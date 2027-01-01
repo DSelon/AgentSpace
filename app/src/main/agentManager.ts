@@ -14,7 +14,8 @@ import type { AgentHost, Located, Outgoing, ProviderAdapter } from './agents/typ
 import type { AntigravityAccountService } from './antigravity/accountService'
 import { AntigravityAdapter } from './antigravity/adapter'
 import { ApprovalQueue } from './approvals'
-import { McpHub, type RelayResult } from './bridge'
+import { McpHub, type BridgeTools, type RelayResult } from './bridge'
+import { Delegator } from './delegate/service'
 import { cliFiles } from './cliFiles'
 import { ClaudeAdapter } from './claude/adapter'
 import { CodexAdapter } from './codex/adapter'
@@ -49,6 +50,9 @@ export class AgentManager {
   private claude: ClaudeAdapter
   private codex: CodexAdapter
   private antigravity: AntigravityAdapter
+  /** 앱 MCP 도구(send_to_agent 등)의 동작. 세 AI의 도구 서버가 함께 쓴다 */
+  private tools: BridgeTools
+  private delegator: Delegator
 
   constructor(
     private store: Store,
@@ -60,11 +64,16 @@ export class AgentManager {
     /** codex app-server 연결을 연다(테스트는 가짜 서버로 바꾼다) */
     connectCodex: (env: NodeJS.ProcessEnv, cwd: string) => CodexRpc = (env, cwd) => new CodexRpc(spawnCodexTransport(env, cwd)),
     /** Codex 에이전트에 에이전트 간 메시지 도구(MCP)의 주소를 주는 로컬 서버(테스트는 가짜로 바꾼다) */
-    private hub: Pick<McpHub, 'urlFor' | 'forget' | 'close'> = new McpHub((from, to, message) => this.relay(from, to, message), (from) => this.listAgents(from)),
+    private hub: Pick<McpHub, 'urlFor' | 'forget' | 'close'> = new McpHub({
+      relay: (from, to, message) => this.tools.relay(from, to, message),
+      list: (from) => this.tools.list(from),
+      run: (from, args, call) => this.tools.run(from, args, call),
+      wait: (from, session, call) => this.tools.wait(from, session, call)
+    }),
     /** Antigravity 계정. 없으면 Antigravity 에이전트는 시작하지 않는다 */
     antigravityAccounts?: AccountService,
     /** agy acp 연결을 연다(테스트는 가짜 서버로 바꾼다) */
-    connectAgy: (account: Account, cwd: string) => CodexRpc = (account, cwd) => (antigravityAccounts as AntigravityAccountService).connect(account, cwd)
+    connectAgy: (account: Account, cwd: string, extraArgs?: string[]) => CodexRpc = (account, cwd, extraArgs) => (antigravityAccounts as AntigravityAccountService).connect(account, cwd, extraArgs)
   ) {
     this.state = new AgentState(store, notify)
     const agyHomes = (): string[] => [os.homedir(), ...(store.data.antigravityAccounts ?? []).map((a) => a.configDir)]
@@ -88,14 +97,48 @@ export class AgentManager {
       }
     )
     this.messages = new MessageRelay(this.state, (loc, out) => this.runner.deliver(loc, out))
+    this.tools = {
+      // 도구로 부른 서브의 메시지 도구는 내장 서브처럼 메인 에이전트 이름으로 동작한다
+      relay: (from, to, message) => this.relay(this.delegator.ownerOf(from), to, message),
+      list: (from) => this.listAgents(this.delegator.ownerOf(from)),
+      run: (from, args, call) => this.delegator.run(from, args, call),
+      wait: (from, session, call) => this.delegator.wait(from, session, call)
+    }
+    const onImage = (file: string): void => void this.generatedImages.add(file)
+    this.delegator = new Delegator({
+      store,
+      state: this.state,
+      notify,
+      subs: this.subs,
+      approvals: this.approvals,
+      questions: this.questions,
+      files,
+      tools: this.tools,
+      mcpUrl: (id) => this.hub.urlFor(id),
+      forgetMcp: (id) => this.hub.forget(id),
+      accountsOf: (provider) => ({ claude: accounts, codex: codexAccounts, antigravity: antigravityAccounts })[provider],
+      appliedPermission: (id) => {
+        const s = this.runner.sessions.get(id)
+        const a = store.findAgent(id)?.agent
+        return s && a ? this.adapterOf(a).appliedPermission(s) : undefined
+      },
+      createAdapter: (provider, runHost) => {
+        if (provider === 'claude') return Object.assign(new ClaudeAdapter(runHost, accounts), { models: this.claude.models })
+        if (provider === 'codex') return Object.assign(new CodexAdapter(runHost, codexAccounts, connectCodex), { models: this.codex.models })
+        return Object.assign(new AntigravityAdapter(runHost, antigravityAccounts, connectAgy), { models: this.antigravity.models, guardRun: true })
+      },
+      models: () => ({ claude: this.claude.models, codex: this.codex.models, antigravity: this.antigravity.models }),
+      onImage
+    })
     const host: AgentHost = {
       state: this.state,
       files,
       subs: this.subs,
       approvals: this.approvals,
       questions: this.questions,
-      relay: (from, to, message) => this.relay(from, to, message),
-      listAgents: (from) => this.listAgents(from),
+      tools: this.tools,
+      noteRunCall: (toolUseId, subId, mode) => this.delegator.noteCall(toolUseId, subId, mode),
+      permissionChanged: (id) => this.delegator.permissionChanged(id),
       mcpUrl: (id) => this.hub.urlFor(id),
       sessionOf: (id) => this.runner.sessions.get(id),
       update: (id, patch) => this.update(id, patch),
@@ -114,7 +157,8 @@ export class AgentManager {
       adapterOf: (agent) => this.adapterOf(agent),
       services: [accounts, codexAccounts, antigravityAccounts].filter((s): s is AccountService => !!s),
       noteSender: (id, from) => this.messages.noteSender(id, from),
-      onImage: (file) => this.generatedImages.add(file)
+      onImage,
+      onStopped: (id) => this.delegator.stopFor(id)
     })
   }
 
@@ -248,6 +292,7 @@ export class AgentManager {
     apply('permissionSetting', patch.permission)
     const s = this.runner.sessions.get(agentId)
     if (s) adapter.applySettings(loc, s, patch)
+    if (patch.permission !== undefined) this.delegator.permissionChanged(agentId)
     this.state.saved()
   }
 
@@ -256,6 +301,7 @@ export class AgentManager {
     const loc = this.state.locate(agentId)
     this.stop(agentId)
     this.runner.close(agentId)
+    this.delegator.forget(agentId)
     const list = this.store.agentsOf(loc.project)
     list.splice(list.indexOf(loc.agent), 1)
     this.store.runtime.delete(agentId)
@@ -302,11 +348,14 @@ export class AgentManager {
     for (const a of this.store.agentsOf(project)) {
       this.stop(a.id)
       this.runner.close(a.id)
+      this.delegator.forget(a.id)
+      this.subs.clearSubagents(a.id)
     }
   }
 
   /** 수동 계정 전환 시: 그 제공자의 모든 에이전트를 새로 시작한다(다른 제공자는 그대로). 작업 중이던 에이전트는 중단된다. */
   restartAll(provider: Provider = 'claude'): void {
+    this.delegator.stopProvider(provider)
     for (const project of this.store.data.projects) {
       for (const agent of this.store.agentsOf(project)) {
         if (this.state.providerOf(agent) === provider) this.runner.restart({ project, agent })
@@ -316,6 +365,7 @@ export class AgentManager {
 
   /** 앱 종료 시 실행 중인 세션과 타이머를 정리 */
   shutdown(): void {
+    this.delegator.shutdown()
     this.hub.close()
     this.runner.shutdown()
   }
@@ -367,6 +417,8 @@ export class AgentManager {
     delete agent.lastAccountId
     delete agent.contextPercent
     this.store.save()
+    this.delegator.forget(agent.id) // 도구로 부른 세션도 이어 쓰지 못한다
+    this.subs.clearSubagents(agent.id)
     this.runner.restart(loc, true)
     this.notify.push({ type: 'cleared', agentId: agent.id })
   }

@@ -358,6 +358,29 @@ describe('FileService 서브에이전트 귀속', () => {
     expect(service.marks(project)['c.txt'].workers).toEqual([{ agentName: 'A', agentId: 'a', sub: '서브에이전트' }])
   })
 
+  it.each(['mcp__agentspace__run_subagent', 'mcp__agentspace__wait_subagent', 'agentspace.run_subagent', 'agentspace.wait_subagent'])(
+    '%s 호출은 호출자의 최근 작업으로 보지 않는다: 도구로 부른 서브의 셸 변경은 그 서브의 것(호출자가 메인·내장 서브)',
+    async (tool) => {
+      vi.useRealTimers()
+      for (const [caller, file] of [[undefined, 'by-main.txt'], ['s2', 'by-sub.txt']] as const) {
+        const subs = [...(caller ? [{ agentName: 'A', agentId: 'a', sub: 'worker' }] : []), { agentName: 'A', agentId: 'a', sub: 'reviewer' }]
+        names.run = 'reviewer'
+        store.addLog.mockClear()
+        service = new FileService(store as unknown as Store, { onSnapshotChange: () => {}, onFilesChange: () => {}, runningAgents: () => [{ agentName: 'A', agentId: 'a' }], runningSubagents: () => subs, subagentName: (_a, id) => names[id] })
+        await service.startWatch(project)
+        service.onToolStart(project, A, tool, {}, 'call', caller)
+        service.onToolStart(project, A, 'Bash', { command: 'x' }, 'cmd', 'run')
+        service.onToolEnd('cmd', true)
+        await new Promise((r) => setTimeout(r, 20)) // 같은 밀리초면 '가장 최근'이 드러나지 않는다
+        service.onToolEnd('call', true) // 실행이 끝나 호출이 돌아온 뒤에 감시기가 변경을 본다
+        fs.writeFileSync(path.join(project, file), 'x')
+        await new Promise((r) => setTimeout(r, 1200))
+        service.stopWatch()
+        expect(store.addLog).toHaveBeenCalledWith(project, expect.objectContaining({ kind: 'file_created', sub: 'reviewer' }))
+      }
+    }
+  )
+
   it('감시기: 에이전트가 서브를 기다리는 중 Bash로 서브가 바꾼 파일은 서브 이름으로 기록된다', async () => {
     vi.useRealTimers()
     service.onToolStart(project, A, 'Bash', { command: 'echo' }, 't1', 's1')

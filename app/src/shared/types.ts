@@ -179,6 +179,8 @@ export interface ApprovalRequest {
   detail: string
   /** SDK 권한 제안이 있어 '항상 허용'을 줄 수 있음 */
   canAlways: boolean
+  /** 도구로 부른 서브의 요청이면 그 역할 이름(카드는 호출한 에이전트 창에 보인다) */
+  from?: string
 }
 
 export type ApprovalDecision = 'allow' | 'always' | 'deny'
@@ -207,6 +209,8 @@ export interface ClaudeModelInfo {
   value: string
   resolvedModel?: string
   displayName: string
+  /** 지원하는 추론 강도(알려 주지 않으면 없음) */
+  efforts?: string[]
 }
 
 /** Codex model/list의 한 모델(숨김 제외) */

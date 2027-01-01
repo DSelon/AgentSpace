@@ -66,8 +66,8 @@ export class FileService {
     this.tools.onToolEnd(toolUseId, ok)
   }
 
-  clearAgent(agentId: string): void {
-    this.tools.clearAgent(agentId)
+  clearAgent(agentId: string, keepSubs?: ReadonlySet<string>): void {
+    this.tools.clearAgent(agentId, keepSubs)
   }
 
   // ---------- 변경 감시(files/watch.ts) ----------

@@ -9,7 +9,7 @@ import type { AccountService } from '../accountService'
 import { assertAllowed, permissionOf } from '../agents/common'
 import { prepareTranscript } from '../agents/transcripts'
 import type { AgentHost, Connection, Located, Outgoing, ProviderAdapter, Session } from '../agents/types'
-import { CLAUDE_BRIDGE_TOOL, CLAUDE_LIST_TOOL, claudeBridgeServer } from '../bridge'
+import { CLAUDE_BRIDGE_TOOLS, CLAUDE_RUN_TOOL, claudeBridgeServer } from '../bridge'
 import { resolveClaudePath } from './claudePath'
 import { hasSession, transferSession } from '../sessionTransfer'
 import type { AgentRecord } from '../store'
@@ -20,11 +20,15 @@ interface ClaudeSession extends Session {
   input: InputStream<SDKUserMessage>
   /** 첨부 때문에 읽기를 허용한 폴더들 */
   dirs?: Set<string>
+  /** 프로세스에 적용되었다고 확인한 권한 모드 */
+  mode?: string
 }
 
 /** Claude Code: Agent SDK의 스트리밍 입력 query로 claude 프로세스 하나를 계속 띄워 둔다 */
 export class ClaudeAdapter implements ProviderAdapter {
   readonly provider = 'claude'
+  /** 첫 메시지를 보내야 init이 온다 */
+  readonly initOnFirstTurn = true
   readonly shell = 'posix' as const
   /** Claude가 알려 준 모델 목록(별칭 → 실제 모델 id) */
   models: ClaudeModelInfo[] = []
@@ -60,13 +64,13 @@ export class ClaudeAdapter implements ProviderAdapter {
       // 서브에이전트의 대화(텍스트)를 받는다. 이것이 없으면 손자 이상(서브가 띄운 서브)의 메시지는 아예 오지 않아 대화·모델이 비어 있다.
       forwardSubagentText: true,
       permissionMode: permissionOf(agent) as PermissionMode,
-      allowedTools: ['Read', 'Glob', 'Grep', CLAUDE_BRIDGE_TOOL, CLAUDE_LIST_TOOL],
-      // 에이전트 간 메시지 도구(앱이 중계). 앱 소유 도구라 승인 없이 허용한다
-      mcpServers: { agentspace: claudeBridgeServer(agent.id, host.relay, host.listAgents) },
+      allowedTools: ['Read', 'Glob', 'Grep', ...CLAUDE_BRIDGE_TOOLS],
+      // 에이전트 간 메시지·서브에이전트 호출 도구(앱이 처리). 앱 소유 도구라 승인 없이 허용한다
+      mcpServers: { agentspace: claudeBridgeServer(agent.id, host.tools) },
       // 승인이 필요한 도구 호출은 대화 창에 승인 요청으로 올린다(수동=모든 변경, 편집 자동 수락=편집 외, 자동=분류기가 못 정한 것).
       // 질문 도구(AskUserQuestion)는 질문 카드로 답을 받는다. ExitPlanMode(계획 승인)는 일반 승인 요청으로 보인다.
       canUseTool: async (tool, input, o) =>
-        tool === CLAUDE_BRIDGE_TOOL || tool === CLAUDE_LIST_TOOL
+        CLAUDE_BRIDGE_TOOLS.includes(tool)
           ? { behavior: 'allow', updatedInput: input }
           : tool === 'AskUserQuestion'
             ? host.questions.request(agent.id, input, { signal: o.signal, sub: o.agentID })
@@ -80,13 +84,15 @@ export class ClaudeAdapter implements ProviderAdapter {
         proc.child = child
         return child
       },
-      hooks: buildToolHooks(host.files, project, agent, (level) => host.state.setEffort(agent, level), (subId, level) => host.subs.setSubEffort(agent.id, subId, level), awaiting)
+      hooks: buildToolHooks(host.files, project, agent, (level) => host.state.setEffort(agent, level), (subId, level) => host.subs.setSubEffort(agent.id, subId, level), awaiting, (name, id, subId, mode) => {
+        if (name === CLAUDE_RUN_TOOL) host.noteRunCall(id, subId, mode)
+      })
     }
     return { q: query({ prompt: input, options }), input, proc }
   }
 
   begin(loc: Located, s: Session, pump: () => void): void {
-    this.fallbackAuto(loc, s)
+    this.confirmMode(loc, s)
     this.loadModels(s.q as Query)
     pump()
   }
@@ -125,10 +131,16 @@ export class ClaudeAdapter implements ProviderAdapter {
   applySettings(loc: Located, s: Session, patch: AgentPatch): void {
     const q = s.q as Query
     const { model, effort } = this.selection(loc.agent)
+    // 새 모델이 자동 모드를 지원하지 않을 수 있어 다시 확인한다(이미 수동으로 내린 것은 그대로)
+    const recheck = patch.model !== undefined && patch.permission === undefined && (s as ClaudeSession).mode !== 'default'
     if (patch.model !== undefined) void q.setModel(model).catch(() => undefined)
     if (patch.permission !== undefined) {
-      void q.setPermissionMode(permissionOf(loc.agent) as PermissionMode).catch(() => this.host.state.item(loc, 'system', '권한 모드를 바꾸지 못했습니다. 다음 실행부터 적용됩니다.'))
-    }
+      // 바꾸기에 성공한 뒤에 적용 모드를 갱신한다(실패하면 이전 모드 그대로다)
+      void q.setPermissionMode(permissionOf(loc.agent) as PermissionMode).then(
+        () => this.confirmMode(loc, s),
+        () => this.host.state.item(loc, 'system', '권한 모드를 바꾸지 못했습니다. 다음 실행부터 적용됩니다.')
+      )
+    } else if (recheck) this.confirmMode(loc, s)
     if (patch.effort !== undefined) void q.applyFlagSettings({ effortLevel: effort as EffortLevel }).catch(() => undefined)
   }
 
@@ -144,27 +156,51 @@ export class ClaudeAdapter implements ProviderAdapter {
     void q
       .supportedModels()
       .then((models) => {
-        this.models = models.map((m) => ({ value: m.value, resolvedModel: m.resolvedModel, displayName: m.displayName }))
+        this.models = models.map((m) => ({ value: m.value, resolvedModel: m.resolvedModel, displayName: m.displayName, ...(m.supportedEffortLevels ? { efforts: [...m.supportedEffortLevels] } : {}) }))
         this.host.snapshot()
       })
       .catch(() => undefined)
       .finally(() => (this.modelsLoading = false))
   }
 
+  appliedPermission(s: Session): string | undefined {
+    return (s as ClaudeSession).mode
+  }
+
+  async narrowPermission(_loc: Located, s: Session, mode: string): Promise<boolean> {
+    try {
+      await (s.q as Query).setPermissionMode(mode as PermissionMode)
+    } catch {
+      return false
+    }
+    ;(s as ClaudeSession).mode = mode
+    return true
+  }
+
   /**
    * 자동 모드는 모델·계정에 따라 쓸 수 없을 수 있다(ModelInfo.supportsAutoMode). 저장값이 자동인데 이 모델이 지원하지 않는다고
-   * 확인되면 이번 프로세스만 수동(default)으로 바꾸고 알린다. 저장값은 그대로 둔다. 확인에 실패하면 아무것도 하지 않는다.
+   * 확인되면 이번 프로세스만 수동(default)으로 바꾸고 알린다. 저장값은 그대로 둔다. 확인에 실패하거나 목록에 없는 모델이면 아무것도 하지 않는다.
+   * 확인한 모드는 세션에 남긴다(자동은 지원을 확인하기 전까지 비운다).
    */
-  private fallbackAuto(loc: Located, s: Session): void {
-    if (permissionOf(loc.agent) !== 'auto') return
+  private confirmMode(loc: Located, s: Session): void {
+    const session = s as ClaudeSession
+    const saved = permissionOf(loc.agent)
+    const known = (mode: string): void => {
+      session.mode = mode
+      this.host.permissionChanged(loc.agent.id)
+    }
+    if (saved !== 'auto') return known(saved)
+    session.mode = undefined
     const alias = this.selection(loc.agent).model
     const q = s.q as Query
     void q
       .supportedModels()
       .then((models) => {
         const m = models.find((x) => x.value === alias)
-        if (m?.supportsAutoMode !== false || this.host.sessionOf(loc.agent.id) !== s || permissionOf(loc.agent) !== 'auto') return
-        void q.setPermissionMode('default').catch(() => undefined)
+        if (this.host.sessionOf(loc.agent.id) !== s || permissionOf(loc.agent) !== 'auto') return
+        if (!m) return // 목록에 없는 모델: 자동인지 알 수 없다
+        if (m.supportsAutoMode !== false) return known('auto')
+        void q.setPermissionMode('default').then(() => known('default'), () => undefined)
         this.host.state.item(loc, 'system', '선택한 모델이 자동 모드를 지원하지 않아 수동 모드로 실행합니다.')
       })
       .catch(() => undefined)

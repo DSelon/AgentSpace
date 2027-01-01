@@ -71,6 +71,14 @@ export class SubagentTracker {
   /** 셸의 CLI로 부른 다른 AI: 도구 호출 id -> 그 명령의 호출별 서브 */
   private clis = new Map<string, CliRun[]>()
 
+  /**
+   * 도구(run_subagent)로 부른 서브: 실행 id(=서브 id) -> 부른 메인 에이전트 id. 그 실행의 출력은 실행 id를 에이전트 id로 넘기며,
+   * 목록은 메인 에이전트 것을 쓰고 상위가 없는 것은 그 실행 서브의 자식이 된다
+   */
+  private runOwners = new Map<string, string>()
+  /** 지금 실행 중인 실행 id. 이 서브와 그 아래는 호출자의 턴이 끝나거나 새로 시작해도 건드리지 않는다 */
+  private live = new Set<string>()
+
   constructor(
     private notify: { snapshot(): void; push(e: PushEvent): void },
     private providerOf: (agentId: string) => Provider = () => 'claude',
@@ -94,9 +102,81 @@ export class SubagentTracker {
     return last?.kind === 'peer' && last.text === text
   }
 
-  /** 에이전트의 서브에이전트 목록(없으면 빈 목록) */
+  /** 에이전트의 서브에이전트 목록(없으면 빈 목록). 실행 id면 부른 메인 에이전트의 목록 */
   list(agentId: string): SubagentMeta[] {
-    return this.subagents.get(agentId) ?? []
+    return this.subagents.get(this.owner(agentId)) ?? []
+  }
+
+  private owner(agentId: string): string {
+    return this.runOwners.get(agentId) ?? agentId
+  }
+
+  private rootOf(agentId: string): string | undefined {
+    return this.runOwners.has(agentId) ? agentId : undefined
+  }
+
+  /** 상위 서브(없으면 에이전트)의 AI. 말풍선의 보낸 쪽 아이콘과 보고 규칙의 기준 */
+  private senderAi(owner: string, parentId: string | undefined): Provider {
+    return this.list(owner).find((s) => s.id === parentId)?.provider ?? this.providerOf(owner)
+  }
+
+  private underLive(list: SubagentMeta[], sub: SubagentMeta): boolean {
+    for (let s: SubagentMeta | undefined = sub; s; s = list.find((x) => x.id === s!.parentId)) if (this.live.has(s.id)) return true
+    return false
+  }
+
+  // ---------- 도구로 부른 서브(main/delegate) ----------
+
+  /** 실행 서브를 만들고(이어 쓰면 같은 서브를 작업 중으로) 호출자의 지시를 보인다 */
+  startRun(agentId: string, meta: SubagentMeta, prompt: string, caller: string): void {
+    const owner = this.owner(agentId)
+    const list = this.subagents.get(owner) ?? []
+    const known = list.find((s) => s.id === meta.id)
+    if (known) Object.assign(known, meta)
+    else list.push({ ...meta })
+    this.subagents.set(owner, list)
+    this.runOwners.set(meta.id, owner)
+    this.live.add(meta.id)
+    this.providers.set(meta.id, this.senderAi(owner, meta.parentId))
+    this.addItem(meta.id, 'peer', prompt, undefined, undefined, caller)
+    this.notify.snapshot()
+  }
+
+  /** 실행 서브 자신의 대화에 한 줄. fromProvider: 받은 메시지의 보낸 AI */
+  runItem(runId: string, kind: ChatItem['kind'], text: string, extra: { tool?: string; input?: unknown; from?: string; fromProvider?: Provider; callId?: string } = {}): void {
+    this.addItem(runId, kind, text, extra.tool, extra.input, extra.from, false, extra.callId, extra.fromProvider)
+  }
+
+  runCard(runId: string, callId: string, text: string, tool: string, input: unknown): void {
+    this.updateCard(runId, callId, text, tool, input)
+  }
+
+  /** 실행이 끝남: 서브 상태를 바꾸고 그 아래에 남은 작업 중 서브는 중지 */
+  endRun(runId: string, status: 'completed' | 'failed' | 'stopped'): void {
+    this.live.delete(runId)
+    const owner = this.owner(runId)
+    const list = this.list(owner)
+    const under = (s: SubagentMeta): boolean => {
+      for (let p = list.find((x) => x.id === s.parentId); p; p = list.find((x) => x.id === p!.parentId)) if (p.id === runId) return true
+      return false
+    }
+    for (const s of list) {
+      if (s.id === runId) s.status = status
+      else if (s.status === 'running' && under(s) && !this.underLive(list, s)) s.status = 'stopped'
+    }
+    this.notify.snapshot()
+  }
+
+  /** 실행의 답을 호출자에게 보고한다(서브 창의 전송 카드 + 호출자 대화의 peer). 호출자가 메인이면 메인 대화에 넣을 내용을 돌려준다 */
+  reportRun(runId: string, provider: Provider, caller: string, text: string): CliReport | undefined {
+    const owner = this.owner(runId)
+    const parentId = this.list(owner).find((s) => s.id === runId)?.parentId
+    return this.report({ agentId: owner, subId: runId, parentId, provider, caller }, text)
+  }
+
+  /** 아직 도는 실행과 그 아래 서브의 id들(호출자의 파일 작업 표시를 남길 대상) */
+  liveRuns(): ReadonlySet<string> {
+    return new Set([...this.subagents.values()].flatMap((list) => list.filter((s) => this.underLive(list, s)).map((s) => s.id)))
   }
 
   /** 서브에이전트 대화. 서브에이전트가 아니거나 대화가 없으면 undefined */
@@ -107,12 +187,13 @@ export class SubagentTracker {
   /** 셸 도구가 다른 AI CLI를 비대화로 실행함: 호출마다 호출한 쪽 아래의 서브로 만들고 지시를 보인다(모르면 명령) */
   onCliCall(agent: { id: string; name: string }, toolUseId: string, parentTool: string | undefined, calls: AgentCliCall[], command: string): void {
     if (this.clis.has(toolUseId) || calls.length === 0) return
-    const list = this.subagents.get(agent.id) ?? []
-    const parentId = parentTool ? this.subByTool.get(parentTool) : undefined
+    const owner = this.owner(agent.id)
+    const list = this.subagents.get(owner) ?? []
+    const parentId = parentTool ? this.subByTool.get(parentTool) : this.rootOf(agent.id)
     const caller = promptSender(parentId ? list.find((s) => s.id === parentId) : undefined, agent.name)
-    this.subagents.set(agent.id, list)
+    this.subagents.set(owner, list)
     this.clis.set(toolUseId, [])
-    for (const call of calls) this.addCli(toolUseId, { agentId: agent.id, parentId, call, caller, instruction: call.prompt ?? `지시를 알 수 없어 명령을 표시합니다.\n${command}` })
+    for (const call of calls) this.addCli(toolUseId, { agentId: owner, parentId, call, caller, instruction: call.prompt ?? `지시를 알 수 없어 명령을 표시합니다.\n${command}` })
     this.notify.snapshot()
   }
 
@@ -126,7 +207,7 @@ export class SubagentTracker {
     const { call, parentId } = run
     list.push({ id: subId, type: call.agent ?? PROVIDER_LABEL[call.provider], description: run.instruction.slice(0, 80), status: 'running', provider: call.provider, ...(parentId ? { parentId } : {}), ...(call.model ? { model: call.model } : {}) })
     this.subagents.set(run.agentId, list)
-    this.providers.set(subId, this.providerOf(run.agentId)) // 말풍선의 보낸 쪽 아이콘은 호출자
+    this.providers.set(subId, this.senderAi(run.agentId, parentId)) // 말풍선의 보낸 쪽 아이콘은 호출자
     this.addItem(subId, 'peer', run.instruction, undefined, undefined, run.caller)
     const made: CliRun = { ...run, subId, ...(taskId ? { taskId } : {}) }
     runs.push(made)
@@ -266,7 +347,7 @@ export class SubagentTracker {
   linkAgent(agentId: string, toolUseId: string, subId: string): void {
     if (this.subByTool.get(toolUseId) === subId) return
     if (this.list(agentId).some((s) => s.id === subId)) return this.link(subId, toolUseId)
-    const r = [...this.retired.values()].find((x) => x.agentId === agentId && x.meta.id === subId)
+    const r = [...this.retired.values()].find((x) => x.agentId === this.owner(agentId) && x.meta.id === subId)
     if (r) this.revive(r, toolUseId)
   }
 
@@ -278,7 +359,7 @@ export class SubagentTracker {
       sub = { ...r.meta, status: 'running' }
       list.push(sub)
       this.subagents.set(r.agentId, list)
-      this.providers.set(sub.id, this.providerOf(r.agentId))
+      this.providers.set(sub.id, this.senderAi(r.agentId, sub.parentId))
     } else if (sub.status !== 'running') sub.status = 'running'
     this.link(sub.id, toolUseId)
     this.flushSends(r.agentId, sub.id)
@@ -302,7 +383,8 @@ export class SubagentTracker {
     if (ev.phase === 'ended') {
       for (const c of [...this.clis.values()].flat()) if (c.taskId === ev.id) this.setSubagent(c.agentId, c.subId, (s) => (s.status === ev.status ? false : ((s.status = ev.status), true)))
     }
-    const list = this.subagents.get(agentId) ?? []
+    const owner = this.owner(agentId)
+    const list = this.subagents.get(owner) ?? []
     if (ev.phase === 'started') {
       const known = list.find((s) => s.id === ev.id)
       if (known) {
@@ -314,25 +396,28 @@ export class SubagentTracker {
           this.link(ev.id, ev.toolUseId)
           this.flushPrompt(ev.toolUseId)
         }
-        this.flushSends(agentId, ev.id)
+        this.flushSends(owner, ev.id)
         if (known.status === 'running') return undefined
         known.status = 'running'
         this.notify.snapshot()
         return
       }
       // 새 턴이 지운 서브가 재개된 것이면 모델·노력 수준을 이어받는다
-      const old = [...this.retired.values()].find((r) => r.agentId === agentId && r.meta.id === ev.id)?.meta
-      list.push({ id: ev.id, description: ev.description || old?.description || '', type: ev.type ?? old?.type, status: 'running', parentId: ev.parentId ?? old?.parentId, ...(old?.model ? { model: old.model } : {}), ...(old?.effort ? { effort: old.effort } : {}) })
-      this.providers.set(ev.id, this.providerOf(agentId))
-      this.subagents.set(agentId, list)
+      const old = [...this.retired.values()].find((r) => r.agentId === owner && r.meta.id === ev.id)?.meta
+      const parentId = ev.parentId ?? old?.parentId ?? this.rootOf(agentId)
+      // 도구로 부른 서브 아래의 내장 서브는 그 서브의 AI다(아이콘·모델 이름·보고 규칙)
+      const inherited = list.find((s) => s.id === parentId)?.provider
+      list.push({ id: ev.id, description: ev.description || old?.description || '', type: ev.type ?? old?.type, status: 'running', parentId, ...(inherited ? { provider: inherited } : {}), ...(old?.model ? { model: old.model } : {}), ...(old?.effort ? { effort: old.effort } : {}) })
+      this.subagents.set(owner, list)
+      this.providers.set(ev.id, this.senderAi(owner, parentId))
       this.link(ev.id, ev.toolUseId)
       if (ev.toolUseId) this.flushPrompt(ev.toolUseId)
-      this.flushSends(agentId, ev.id)
+      this.flushSends(owner, ev.id)
     } else {
       const sub = list.find((s) => s.id === ev.id)
       // 보고는 task_updated(completed)가 먼저 와 상태가 같아져도 처리해야 한다
       if (sub && ev.report) this.deliverReport(sub, ev.report, list)
-      else if (sub && ev.status === 'completed') report = this.handback(agentId, sub, list, agentName)
+      else if (sub && ev.status === 'completed') report = this.handback(owner, sub, list, agentName)
       if (!sub || sub.status === ev.status) return report
       sub.status = ev.status
     }
@@ -345,7 +430,7 @@ export class SubagentTracker {
    * 완료 알림이 두 번 와도 한 번만 넣는다. 재개된 서브는 마지막으로 받은 메시지 뒤만 본다. Codex·agy의 자동 보고는 각 기록 해석기가 만든다.
    */
   private handback(agentId: string, sub: SubagentMeta, list: SubagentMeta[], agentName: string): CliReport | undefined {
-    if (this.providerOf(agentId) !== 'claude' || this.reported.has(sub.id)) return undefined
+    if ((sub.provider ?? this.providerOf(agentId)) !== 'claude' || this.reported.has(sub.id)) return undefined
     const items = this.subItems.get(sub.id) ?? []
     const answer = this.finals.get(sub.id)
     if (answer === undefined || items.slice(items.findLastIndex((i) => i.kind === 'peer') + 1).some((i) => i.tool === 'SubagentHandback')) return undefined
@@ -370,7 +455,11 @@ export class SubagentTracker {
   /** onlyEnded: 끝난 서브만 지우고 아직 도는 서브(백그라운드)는 목록·대화·연결을 남긴다(새 턴) */
   clearSubagents(agentId: string, onlyEnded = false): void {
     const list = this.subagents.get(agentId) ?? []
-    const ids = new Set(list.filter((s) => !onlyEnded || s.status !== 'running').map((s) => s.id))
+    const ids = new Set(list.filter((s) => !onlyEnded || (s.status !== 'running' && !this.underLive(list, s))).map((s) => s.id))
+    if (!onlyEnded) for (const [run, owner] of this.runOwners) if (owner === agentId) {
+      this.runOwners.delete(run)
+      this.live.delete(run)
+    }
     for (const id of ids) {
       this.subItems.delete(id)
       this.finals.delete(id)
@@ -403,7 +492,7 @@ export class SubagentTracker {
   /** 서브에이전트 표시 이름(목록과 같은 규칙: type 우선, 없으면 설명). 못 찾으면(다시 켠 뒤 아직 안 움직인 서브 등) fallback */
   subagentLabel(agentId: string, toolUseId: string, fallback = ''): string {
     const id = this.subByTool.get(toolUseId)
-    const meta = id ? (this.subagents.get(agentId) ?? []).find((s) => s.id === id) : this.retired.get(toolUseId)?.meta
+    const meta = id ? this.list(agentId).find((s) => s.id === id) : this.retired.get(toolUseId)?.meta
     return meta ? promptSender(meta, '서브에이전트') : fallback || '서브에이전트'
   }
 
@@ -421,7 +510,10 @@ export class SubagentTracker {
 
   /** subCard로 넣은 카드의 내용을 바꾼다 */
   updateSubCard(toolUseId: string, callId: string, text: string, tool: string, input: unknown): void {
-    const id = this.subByTool.get(toolUseId)
+    this.updateCard(this.subByTool.get(toolUseId), callId, text, tool, input)
+  }
+
+  private updateCard(id: string | undefined, callId: string, text: string, tool: string, input: unknown): void {
     const item = id ? this.subItems.get(id)?.find((i) => i.callId === callId) : undefined
     if (!id || !item) return
     Object.assign(item, { text, tool, input })
@@ -496,8 +588,8 @@ export class SubagentTracker {
   onAgentCall(agent: { id: string; name: string }, toolUseId: string, parentTool: string | undefined, input: unknown): void {
     const prompt = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).prompt : undefined
     if (typeof prompt !== 'string' || prompt.trim() === '') return
-    const parentId = parentTool ? this.subByTool.get(parentTool) : undefined
-    const parent = parentId ? (this.subagents.get(agent.id) ?? []).find((s) => s.id === parentId) : undefined
+    const parentId = parentTool ? this.subByTool.get(parentTool) : this.rootOf(agent.id)
+    const parent = parentId ? this.list(agent.id).find((s) => s.id === parentId) : undefined
     this.agentPrompts.set(toolUseId, { text: prompt, from: promptSender(parent, agent.name) })
     this.flushPrompt(toolUseId)
   }
@@ -510,13 +602,13 @@ export class SubagentTracker {
   onSendMessage(agent: { id: string; name: string }, toolUseId: string, parentTool: string | undefined, input: unknown): void {
     const o = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
     if (typeof o.to !== 'string' || typeof o.message !== 'string' || o.message.trim() === '') return
-    const list = this.subagents.get(agent.id) ?? []
-    const parentId = parentTool ? this.subByTool.get(parentTool) : undefined
+    const list = this.list(agent.id)
+    const parentId = parentTool ? this.subByTool.get(parentTool) : this.rootOf(agent.id)
     const parent = parentId ? list.find((s) => s.id === parentId) : undefined
     const from = promptSender(parent, agent.name)
     const target = list.find((s) => s.id === o.to)
     if (target?.status === 'running') return this.addItem(target.id, 'peer', o.message, undefined, undefined, from, true)
-    this.sends.push({ agentId: agent.id, tool: toolUseId, to: o.to, text: o.message, from })
+    this.sends.push({ agentId: this.owner(agent.id), tool: toolUseId, to: o.to, text: o.message, from })
     if (this.sends.length > MAX_SENDS) this.sends.splice(0, this.sends.length - MAX_SENDS)
   }
 
@@ -542,7 +634,7 @@ export class SubagentTracker {
 
   /** 서브에이전트 하나를 고쳐 쓰고, 바뀌었으면(변경 함수가 true) 스냅샷을 보낸다 */
   setSubagent(agentId: string, subId: string | undefined, change: (s: SubagentMeta) => boolean): void {
-    const sub = subId ? (this.subagents.get(agentId) ?? []).find((s) => s.id === subId) : undefined
+    const sub = subId ? this.list(agentId).find((s) => s.id === subId) : undefined
     if (sub && change(sub)) this.notify.snapshot()
   }
 
@@ -551,14 +643,15 @@ export class SubagentTracker {
    * 새 턴이 지운 서브면 보관한 사본에 채워, 나중에 재개될 때 이름이 보이게 한다
    */
   nameSubagent(agentId: string, subId: string, name: { description: string; type?: string; parentId?: string }): void {
+    const root = this.rootOf(agentId) // 실행 서브 바로 아래로 두었던 것은 뒤늦게 안 상위가 있으면 그리로 옮긴다
     const fill = (s: SubagentMeta): boolean => {
-      const next = { description: s.description || name.description, type: s.type || name.type, parentId: s.parentId ?? name.parentId }
+      const next = { description: s.description || name.description, type: s.type || name.type, parentId: s.parentId && s.parentId !== root ? s.parentId : (name.parentId ?? s.parentId) }
       if (next.description === s.description && next.type === s.type && next.parentId === s.parentId) return false
       Object.assign(s, next)
       return true
     }
     this.setSubagent(agentId, subId, fill)
-    for (const r of this.retired.values()) if (r.agentId === agentId && r.meta.id === subId) fill(r.meta)
+    for (const r of this.retired.values()) if (r.agentId === this.owner(agentId) && r.meta.id === subId) fill(r.meta)
   }
 
   setSubEffort(agentId: string, subId: string, level: string): void {
@@ -567,12 +660,13 @@ export class SubagentTracker {
 
   /** 작업 중단: CLI로 부른 것도 중지 */
   stopCli(agentId: string): void {
-    for (const s of this.list(agentId)) if (s.provider && s.status === 'running') this.setSubagent(agentId, s.id, (x) => ((x.status = 'stopped'), true))
+    for (const s of this.list(agentId)) if (s.provider && s.status === 'running' && !this.underLive(this.list(agentId), s)) this.setSubagent(agentId, s.id, (x) => ((x.status = 'stopped'), true))
   }
 
   /** 실행이 끝났는데 아직 running인 서브에이전트는 중지로 표시. keepCli: CLI로 부른 것은 셸 결과가 올 때까지 둔다(턴이 끝나도 명령은 돈다) */
   stopSubagents(agentId: string, keepCli = false): void {
-    const running = (this.subagents.get(agentId) ?? []).filter((s) => s.status === 'running' && !(keepCli && s.provider))
+    const list = this.subagents.get(agentId) ?? []
+    const running = list.filter((s) => s.status === 'running' && !(keepCli && s.provider) && !this.underLive(list, s))
     if (running.length === 0) return
     for (const s of running) s.status = 'stopped'
     this.notify.snapshot()

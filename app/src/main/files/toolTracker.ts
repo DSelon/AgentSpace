@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { isSubagentCall } from '../../core/bridgeTools'
 import { actorKey, actorOf, sameActor } from '../../core/actor'
 import { extractBashFolderTargets, extractToolTarget } from '../../core/fileTools'
 import type { Actor, FileMark } from '../../shared/types'
@@ -10,7 +11,8 @@ import { trackedRel } from './realPath'
 
 /** 도구를 마지막으로 호출한 뒤 이 시간 안에 감시기가 잡은 변경은 그 에이전트가 한 것으로 본다(실행이 이미 끝났어도) */
 const RECENT_MS = 5000
-const isSubagentLaunch = (toolName: string): boolean => toolName === 'Agent' || toolName === 'Task'
+/** 서브에이전트를 띄우거나 기다리는 호출(내장 Agent·Task, 앱의 run_subagent·wait_subagent) */
+const isSubagentLaunch = (toolName: string): boolean => toolName === 'Agent' || toolName === 'Task' || isSubagentCall(toolName)
 /** 도구 호출이 끝나도 '작업 중' 표시를 최소 이만큼은 유지한다(읽기는 수 ms에 끝나 상태 알림(80ms 병합)에 잡히지 않기 때문) */
 const MIN_SHOW_MS = 1500
 
@@ -23,6 +25,7 @@ interface PendingTool {
   agentName: string
   /** 서브에이전트 안의 호출이면 그 서브에이전트 이름 */
   sub?: string
+  subId?: string
   startedAt: number
   /** 호출은 끝났지만 최소 표시 시간 때문에 표시만 남아 있는 상태 */
   ended?: boolean
@@ -87,7 +90,7 @@ export class FileToolTracker {
       this.callers.set(toolUseId, { project, actor })
       this.touch(project, actor)
     }
-    if (toolName === 'Bash') this.startFolderTargets(project, agent, actor, sub, toolUseId, toolInput)
+    if (toolName === 'Bash') this.startFolderTargets(project, agent, actor, { sub, subId }, toolUseId, toolInput)
     const target = extractToolTarget(toolName, toolInput)
     if (!target) return
     const rel = trackedRel(project, target.path)
@@ -102,6 +105,7 @@ export class FileToolTracker {
       agentId: agent.id,
       agentName: agent.name,
       sub,
+      subId,
       startedAt: Date.now()
     })
     if (target.access === 'write') this.changes.suppress(rel)
@@ -110,7 +114,7 @@ export class FileToolTracker {
   }
 
   /** Bash의 mkdir/rmdir/rm/mv/cp가 건드리는 폴더를 '작업 중'으로 표시한다(생성·제거 기록은 감시기가 남긴다) */
-  private startFolderTargets(project: string, agent: { id: string; name: string }, actor: Actor, sub: string | undefined, toolUseId: string, toolInput: unknown): void {
+  private startFolderTargets(project: string, agent: { id: string; name: string }, actor: Actor, by: { sub?: string; subId?: string }, toolUseId: string, toolInput: unknown): void {
     const command = typeof toolInput === 'object' && toolInput !== null ? (toolInput as Record<string, unknown>).command : undefined
     let n = 0
     for (const t of extractBashFolderTargets(command)) {
@@ -119,7 +123,7 @@ export class FileToolTracker {
       if (!isDir && !t.mayNotExist) continue
       const rel = trackedRel(project, abs)
       if (!rel) continue
-      this.pending.set(`${toolUseId}#dir${n++}`, { project, rel, access: 'write', existed: isDir, agentId: agent.id, agentName: agent.name, sub, startedAt: Date.now(), folder: true })
+      this.pending.set(`${toolUseId}#dir${n++}`, { project, rel, access: 'write', existed: isDir, agentId: agent.id, agentName: agent.name, ...by, startedAt: Date.now(), folder: true })
       setLastWork((this.store.data.marks[project] ??= {}), rel, actor, Date.now())
     }
     if (n > 0) this.hooks.onSnapshotChange()
@@ -168,10 +172,10 @@ export class FileToolTracker {
   }
 
   /** 에이전트 실행이 끝났을 때 아직 끝나지 않은('작업 중' 그대로 남은) 표시 정리. 최소 표시 중인 것은 그대로 만료된다. */
-  clearAgent(agentId: string): void {
+  clearAgent(agentId: string, keepSubs?: ReadonlySet<string>): void {
     let changed = false
     for (const [id, p] of this.pending) {
-      if (p.agentId === agentId && !p.ended) {
+      if (p.agentId === agentId && !p.ended && !(p.subId && keepSubs?.has(p.subId))) {
         this.pending.delete(id)
         changed = true
       }
