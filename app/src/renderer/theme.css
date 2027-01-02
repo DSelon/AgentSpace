@@ -71,6 +71,14 @@
   --err-tint: rgba(232, 119, 111, 0.14);
   --ok: #8fb89c;
   --ok-tint: rgba(143, 184, 156, 0.14);
+  --plan-fg: #ffffff;
+  --plan-go: #0e7490;
+  --plan-plus: #2563eb;
+  --plan-pro: #7c3aed;
+  --plan-max: #b45309;
+  --plan-ultra: #be185d;
+  --plan-org: #4d7c0f;
+  --plan-other: #475569;
   --folder: #c9a352;
   --md-teal: #5aaab4;
   --md-edge-label: #1e1e20;

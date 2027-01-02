@@ -42,6 +42,23 @@ export function planFromAgyTier(tier: unknown): AccountPlan | undefined {
   return { name, detail: rawName }
 }
 
+export type PlanTier = 'free' | 'go' | 'plus' | 'pro' | 'max' | 'ultra' | 'org' | 'other'
+
+const ORG_RE = /(team|business|enterprise|ent26|edu|sci)/
+
+/** 요금제 표시 이름으로 배지 색 종류를 정한다(공백·대소문자 무시, 조직·교육 계열은 org) */
+export function planTier(name: string): PlanTier {
+  const s = name.toLowerCase().replace(/\s+/g, '')
+  if (ORG_RE.test(s)) return 'org'
+  if (s === 'free') return 'free'
+  if (s === 'go') return 'go'
+  if (s === 'plus') return 'plus'
+  if (s === 'pro' || s === 'prolite') return 'pro'
+  if (s === 'max' || s === 'promax') return 'max'
+  if (s === 'ultra') return 'ultra'
+  return 'other'
+}
+
 /** ACP session 응답에서 `_meta.antigravity.tier`를 꺼내 AccountPlan으로 바꾼다 */
 export function planFromAgySessionMeta(res: unknown): AccountPlan | undefined {
   if (!isObj(res) || !isObj(res._meta) || !isObj(res._meta.antigravity)) return undefined

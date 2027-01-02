@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { planFromAgySessionMeta, planFromAgyTier, planFromSubscriptionType } from './plan'
+import { planFromAgySessionMeta, planFromAgyTier, planFromSubscriptionType, planTier } from './plan'
 
 describe('planFromSubscriptionType', () => {
   it('converts Claude/Codex subscription ids to display names', () => {
@@ -46,5 +46,39 @@ describe('planFromAgyTier', () => {
       name: 'Pro',
       detail: 'Google AI Pro'
     })
+  })
+})
+
+describe('planTier', () => {
+  it('classifies free and individual paid tiers ignoring case and whitespace', () => {
+    expect(planTier('Free')).toBe('free')
+    expect(planTier('  free ')).toBe('free')
+    expect(planTier('Go')).toBe('go')
+    expect(planTier('plus')).toBe('plus')
+    expect(planTier('Pro')).toBe('pro')
+    expect(planTier('Pro Lite')).toBe('pro')
+    expect(planTier('PROLITE')).toBe('pro')
+    expect(planTier('Max')).toBe('max')
+    expect(planTier('Pro Max')).toBe('max')
+    expect(planTier('PROMAX')).toBe('max')
+    expect(planTier('Ultra')).toBe('ultra')
+  })
+
+  it('classifies team, business, enterprise, ent26, edu, and sci plans as org', () => {
+    expect(planTier('Team')).toBe('org')
+    expect(planTier('Business')).toBe('org')
+    expect(planTier('Enterprise')).toBe('org')
+    expect(planTier('Ent26')).toBe('org')
+    expect(planTier('Edu')).toBe('org')
+    expect(planTier('Sci')).toBe('org')
+    expect(planTier('Edu Plus')).toBe('org')
+    expect(planTier('Edu Pro')).toBe('org')
+    expect(planTier('Self Serve Business Prolite')).toBe('org')
+  })
+
+  it('falls back to other for unknown or empty plan names', () => {
+    expect(planTier('')).toBe('other')
+    expect(planTier('Starter')).toBe('other')
+    expect(planTier('Some Future Plan')).toBe('other')
   })
 })

@@ -23,7 +23,8 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
   const activeCodex = snap.codexAccounts.find((a) => a.id === snap.activeCodexAccountId)
   const activeAgy = snap.antigravityAccounts.find((a) => a.id === snap.activeAntigravityAccountId)
   const actives = ([['claude', active], ['codex', activeCodex], ['antigravity', activeAgy]] as [Provider, Account | undefined][]).filter((x): x is [Provider, Account] => !!x[1])
-  const spinning = actives.some(([, a]) => refreshing.includes(a.id))
+  const allAccounts = [...snap.accounts, ...snap.codexAccounts, ...snap.antigravityAccounts]
+  const spinning = allAccounts.some((a) => refreshing.includes(a.id))
   const { notify } = useDialogs()
   const [projectPop, setProjectPop] = useState<DOMRect>()
   const run = (p: Promise<unknown>): void => void p.catch((e: Error) => notify(e.message))
@@ -67,8 +68,8 @@ export function TopBar({ snap, now, onOpenSettings, onOpenAccounts, refreshing, 
         {actives.map(([p, a]) => (
           <ProviderUsage key={p} provider={p} account={a} now={now} />
         ))}
-        {actives.length > 0 && (
-          <button className="icon-btn usage-refresh" title="Claude Code·Codex·Antigravity 사용량 새로고침" aria-label="Claude Code·Codex·Antigravity 사용량 새로고침" disabled={spinning} onClick={() => actives.forEach(([, a]) => onRefresh(a.id))}>
+        {allAccounts.length > 0 && (
+          <button className="icon-btn usage-refresh" title="모든 계정 사용량 새로고침" aria-label="모든 계정 사용량 새로고침" disabled={spinning} onClick={() => allAccounts.forEach((a) => onRefresh(a.id))}>
             <Icon name="refresh" className={spinning ? 'spin' : undefined} />
           </button>
         )}
