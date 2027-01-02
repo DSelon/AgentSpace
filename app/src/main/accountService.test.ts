@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // claude 실행을 가짜로 대체: login은 우리가 종료 시점을 제어하고, status는 loggedIn 값을 돌려준다.
-const fake = vi.hoisted(() => ({ children: [] as (EventEmitter & { kill: () => void })[], loggedIn: false, spawnError: undefined as Error | undefined }))
+const fake = vi.hoisted(() => ({ children: [] as (EventEmitter & { kill: () => void })[], loggedIn: false, statusExtra: {} as Record<string, unknown>, spawnError: undefined as Error | undefined }))
 vi.mock('node:child_process', () => ({
   spawn: () => {
     const child = Object.assign(new EventEmitter(), { kill: () => child.emit('exit', 1) })
@@ -14,7 +14,7 @@ vi.mock('node:child_process', () => ({
     return child
   },
   execFile: (_f: string, _a: string[], _o: unknown, cb: (e: Error | null, out: string) => void) =>
-    cb(null, JSON.stringify(fake.loggedIn ? { authMethod: 'claude.ai', email: 'a@b.c' } : { authMethod: 'none' }))
+    cb(null, JSON.stringify(fake.loggedIn ? { authMethod: 'claude.ai', email: 'a@b.c', ...fake.statusExtra } : { authMethod: 'none' }))
 }))
 
 const { ClaudeAccountService } = await import('./claude/accountService')
@@ -34,6 +34,7 @@ describe('AccountService.addByLogin', () => {
   beforeEach(() => {
     fake.children.length = 0
     fake.spawnError = undefined
+    fake.statusExtra = {}
   })
 
   it('로그인 성공 시에만 목록에 추가하고 첫 계정을 활성화', async () => {
@@ -91,6 +92,35 @@ describe('AccountService.clearExpired', () => {
     expect(seen).toEqual(['a'])
     expect(account.limitedUntil).toBeUndefined()
     expect(account.usage).toBe(usage)
+  })
+})
+
+describe('ClaudeAccountService.refreshStatus 요금제', () => {
+  it('subscriptionType을 요금제로 저장하고 null·unknown이면 지우며, 필드가 없으면 유지한다', async () => {
+    const { store, service } = setup()
+    const account: { id: string; name: string; configDir: string; loggedIn?: boolean; plan?: { name: string } } = { id: 'a', name: '계정 1', configDir: 'a', loggedIn: true }
+    store.data.accounts = [account]
+    fake.loggedIn = true
+
+    fake.statusExtra = { subscriptionType: 'max' }
+    await service.refreshStatus('a')
+    expect(account.plan).toEqual({ name: 'Max' })
+
+    fake.statusExtra = {}
+    await service.refreshStatus('a')
+    expect(account.plan).toEqual({ name: 'Max' })
+
+    fake.statusExtra = { subscriptionType: null }
+    await service.refreshStatus('a')
+    expect(account.plan).toBeUndefined()
+
+    fake.statusExtra = { subscriptionType: 'pro' }
+    await service.refreshStatus('a')
+    expect(account.plan).toEqual({ name: 'Pro' })
+
+    fake.statusExtra = { subscriptionType: 'unknown' }
+    await service.refreshStatus('a')
+    expect(account.plan).toBeUndefined()
   })
 })
 

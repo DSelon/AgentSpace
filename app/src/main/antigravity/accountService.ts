@@ -3,8 +3,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseAgyEmail, parseAgyModels, usageFromAgy } from '../../core/antigravityUsage'
-import type { Account, AntigravityModelInfo } from '../../shared/types'
-import { AccountService, LOGIN_TIMEOUT_MESSAGE, LOGIN_TIMEOUT_MS, type PendingLogin } from '../accountService'
+import { isObj, str, type Obj } from '../../core/guards'
+import { planFromAgySessionMeta } from '../../core/plan'
+import type { Account, AccountPlan, AntigravityModelInfo } from '../../shared/types'
+import { AccountService, LOGIN_TIMEOUT_MESSAGE, LOGIN_TIMEOUT_MS, type AccountStatus, type PendingLogin } from '../accountService'
+import { APP_VERSION } from '../appVersion'
 import { CodexRpc, spawnLineTransport, type RpcTransport } from '../codex/rpc'
 import type { Store } from '../store'
 import { syncUserSkills } from '../userSkills'
@@ -18,6 +21,7 @@ const AUTH_ENV_VARS = ['GEMINI_API_KEY', 'GOOGLE_API_KEY']
  */
 const FILE_TOKEN_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: 'true' }
 const CMD_TIMEOUT_MS = 30_000
+const PLAN_TIMEOUT_MS = 15_000
 
 export interface AgyRunResult {
   code: number | null
@@ -142,12 +146,70 @@ export class AntigravityAccountService extends AccountService {
     })
   }
 
-  /** `agy login --status`: 종료 코드 0이면 로그인, 출력에서 표시용 이메일만 읽는다. 실행 실패는 알 수 없음(undefined) */
-  protected override async queryStatus(account: Account): Promise<{ loggedIn: boolean; email?: string } | undefined> {
+  /** `agy login --status`: 종료 코드 0이면 로그인, 출력에서 표시용 이메일만 읽는다. 로그인 상태면 ACP로 요금제도 조회한다(실패해도 로그인 판정에 영향 없음) */
+  protected override async queryStatus(account: Account): Promise<AccountStatus | undefined> {
     const r = await this.run(account, ['login', '--status'])
     if (r.error || r.code === null) return undefined
     if (r.code !== 0) return { loggedIn: false }
-    return { loggedIn: true, email: parseAgyEmail(r.stdout) }
+    const email = parseAgyEmail(r.stdout)
+    const { plan, planSessionId } = await this.queryPlan(account)
+    return {
+      loggedIn: true,
+      email,
+      ...(plan !== undefined ? { plan } : {}),
+      ...(planSessionId !== undefined ? { planSessionId } : {})
+    }
+  }
+
+  /**
+   * ACP 세션을 잠시 열어 `_meta.antigravity.tier`에서 요금제를 읽는다.
+   * 저장된 planSessionId가 있으면 `session/resume`을 먼저 시도하고, 없거나 실패하면 `session/new`로 하나 만들어 재사용한다.
+   * 실패·시간 초과면 빈 객체를 돌려 기존 plan을 유지한다.
+   */
+  private async queryPlan(account: Account): Promise<{ plan?: AccountPlan; planSessionId?: string }> {
+    if (!fs.existsSync(account.configDir)) return {}
+    let rpc: CodexRpc | undefined
+    let timer: NodeJS.Timeout | undefined
+    try {
+      fs.mkdirSync(this.accountsRoot, { recursive: true })
+      rpc = this.connect(account, this.accountsRoot)
+      const client = rpc
+      const task = async (): Promise<{ plan?: AccountPlan; planSessionId?: string }> => {
+        await client.request('initialize', {
+          protocolVersion: 1,
+          clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+          clientInfo: { name: 'agentspace', title: 'AgentSpace', version: APP_VERSION }
+        })
+        const base = { cwd: this.accountsRoot, mcpServers: [] }
+        let res: Obj | undefined
+        let sessionId = account.planSessionId
+        if (sessionId) {
+          try {
+            res = (await client.request<Obj | null>('session/resume', { sessionId, ...base })) ?? undefined
+          } catch {
+            res = undefined
+          }
+        }
+        if (!res) {
+          res = await client.request<Obj>('session/new', base)
+          sessionId = isObj(res) ? str(res.sessionId) || undefined : undefined
+        }
+        const plan = planFromAgySessionMeta(res)
+        return { ...(plan ? { plan } : {}), ...(sessionId ? { planSessionId: sessionId } : {}) }
+      }
+      return await Promise.race([
+        task(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('시간 초과')), PLAN_TIMEOUT_MS)
+          timer.unref?.()
+        })
+      ])
+    } catch {
+      return {}
+    } finally {
+      clearTimeout(timer)
+      rpc?.close()
+    }
   }
 
   /** `agy models`로 쓸 수 있는 모델을 읽는다(로그인이 필요하다). 활성 계정으로 조회하고, 없거나 실패하면 빈 목록 */

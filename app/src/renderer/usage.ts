@@ -1,4 +1,4 @@
-import { agyShownUsage } from '../core/antigravityUsage'
+import { agySplitUsage } from '../core/antigravityUsage'
 import { isUnconfirmed, orderedUsage } from '../core/limits'
 import type { Account, Provider, UsageInfo, UsageWindow } from '../shared/types'
 import { formatReset, formatWhen } from './format'
@@ -16,10 +16,16 @@ export interface UsageView {
   unconfirmed?: boolean
 }
 
-/** 화면(상단 바·계정 팝업)에 보일 사용량 구간. 제공자별로 보일 구간과 이름은 여기서만 정한다 */
+/** 화면(상단 바·계정 팝업)에 보일 주 사용량 구간. 제공자별로 보일 구간과 이름은 여기서만 정한다 */
 export function shownUsage(provider: Provider, usage: UsageInfo | undefined): ReturnType<typeof orderedUsage> {
   const all = orderedUsage(usage)
-  return provider === 'antigravity' ? agyShownUsage(all) : all
+  return provider === 'antigravity' ? agySplitUsage(all).primary : all
+}
+
+/** 주 구간 아래 보조로 보일 모델 묶음(Antigravity의 Claude·GPT 등). Gemini 그룹이 없거나 다른 제공자면 빈 목록 */
+export function secondaryUsage(provider: Provider, usage: UsageInfo | undefined): ReturnType<typeof agySplitUsage<ReturnType<typeof orderedUsage>[number]>>['secondary'] {
+  if (provider !== 'antigravity') return []
+  return agySplitUsage(orderedUsage(usage)).secondary
 }
 
 /** 사용률에 따른 색 단계 클래스(70% 이상 ' mid', 90% 이상 ' high') */

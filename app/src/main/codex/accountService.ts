@@ -2,8 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { codexModelName } from '../../core/modelName'
 import { usageFromCodexRead } from '../../core/codexUsage'
+import { planFromSubscriptionType } from '../../core/plan'
 import type { Account, CodexModelInfo } from '../../shared/types'
-import { AccountService, LOGIN_TIMEOUT_MESSAGE, LOGIN_TIMEOUT_MS, type PendingLogin } from '../accountService'
+import { AccountService, LOGIN_TIMEOUT_MESSAGE, LOGIN_TIMEOUT_MS, type AccountStatus, type PendingLogin } from '../accountService'
 import { APP_VERSION } from '../appVersion'
 import type { Store } from '../store'
 import { syncAccountSkills } from '../userSkills'
@@ -95,14 +96,19 @@ export class CodexAccountService extends AccountService {
     }
   }
 
-  protected override async queryStatus(account: Account): Promise<{ loggedIn: boolean; email?: string } | undefined> {
+  protected override async queryStatus(account: Account): Promise<AccountStatus | undefined> {
     let rpc: CodexRpc | undefined
     try {
       rpc = await this.open(account)
       const res = await rpc.request<{ account?: Obj | null }>('account/read', { refreshToken: false })
       const a = res.account
       if (!a) return { loggedIn: false }
-      return { loggedIn: true, email: a.type === 'chatgpt' && typeof a.email === 'string' ? a.email : undefined }
+      const plan = 'planType' in a ? planFromSubscriptionType(a.planType) : undefined
+      return {
+        loggedIn: true,
+        email: a.type === 'chatgpt' && typeof a.email === 'string' ? a.email : undefined,
+        ...(plan !== undefined ? { plan } : {})
+      }
     } catch {
       return undefined // 일시 오류면 기존 상태 유지
     } finally {

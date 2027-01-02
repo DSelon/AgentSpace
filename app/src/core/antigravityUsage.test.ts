@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agyRejectedResetsAt, agyShownUsage, isAgyLimitMessage, parseAgyEmail, parseAgyModels, usageFromAgy } from './antigravityUsage'
+import { agyRejectedResetsAt, agySplitUsage, isAgyLimitMessage, parseAgyEmail, parseAgyModels, usageFromAgy } from './antigravityUsage'
 import { orderedUsage } from './limits'
 
 const NOW = Date.parse('2026-12-22T00:00:00Z')
@@ -50,15 +50,19 @@ describe('usageFromAgy', () => {
       ['3p-weekly', 'Claude and GPT 주간', 10080, 0]
     ])
     expect(rows.map((r) => r.window.resetsAt)).toEqual([Date.parse('2026-12-22T04:28:54Z'), Date.parse('2026-12-29T15:28:54Z'), undefined, undefined])
-    // 화면은 Gemini 두 구간만, 접두사 없이
-    expect(agyShownUsage(rows).map((r) => [r.key, r.label, Math.round(r.window.utilizationPercent!)])).toEqual([['gemini-5h', '5시간', 3], ['gemini-weekly', '주간', 1]])
+    // 화면은 Gemini 두 구간만 주 항목으로(접두사 없이), Claude and GPT는 보조 그룹으로 분리
+    const split = agySplitUsage(rows)
+    expect(split.primary.map((r) => [r.key, r.label, Math.round(r.window.utilizationPercent!)])).toEqual([['gemini-5h', '5시간', 3], ['gemini-weekly', '주간', 1]])
+    expect(split.secondary.map((g) => [g.group, g.items.map((i) => [i.key, i.label])])).toEqual([
+      ['Claude and GPT', [['3p-5h', '5시간'], ['3p-weekly', '주간']]]
+    ])
   })
 
   it('무료: 그룹이 하나면 그룹 이름 없이 주간 한 구간', () => {
     const json = usageJson([{ name: 'Gemini Models', buckets: [{ id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 1, reset_time: '2026-12-29T16:00:07Z' }] }])
     const rows = orderedUsage(usageFromAgy(json, NOW))
     expect(rows.map((r) => [r.label, r.window.mins, r.window.group])).toEqual([['주간', 10080, undefined]])
-    expect(agyShownUsage(rows)).toEqual(rows)
+    expect(agySplitUsage(rows)).toEqual({ primary: rows, secondary: [] })
   })
 
   it('초 단위 reset_time 숫자도 ms로 정규화한다', () => {

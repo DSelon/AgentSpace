@@ -64,6 +64,13 @@ export interface UsageWindow {
 /** 구간별 마지막 사용량. 받은 적 없는 구간은 없다. */
 export type UsageInfo = Record<UsageWindowKey, UsageWindow>
 
+export interface AccountPlan {
+  /** 배지에 표시할 짧은 이름 (예: Pro, Free, Ultra) */
+  name: string
+  /** 툴팁에 표시할 원래 이름 (예: Google AI Pro) */
+  detail?: string
+}
+
 export interface Account {
   id: string
   name: string
@@ -71,6 +78,10 @@ export interface Account {
   configDir: string
   email?: string
   loggedIn?: boolean
+  /** 구독 요금제(배지·툴팁용). 로그아웃하거나 요금제 없음이 확인되면 지운다 */
+  plan?: AccountPlan
+  /** (Antigravity) 요금제 조회에 재사용하는 ACP 세션 id. 대화 파일이 쌓이지 않게 계정마다 하나만 둔다 */
+  planSessionId?: string
   /** 한도 도달 상태이면 초기화 예정 시각(ms epoch) */
   limitedUntil?: number
   usage?: UsageInfo

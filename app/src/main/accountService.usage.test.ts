@@ -79,4 +79,53 @@ describe('AccountService.fetchUsage: 조회 실패와 구독 사용 불가', () 
     await slow
     expect(account.usageFailedAt).toBeUndefined()
   })
+
+  it('조회가 실패하고 .claude.json의 billingType이 none이면 구독 만료로 판정한다', async () => {
+    const { account, fetch } = setup()
+    fs.mkdirSync(account.configDir, { recursive: true })
+    fs.writeFileSync(path.join(account.configDir, '.claude.json'), JSON.stringify({ oauthAccount: { billingType: 'none' } }))
+    answer.report = reply(null)
+    await fetch()
+    expect(account.usageFailedAt).toBeGreaterThan(0)
+    expect(account.subscriptionBlockedAt).toBeGreaterThan(0)
+  })
+
+  it('billingType이 stripe_subscription이거나 파일이 깨져 있으면 실패해도 만료로 보지 않는다', async () => {
+    const a = setup()
+    fs.mkdirSync(a.account.configDir, { recursive: true })
+    fs.writeFileSync(path.join(a.account.configDir, '.claude.json'), JSON.stringify({ oauthAccount: { billingType: 'stripe_subscription' } }))
+    answer.report = reply(null)
+    await a.fetch()
+    expect(a.account.subscriptionBlockedAt).toBeUndefined()
+
+    const b = setup()
+    fs.mkdirSync(b.account.configDir, { recursive: true })
+    fs.writeFileSync(path.join(b.account.configDir, '.claude.json'), '{broken')
+    await b.fetch()
+    expect(b.account.subscriptionBlockedAt).toBeUndefined()
+  })
+
+  it('billingType이 none이어도 조회가 성공하면 만료로 보지 않는다', async () => {
+    const { account, fetch } = setup()
+    fs.mkdirSync(account.configDir, { recursive: true })
+    fs.writeFileSync(path.join(account.configDir, '.claude.json'), JSON.stringify({ oauthAccount: { billingType: 'none' } }))
+    answer.report = server(20)
+    await fetch()
+    expect(account.subscriptionBlockedAt).toBeUndefined()
+  })
+
+  it('billingType이 none이어도 더 새로운 성공 뒤에 늦게 끝난 실패는 만료로 만들지 않는다', async () => {
+    const { account, fetch } = setup()
+    fs.mkdirSync(account.configDir, { recursive: true })
+    fs.writeFileSync(path.join(account.configDir, '.claude.json'), JSON.stringify({ oauthAccount: { billingType: 'none' } }))
+    let resolveSlow!: (v: unknown) => void
+    answer.report = () => new Promise((r) => (resolveSlow = r))
+    const slow = fetch()
+    answer.report = server(10)
+    await fetch()
+    resolveSlow({ subscription_type: 'pro', rate_limits_available: true, rate_limits: null })
+    await slow
+    expect(account.usageFailedAt).toBeUndefined()
+    expect(account.subscriptionBlockedAt).toBeUndefined()
+  })
 })

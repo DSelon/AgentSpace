@@ -1,18 +1,25 @@
 import { PROVIDER_LABEL } from '../../shared/providers'
 import type { Account, Provider } from '../../shared/types'
 import { nearestRanks } from '../../core/limits'
-import { levelClass, shownUsage, usageProblem, usageView } from '../usage'
+import { levelClass, secondaryUsage, shownUsage, usageProblem, usageView } from '../usage'
 import { Icon, ProviderIcon } from './Icons'
-import { UsageLabel } from './UsageLabel'
+import { shortUsageLabel, UsageLabel } from './UsageLabel'
 
 /** 제공자 하나의 현재 계정 사용량: 요금제가 가진 구간마다(있는 것만) 게이지, 사용률, 초기화 시각. 제공자 아이콘·색으로 다른 제공자와 구분한다 */
 export function ProviderUsage({ provider, account, now }: { provider: Provider; account: Account; now: number }) {
   const received = shownUsage(provider, account.usage)
+  const secondary = secondaryUsage(provider, account.usage)
   const problem = usageProblem(account, received.length)
   const windows = problem ? [] : received
   const labels = windows.map((w) => w.label)
   const views = windows.map((w) => usageView(w.window, now, account.usageFailedAt))
   const ranks = nearestRanks(views.map((v) => v.value))
+  const extraTip = problem || secondary.length === 0
+    ? ''
+    : '\n' + secondary.map(({ group, items }) => `${shortUsageLabel(group)}: ${items.map((w) => {
+        const v = usageView(w.window, now, account.usageFailedAt)
+        return `${w.label} ${v.percent || '-'}${v.reset ? ` (${v.reset})` : ''}`
+      }).join(', ')}`).join('\n')
   return (
     <div className={`usage-group ${provider}`}>
       <ProviderIcon provider={provider} size={15} tint className="usage-mark" />
@@ -24,7 +31,7 @@ export function ProviderUsage({ provider, account, now }: { provider: Provider; 
       {windows.map((w, i) => {
         const v = views[i]
         return (
-          <div key={w.key} data-rank={ranks[i]} className={`meter${levelClass(v.value)}${v.unconfirmed ? ' unconfirmed' : ''}`} title={`${PROVIDER_LABEL[provider]} ${w.label} · ${v.updated} · 초기화 ${v.reset}`}>
+          <div key={w.key} data-rank={ranks[i]} className={`meter${levelClass(v.value)}${v.unconfirmed ? ' unconfirmed' : ''}`} title={`${PROVIDER_LABEL[provider]} ${w.label} · ${v.updated} · 초기화 ${v.reset}${extraTip}`}>
             <UsageLabel label={w.label} all={labels} className="meter-label" />
             <span className="meter-bar"><i style={{ width: `${v.value ?? 0}%` }} /></span>
             <b className="meter-pct">{v.percent}</b>

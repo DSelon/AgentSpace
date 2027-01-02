@@ -50,7 +50,7 @@ function resetMs(v: unknown): number | undefined {
 }
 
 /** 그룹 이름에서 표시용 접두사(Gemini Models → Gemini) */
-const shortGroup = (name: string): string => name.replace(/\s*models?$/i, '').trim() || name
+export const shortGroup = (name: string): string => name.replace(/\s*models?$/i, '').trim() || name
 
 /**
  * `agy usage --json` 출력을 UsageInfo로. 버킷마다 한 구간(키는 버킷 id)이다.
@@ -80,11 +80,30 @@ export function usageFromAgy(stdout: string, now: number): UsageInfo | undefined
   return Object.keys(out).length > 0 ? out : undefined
 }
 
-/** 화면에는 Gemini 한도만 보여 준다: 'Gemini ' 구간이 있으면 그것만 남기고 접두사를 뗀다. 없으면(그룹이 하나뿐 등) 그대로. 순서는 유지 */
-export function agyShownUsage<T extends { label: string }>(windows: T[]): T[] {
+/**
+ * 화면에 보일 Antigravity 사용량을 주 항목(Gemini)과 보조 그룹(그 외 모델 묶음)으로 나눈다.
+ * 'Gemini '로 시작하는 구간이 없으면(그룹이 하나뿐 등) 전부 주 항목으로 두고 보조 그룹은 비운다.
+ */
+export function agySplitUsage<T extends { label: string; window?: Pick<UsageWindow, 'group'> }>(windows: T[]): {
+  primary: T[]
+  secondary: { group: string; items: T[] }[]
+} {
   const prefix = 'Gemini '
   const gemini = windows.filter((w) => w.label.startsWith(prefix))
-  return gemini.length > 0 ? gemini.map((w) => ({ ...w, label: w.label.slice(prefix.length) })) : windows
+  if (gemini.length === 0) return { primary: windows, secondary: [] }
+  const primary = gemini.map((w) => ({ ...w, label: w.label.slice(prefix.length) }))
+  const groups = new Map<string, T[]>()
+  for (const w of windows) {
+    if (w.label.startsWith(prefix)) continue
+    const rawGroup = w.window?.group || w.label.split(' ')[0] || '기타'
+    const short = shortGroup(rawGroup)
+    const gp = `${short} `
+    const label = w.label.startsWith(gp) ? w.label.slice(gp.length) : w.label
+    const list = groups.get(short) ?? []
+    list.push({ ...w, label })
+    groups.set(short, list)
+  }
+  return { primary, secondary: [...groups.entries()].map(([group, items]) => ({ group, items })) }
 }
 
 /** 저장된 사용량에서 가득 찬(아직 안 풀린) 구간 중 가장 늦은 초기화 시각(ms). 없으면 undefined */

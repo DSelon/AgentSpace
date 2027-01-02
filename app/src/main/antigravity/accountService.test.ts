@@ -186,6 +186,56 @@ describe('AntigravityAccountService 로그인·상태', () => {
     expect(store.data['antigravityAccounts'][0]).toMatchObject({ loggedIn: false })
     expect(store.data['antigravityAccounts'][0].email).toBeUndefined()
   })
+
+  it('refreshStatus: ACP로 tier를 읽어 요금제를 저장하고, planSessionId를 재사용한다', async () => {
+    const servers: FakeAcpServer[] = []
+    const { svc, store, root } = setup(() => ok('Signed in as me@example.com (Google OAuth).'), {
+      transport: (args, env) => {
+        const s = new FakeAcpServer(args, env)
+        s.handlers['session/new'] = () => ({ sessionId: 'probe-1', _meta: { antigravity: { tier: { name: 'Google AI Pro', id: 'g1-pro-tier' } } } })
+        s.handlers['session/resume'] = () => ({ _meta: { antigravity: { tier: { name: 'Antigravity Starter Quota', id: 'free-tier' } } } })
+        servers.push(s)
+        return s
+      }
+    })
+    const configDir = path.join(root, 'a1')
+    fs.mkdirSync(configDir, { recursive: true })
+    store.data['antigravityAccounts'].push({ id: 'a1', name: '계정 1', configDir, loggedIn: true })
+    await svc.refreshStatus('a1')
+    expect(store.data['antigravityAccounts'][0].plan).toEqual({ name: 'Pro', detail: 'Google AI Pro' })
+    expect(store.data['antigravityAccounts'][0].planSessionId).toBe('probe-1')
+    expect(servers[0].requests('session/new')).toHaveLength(1)
+    expect(servers[0].closed).toBe(true)
+
+    await svc.refreshStatus('a1')
+    expect(store.data['antigravityAccounts'][0].plan).toEqual({ name: 'Free', detail: 'Antigravity Starter Quota' })
+    expect(store.data['antigravityAccounts'][0].planSessionId).toBe('probe-1')
+    expect(servers[1].requests('session/resume')).toHaveLength(1)
+    expect(servers[1].requests('session/new')).toHaveLength(0)
+    expect(servers[1].closed).toBe(true)
+  })
+
+  it('refreshStatus: login --status 도중 계정이 제거되면 폴더를 다시 만들지 않고 ACP를 열지 않는다', async () => {
+    const servers: FakeAcpServer[] = []
+    let onStatus!: () => void
+    const { svc, store, root } = setup(() => {
+      onStatus()
+      return ok('Signed in as me@example.com (Google OAuth).')
+    }, {
+      transport: (args, env) => {
+        const s = new FakeAcpServer(args, env)
+        servers.push(s)
+        return s
+      }
+    })
+    const configDir = path.join(root, 'a1')
+    fs.mkdirSync(configDir, { recursive: true })
+    store.data['antigravityAccounts'].push({ id: 'a1', name: '계정 1', configDir, loggedIn: true })
+    onStatus = () => svc.remove('a1')
+    await svc.refreshStatus('a1')
+    expect(fs.existsSync(configDir)).toBe(false)
+    expect(servers).toHaveLength(0)
+  })
 })
 
 describe('AntigravityAccountService 사용량·모델', () => {

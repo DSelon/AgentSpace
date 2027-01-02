@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { releaseDue } from '../core/resets'
 import { applyRateLimit, limitedUntilFor, type RawRateLimit } from '../core/limits'
-import type { Account, Provider, UsageInfo } from '../shared/types'
+import type { Account, AccountPlan, Provider, UsageInfo } from '../shared/types'
 import type { Store } from './store'
 import { removeSafeSync } from './safeRemove'
 
@@ -24,6 +24,14 @@ export interface PendingLogin {
   cancelled: boolean
   child?: ChildProcess
   onCancel?: () => void
+}
+
+/** queryStatus 결과. plan은 undefined=모름(유지), null=없음 확인(지움), 값=갱신 */
+export interface AccountStatus {
+  loggedIn: boolean
+  email?: string
+  plan?: AccountPlan | null
+  planSessionId?: string
 }
 
 /**
@@ -139,7 +147,15 @@ export abstract class AccountService {
       const used = new Set(this.list().map((a) => a.name))
       let n = 1
       while (used.has(`계정 ${n}`)) n++
-      const account: Account = { id, name: `계정 ${n}`, configDir, email: status.email, loggedIn: true }
+      const account: Account = {
+        id,
+        name: `계정 ${n}`,
+        configDir,
+        email: status.email,
+        loggedIn: true,
+        ...(status.plan ? { plan: status.plan } : {}),
+        ...(status.planSessionId ? { planSessionId: status.planSessionId } : {})
+      }
       this.list().push(account)
       if (!this.activeId) this.activeId = id
       this.store.save()
@@ -163,8 +179,8 @@ export abstract class AccountService {
   /** 브라우저 로그인을 실행하고 끝날 때까지 기다린다. 성공 undefined, 실패 사유(성공 여부는 호출한 쪽이 상태 조회로 판정) */
   protected abstract runLogin(candidate: Account, pending: PendingLogin): Promise<string | undefined>
 
-  /** 로그인 여부와 표시용 이메일. 알 수 없으면(일시 오류) undefined */
-  protected abstract queryStatus(account: Account): Promise<{ loggedIn: boolean; email?: string } | undefined>
+  /** 로그인 여부와 표시용 이메일·요금제. 알 수 없으면(일시 오류) undefined */
+  protected abstract queryStatus(account: Account): Promise<AccountStatus | undefined>
 
   async refreshStatus(id: string): Promise<void> {
     const account = this.get(id)
@@ -173,6 +189,9 @@ export abstract class AccountService {
     if (!status) return // CLI 일시 오류면 기존 상태 유지
     account.loggedIn = status.loggedIn
     account.email = status.loggedIn ? (status.email ?? account.email) : undefined
+    if (!status.loggedIn || status.plan === null) account.plan = undefined
+    else if (status.plan !== undefined) account.plan = status.plan
+    if (status.planSessionId !== undefined) account.planSessionId = status.planSessionId
     this.store.save()
   }
 
@@ -189,15 +208,16 @@ export abstract class AccountService {
 
   /**
    * 사용량 조회의 성공 여부를 남긴다(세 AI 공통). 실패 시각보다 먼저 받은 구간은 화면에 '조회 실패'로 보인다.
-   * since: 조회를 시작할 때의 usageSuccesses. 그 뒤에 성공한 조회가 있으면 이 실패는 버린다
+   * since: 조회를 시작할 때의 usageSuccesses. 그 뒤에 성공한 조회가 있으면 이 실패는 버리고 false를 돌려준다
    */
-  protected noteUsageResult(id: string, ok: boolean, since: number): void {
+  protected noteUsageResult(id: string, ok: boolean, since: number): boolean {
     const account = this.get(id)
     if (ok) this.lastUsageSuccess.set(id, ++this.usageSuccesses)
-    else if ((this.lastUsageSuccess.get(id) ?? 0) > since) return
-    if (!account || (ok && account.usageFailedAt === undefined)) return
+    else if ((this.lastUsageSuccess.get(id) ?? 0) > since) return false
+    if (!account || (ok && account.usageFailedAt === undefined)) return true
     account.usageFailedAt = ok ? undefined : Date.now()
     this.store.save()
+    return true
   }
 
   /** 구독 사용 불가 상태를 남기거나(시각) 지운다(undefined) */

@@ -112,13 +112,35 @@ describe('CodexAccountService', () => {
     expect(store.data['codexAccounts'][0].usageFailedAt).toBeUndefined()
   })
 
-  it('상태 새로고침: 로그아웃 상태면 loggedIn=false', async () => {
+  it('상태 새로고침: 로그아웃 상태면 loggedIn=false, 요금제와 이메일을 지운다', async () => {
     const { svc, store } = setup((s) => {
       s.handlers['account/read'] = () => ({ account: null, userId: null, requiresOpenaiAuth: true })
     })
-    store.data['codexAccounts'] = [{ id: 'c1', name: '계정 1', configDir: path.join(os.tmpdir(), 'zz'), loggedIn: true, email: 'old@x' }]
+    store.data['codexAccounts'] = [{ id: 'c1', name: '계정 1', configDir: path.join(os.tmpdir(), 'zz'), loggedIn: true, email: 'old@x', plan: { name: 'Plus' } }]
     await svc.refreshStatus('c1')
-    expect(store.data['codexAccounts'][0]).toMatchObject({ loggedIn: false, email: undefined })
+    expect(store.data['codexAccounts'][0]).toMatchObject({ loggedIn: false, email: undefined, plan: undefined })
+  })
+
+  it('상태 새로고침: account.planType을 요금제로 저장하고 null·unknown이면 지우며, 필드가 없으면 유지한다', async () => {
+    let account: Record<string, unknown> = { type: 'chatgpt', email: 'c@x.dev', planType: 'free' }
+    const { svc, store } = setup((s) => {
+      s.handlers['account/read'] = () => ({ account })
+    })
+    store.data['codexAccounts'] = [{ id: 'c1', name: '계정 1', configDir: path.join(os.tmpdir(), 'zz'), loggedIn: true }]
+    await svc.refreshStatus('c1')
+    expect(store.data['codexAccounts'][0].plan).toEqual({ name: 'Free' })
+    account = { type: 'chatgpt', email: 'c@x.dev' }
+    await svc.refreshStatus('c1')
+    expect(store.data['codexAccounts'][0].plan).toEqual({ name: 'Free' })
+    account = { type: 'chatgpt', email: 'c@x.dev', planType: null }
+    await svc.refreshStatus('c1')
+    expect(store.data['codexAccounts'][0].plan).toBeUndefined()
+    account = { type: 'chatgpt', email: 'c@x.dev', planType: 'plus' }
+    await svc.refreshStatus('c1')
+    expect(store.data['codexAccounts'][0].plan).toEqual({ name: 'Plus' })
+    account = { type: 'chatgpt', email: 'c@x.dev', planType: 'unknown' }
+    await svc.refreshStatus('c1')
+    expect(store.data['codexAccounts'][0].plan).toBeUndefined()
   })
 
   it('모델 목록: 숨김 모델을 빼고 모델별 추론 강도와 기본값을 읽는다', async () => {

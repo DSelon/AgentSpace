@@ -1,9 +1,11 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { isFreshReport, isReportFailed, mergeReportUsage, usageFromReport } from '../../core/limits'
+import { planFromSubscriptionType } from '../../core/plan'
 import type { Account } from '../../shared/types'
-import { AccountService, type PendingLogin } from '../accountService'
+import { AccountService, type AccountStatus, type PendingLogin } from '../accountService'
 import type { Store } from '../store'
 import { syncAccountSkills } from '../userSkills'
 import { resolveClaudePath } from './claudePath'
@@ -19,6 +21,17 @@ const BLOCKED_HOLD_MS = 60_000
  * 모델의 실제 창이 더 작으면 CLI가 그 창으로 줄인다. 사용자가 환경변수로 정한 값은 그대로 둔다
  */
 const AUTO_COMPACT_WINDOW = '1000000'
+
+/** `<configDir>/.claude.json`에서 `oauthAccount.billingType`만 읽는다. 없거나 깨졌으면 undefined */
+export function readClaudeBillingType(configDir: string): string | undefined {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(configDir, '.claude.json'), 'utf8')) as { oauthAccount?: { billingType?: unknown } }
+    const billingType = parsed?.oauthAccount?.billingType
+    return typeof billingType === 'string' ? billingType : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** Claude 계정. 계정마다 CLAUDE_CONFIG_DIR 폴더를 따로 쓰고, 로그인·상태는 claude CLI, 사용량은 Agent SDK로 조회한다 */
 export class ClaudeAccountService extends AccountService {
@@ -45,14 +58,15 @@ export class ClaudeAccountService extends AccountService {
     })
   }
 
-  /** `claude auth status`(JSON)로 로그인 여부와 표시용 이메일만 읽는다. */
-  protected override queryStatus(account: Account): Promise<{ loggedIn: boolean; email?: string } | undefined> {
+  /** `claude auth status`(JSON)로 로그인 여부와 표시용 이메일·요금제만 읽는다. */
+  protected override queryStatus(account: Account): Promise<AccountStatus | undefined> {
     return new Promise((resolve) => {
       execFile(resolveClaudePath(), ['auth', 'status'], { env: this.envFor(account), windowsHide: true, timeout: 20000 }, (error, stdout) => {
         try {
-          const json = JSON.parse(String(stdout)) as { authMethod?: string; email?: string }
+          const json = JSON.parse(String(stdout)) as { authMethod?: string; email?: string; subscriptionType?: unknown }
           const loggedIn = json.authMethod !== undefined && json.authMethod !== 'none'
-          resolve({ loggedIn, email: loggedIn && typeof json.email === 'string' ? json.email : undefined })
+          const plan = loggedIn && 'subscriptionType' in json ? planFromSubscriptionType(json.subscriptionType) : undefined
+          resolve({ loggedIn, email: loggedIn && typeof json.email === 'string' ? json.email : undefined, ...(plan !== undefined ? { plan } : {}) })
         } catch {
           resolve(error ? undefined : { loggedIn: true }) // JSON을 못 읽으면 종료 코드(0=로그인)로 판단, 실행 실패는 알 수 없음
         }
@@ -89,15 +103,25 @@ export class ClaudeAccountService extends AccountService {
         account.usage = mergeReportUsage(account.usage, info)
         this.store.save()
       }
-      this.noteUsageResult(id, !failed, since)
+      if (failed) this.recordUsageFailure(id, account.configDir, since)
+      else this.noteUsageResult(id, true, since)
       const blockedAt = account.subscriptionBlockedAt
       if (isFreshReport(report.rate_limits) && blockedAt !== undefined && Date.now() - blockedAt > BLOCKED_HOLD_MS) this.setBlocked(id, undefined)
     } catch (e) {
       console.error('사용량 조회 실패', (e as Error).message)
-      this.noteUsageResult(id, false, since)
+      this.recordUsageFailure(id, account.configDir, since)
     } finally {
       clearTimeout(timer)
       q.close()
+    }
+  }
+
+  /** 사용량 조회 실패를 기록하고, stale 실패가 아니면 billingType='none'일 때 만료로 표시한다 */
+  private recordUsageFailure(id: string, configDir: string, since: number): void {
+    const noted = this.noteUsageResult(id, false, since)
+    const account = this.get(id)
+    if (noted && account && account.subscriptionBlockedAt === undefined && readClaudeBillingType(configDir) === 'none') {
+      this.setBlocked(id, Date.now())
     }
   }
 }

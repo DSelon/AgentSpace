@@ -12,10 +12,24 @@
 .setting.stacked textarea { height: 76px; resize: vertical; font-size: 13px; }
 .account-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .account-order { width: 22px; height: 22px; border-radius: 50%; background: var(--panel2); color: var(--muted); display: flex; align-items: center; justify-content: center; font-size: 11px; flex: none; }
-.account-name { flex: 1 1 90px; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.account-name em { color: var(--ok); background: var(--ok-tint); font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 9px; flex: none; }
+.account-name { flex: 1 1 90px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 14px; }
+.account-name > .ellipsis { max-width: 100%; }
+.account-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 18px; }
+.account-badge { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 1px 7px; border-radius: 9px; flex: none; }
+.account-badge.plan { color: var(--prov); background: var(--prov-tint); }
+.account-badge.blocked { color: var(--err); background: var(--err-tint); }
+.account-name em { color: var(--ok); background: var(--ok-tint); font-style: normal; font-size: 11px; line-height: 1.4; padding: 1px 7px; border-radius: 9px; flex: none; }
 .account-name small.warn { color: var(--warn); font-size: 11px; flex: none; }
+.account-usage-col { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: 0 1 auto; margin-right: 4px; }
+.account-usage-col .account-usage { margin-right: 0; }
 .account-usage { display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: center; flex: 0 1 auto; max-width: 310px; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
+.usage-secondary { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.3; padding-right: 2px; }
+.usage-sec-group { color: var(--faint); font-weight: 500; }
+.usage-sec-item b { font-weight: 600; color: var(--muted); }
+.usage-sec-item.mid b { color: var(--warn); }
+.usage-sec-item.high b { color: var(--err); }
+.usage-sec-item.unconfirmed { opacity: 0.45; }
+.usage-sec-sep { color: var(--faint); }
 /* 칩은 AI·구간 수와 무관하게 같은 폭·높이. 긴 이름은 이름 칸 안에서 줄바꿈한다(전체 이름은 툴팁) */
 .usage-chip .usage-label { width: 62px; grid-template-columns: minmax(0, 1fr); }
 .usage-chip .usage-label-text { overflow-wrap: anywhere; }
@@ -36,7 +50,10 @@
 .account-list button { padding: 4px 8px; font-size: 12px; }
 .notice { color: var(--warn); margin: 0; }
 .install-need { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--warn); border-radius: 999px; background: var(--warn-tint); color: var(--warn); font-size: 12px; font-weight: 600; }
-/* 계정 팝업: 제공자 영역(소제목+아이콘) 두 개를 구분선과 여백으로 나눈다 */
+/* 계정 팝업: 제공자 영역(소제목+아이콘)을 구분선과 여백으로 나눈다 */
 .acct-sec { display: flex; flex-direction: column; gap: 10px; }
+.acct-sec.claude { --prov: var(--claude); --prov-tint: var(--claude-tint); }
+.acct-sec.codex { --prov: var(--codex); --prov-tint: var(--codex-tint); }
+.acct-sec.antigravity { --prov: var(--antigravity); --prov-tint: var(--antigravity-tint); }
 .acct-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; }
 .acct-divider { border: 0; border-top: 1px solid var(--border-strong); margin: 10px 0 6px; width: 100%; }
